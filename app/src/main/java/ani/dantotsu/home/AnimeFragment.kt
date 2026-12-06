@@ -80,22 +80,7 @@ class AnimeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
 
         val scope = viewLifecycleOwner.lifecycleScope
 
-        var height = statusBarHeight
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val displayCutout = activity?.window?.decorView?.rootWindowInsets?.displayCutout
-            if (displayCutout != null) {
-                if (displayCutout.boundingRects.size > 0) {
-                    height = max(
-                        statusBarHeight,
-                        min(
-                            displayCutout.boundingRects[0].width(),
-                            displayCutout.boundingRects[0].height()
-                        )
-                    )
-                }
-            }
-        }
-        binding.animeRefresh.topInsetPx = height
+        binding.animeRefresh.topInsetPx = activity.refreshTopInsetPx()
         binding.animeRefresh.setOnRefreshListener {
             if (this::animePageAdapter.isInitialized) animePageAdapter.showSkeletons()
             Refresh.activity[this.hashCode()]!!.postValue(true)

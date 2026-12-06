@@ -232,14 +232,8 @@ class SubscriptionNotificationTask : Task {
             .setAutoCancel(false)
     }
 
-    private fun getBitmapFromUrl(url: String): Bitmap? {
-        return try {
-            val inputStream = java.net.URL(url).openStream()
-            BitmapFactory.decodeStream(inputStream)
-        } catch (e: Exception) {
-            null
-        }
-    }
+    private fun getBitmapFromUrl(url: String): Bitmap? =
+        ani.dantotsu.notifications.NotificationWorkerHelper.fetchBitmapFromUrl(url)
 
 
     private fun getIntent(

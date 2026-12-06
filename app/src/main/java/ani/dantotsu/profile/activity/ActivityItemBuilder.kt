@@ -5,9 +5,17 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import ani.dantotsu.R
+import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.anilist.api.Notification
 import ani.dantotsu.connections.anilist.api.NotificationType
+import ani.dantotsu.connections.anilist.api.User as ApiUser
 import ani.dantotsu.currContext
+import ani.dantotsu.profile.User as ProfileUser
+import ani.dantotsu.snackString
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -249,6 +257,43 @@ class ActivityItemBuilder {
 
                 in 1..6 -> daysAgo(daysDifference.toInt())
                 else -> SimpleDateFormat("dd MMM yyyy", locale).format(Date(targetMillis))
+            }
+        }
+
+        /** Maps AniList API user entries (e.g. activity/reply/story likes) to profile sheet models. */
+        fun toProfileUsers(users: List<ApiUser>?): ArrayList<ProfileUser> {
+            val result = ArrayList<ProfileUser>(users?.size ?: 0)
+            users?.forEach { u ->
+                result.add(
+                    ProfileUser(
+                        u.id,
+                        u.name.toString(),
+                        u.avatar?.medium,
+                        u.bannerImage,
+                        isFollowing = u.isFollowing,
+                        isFollower = u.isFollower,
+                    )
+                )
+            }
+            return result
+        }
+
+        /** Shared AniList like-toggle mutation + main-thread callback/failure toast for activities, replies, and stories. */
+        fun toggleAnilistLike(
+            scope: CoroutineScope,
+            id: Int,
+            type: String,
+            onSuccess: () -> Unit,
+        ) {
+            scope.launch {
+                val res = Anilist.mutation.toggleLike(id, type)
+                withContext(Dispatchers.Main) {
+                    if (res != null) {
+                        onSuccess()
+                    } else {
+                        snackString(R.string.activity_like_failed)
+                    }
+                }
             }
         }
     }

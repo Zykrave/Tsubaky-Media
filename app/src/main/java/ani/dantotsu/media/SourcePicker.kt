@@ -172,6 +172,49 @@ internal object SourcePicker {
     }
 
     /**
+     * Populates the season/scanlator filter dropdown under the source card for both anime and manga tabs.
+     */
+    fun bindFilterDropdown(
+        context: Context,
+        options: List<String>,
+        hiddenOptions: MutableList<String>,
+        label: CharSequence?,
+        allText: String,
+        container: View,
+        labelView: TextView,
+        field: AutoCompleteTextView,
+        onSelectionChanged: () -> Unit,
+    ) {
+        if (options.size <= 1) {
+            container.visibility = View.GONE
+            return
+        }
+        container.visibility = View.VISIBLE
+        labelView.text = label
+        container.contentDescription = label
+
+        val dropdownItems = listOf(allText) + options
+        val selectedText = if (hiddenOptions.isEmpty() || hiddenOptions.size >= options.size) {
+            allText
+        } else {
+            options.firstOrNull { it !in hiddenOptions } ?: allText
+        }
+
+        field.setText(selectedText, false)
+        field.setAdapter(ArrayAdapter(context, R.layout.item_dropdown, dropdownItems))
+        field.setOnItemClickListener { _, _, i, _ ->
+            hiddenOptions.clear()
+            if (i > 0) {
+                val selectedOption = options.getOrNull(i - 1)
+                if (selectedOption != null) {
+                    hiddenOptions.addAll(options.filter { it != selectedOption })
+                }
+            }
+            onSelectionChanged()
+        }
+    }
+
+    /**
      * Shared confirmation dialog for clearing locally stored episode/chapter progress.
      */
     fun confirmClearLocalProgress(

@@ -530,44 +530,18 @@ class MangaReadAdapter(
 
     fun updateScanlatorDropdown() {
         val binding = _binding ?: return
-        if (options.size > 1) {
-            binding.mediaSourceScanlatorContainer.visibility = View.VISIBLE
-            val label = currActivity()?.getString(R.string.scanlator)
-            binding.mediaSourceScanlatorLabel.text = label
-            binding.mediaSourceScanlatorContainer.contentDescription = label
-
-            val allText = currActivity()?.getString(R.string.all_scanlators) ?: "All scanlators"
-            val dropdownItems = listOf(allText) + options
-
-            val selectedText = if (hiddenScanlators.isEmpty() || hiddenScanlators.size >= options.size) {
-                allText
-            } else {
-                val shown = options.firstOrNull { it !in hiddenScanlators }
-                shown ?: allText
-            }
-
-            binding.mediaSourceScanlator.setText(selectedText, false)
-            val adapter = ArrayAdapter(
-                fragment.requireContext(),
-                R.layout.item_dropdown,
-                dropdownItems
-            )
-            binding.mediaSourceScanlator.setAdapter(adapter)
-            binding.mediaSourceScanlator.setOnItemClickListener { _, _, i, _ ->
-                if (i == 0) {
-                    hiddenScanlators.clear()
-                } else {
-                    val selectedOption = options.getOrNull(i - 1)
-                    hiddenScanlators.clear()
-                    if (selectedOption != null) {
-                        hiddenScanlators.addAll(options.filter { it != selectedOption })
-                    }
-                }
-                fragment.onScanlatorChange(hiddenScanlators)
-                scanlatorSelectionListener?.onScanlatorsSelected()
-            }
-        } else {
-            binding.mediaSourceScanlatorContainer.visibility = View.GONE
+        ani.dantotsu.media.SourcePicker.bindFilterDropdown(
+            context = fragment.requireContext(),
+            options = options,
+            hiddenOptions = hiddenScanlators,
+            label = currActivity()?.getString(R.string.scanlator),
+            allText = currActivity()?.getString(R.string.all_scanlators) ?: "All scanlators",
+            container = binding.mediaSourceScanlatorContainer,
+            labelView = binding.mediaSourceScanlatorLabel,
+            field = binding.mediaSourceScanlator,
+        ) {
+            fragment.onScanlatorChange(hiddenScanlators)
+            scanlatorSelectionListener?.onScanlatorsSelected()
         }
     }
 

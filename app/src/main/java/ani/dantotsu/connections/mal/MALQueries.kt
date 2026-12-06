@@ -196,14 +196,17 @@ class MALQueries {
         )
     }
 
-    private suspend fun estimateEpisodesWatched(): Int? {
-        val statuses = listOf("watching", "completed", "on_hold", "dropped", "plan_to_watch")
+    private suspend fun estimateListTotal(
+        statuses: List<String>,
+        fetch: suspend (status: String, offset: Int) -> MalListResponse?,
+        value: (MalListEntry) -> Int,
+    ): Int? {
         var total = 0
         var loaded = false
         for (status in statuses) {
             sumAllListPages(
-                fetch = { offset -> getUserAnimeList(status = status, limit = LIST_PAGE_SIZE, offset = offset) },
-                value = { it.listStatus?.numEpisodesWatched ?: 0 },
+                fetch = { offset -> fetch(status, offset) },
+                value = value,
             )?.let {
                 loaded = true
                 total += it
@@ -212,21 +215,17 @@ class MALQueries {
         return if (loaded) total else null
     }
 
-    private suspend fun estimateChaptersRead(): Int? {
-        val statuses = listOf("reading", "completed", "on_hold", "dropped", "plan_to_read")
-        var total = 0
-        var loaded = false
-        for (status in statuses) {
-            sumAllListPages(
-                fetch = { offset -> getUserMangaList(status = status, limit = LIST_PAGE_SIZE, offset = offset) },
-                value = { it.listStatus?.numChaptersRead ?: 0 },
-            )?.let {
-                loaded = true
-                total += it
-            }
-        }
-        return if (loaded) total else null
-    }
+    private suspend fun estimateEpisodesWatched(): Int? = estimateListTotal(
+        statuses = listOf("watching", "completed", "on_hold", "dropped", "plan_to_watch"),
+        fetch = { status, offset -> getUserAnimeList(status = status, limit = LIST_PAGE_SIZE, offset = offset) },
+        value = { it.listStatus?.numEpisodesWatched ?: 0 },
+    )
+
+    private suspend fun estimateChaptersRead(): Int? = estimateListTotal(
+        statuses = listOf("reading", "completed", "on_hold", "dropped", "plan_to_read"),
+        fetch = { status, offset -> getUserMangaList(status = status, limit = LIST_PAGE_SIZE, offset = offset) },
+        value = { it.listStatus?.numChaptersRead ?: 0 },
+    )
 
     suspend fun editList(
         idMAL: Int?,
@@ -278,11 +277,12 @@ class MALQueries {
 
     private val listFields = "list_status,num_episodes,num_chapters,main_picture,mean,media_type,status,genres,start_date,start_season"
 
-    suspend fun getUserAnimeList(
-        status: String? = null,
-        sort: String = "list_updated_at",
-        limit: Int = 100,
-        offset: Int = 0,
+    private suspend fun getUserMediaList(
+        listEndpoint: String,
+        status: String?,
+        sort: String,
+        limit: Int,
+        offset: Int,
     ): MalListResponse? {
         if (authHeader == null) return null
         val statusParam = status?.let { "&status=$it" } ?: ""
@@ -290,7 +290,7 @@ class MALQueries {
         return tryWithSuspend {
             val response = executeRequest {
                 httpGet(
-                    "$apiUrl/users/@me/animelist?fields=$listFields&sort=$sort&limit=$limit$offsetParam&nsfw=1$statusParam",
+                    "$apiUrl/users/@me/$listEndpoint?fields=$listFields&sort=$sort&limit=$limit$offsetParam&nsfw=1$statusParam",
                     authHeader ?: emptyMap()
                 )
             }
@@ -298,54 +298,60 @@ class MALQueries {
             if (!response.isSuccessful) null else response.parsed<MalListResponse>()
         }
     }
+
+    suspend fun getUserAnimeList(
+        status: String? = null,
+        sort: String = "list_updated_at",
+        limit: Int = 100,
+        offset: Int = 0,
+    ): MalListResponse? = getUserMediaList("animelist", status, sort, limit, offset)
 
     suspend fun getUserMangaList(
         status: String? = null,
         sort: String = "list_updated_at",
         limit: Int = 100,
         offset: Int = 0,
-    ): MalListResponse? {
-        if (authHeader == null) return null
-        val statusParam = status?.let { "&status=$it" } ?: ""
-        val offsetParam = if (offset > 0) "&offset=$offset" else ""
-        return tryWithSuspend {
-            val response = executeRequest {
-                httpGet(
-                    "$apiUrl/users/@me/mangalist?fields=$listFields&sort=$sort&limit=$limit$offsetParam&nsfw=1$statusParam",
-                    authHeader ?: emptyMap()
-                )
-            }
-            // an error body parses as an empty list, which would make every entry look missing
-            if (!response.isSuccessful) null else response.parsed<MalListResponse>()
-        }
-    }
+    ): MalListResponse? = getUserMediaList("mangalist", status, sort, limit, offset)
 
     private val rankingFields = "mean,status,media_type,num_episodes,num_chapters,main_picture,genres,my_list_status,start_date,start_season"
+
+    private suspend fun getMediaRanking(
+        mediaType: String,
+        rankingType: String,
+        limit: Int,
+        offset: Int,
+    ): MalRankingResponse? = tryWithSuspend {
+        executeRequest {
+            httpGet(
+                "$apiUrl/$mediaType/ranking?ranking_type=$rankingType&limit=$limit&offset=$offset&fields=$rankingFields",
+                preferredHeader()
+            )
+        }.parsed<MalRankingResponse>()
+    }
 
     suspend fun getAnimeRanking(
         rankingType: String = "all",
         limit: Int = 15,
         offset: Int = 0,
-    ): MalRankingResponse? {
-        return tryWithSuspend {
-            executeRequest {
-                httpGet(
-                    "$apiUrl/anime/ranking?ranking_type=$rankingType&limit=$limit&offset=$offset&fields=$rankingFields",
-                    preferredHeader()
-                )
-            }.parsed<MalRankingResponse>()
-        }
-    }
+    ): MalRankingResponse? = getMediaRanking("anime", rankingType, limit, offset)
 
     suspend fun getMangaRanking(
         rankingType: String = "all",
         limit: Int = 15,
         offset: Int = 0,
+    ): MalRankingResponse? = getMediaRanking("manga", rankingType, limit, offset)
+
+    private suspend fun searchMedia(
+        mediaType: String,
+        query: String,
+        limit: Int,
+        offset: Int,
     ): MalRankingResponse? {
+        val encodedQuery = URLEncoder.encode(query, "UTF-8")
         return tryWithSuspend {
             executeRequest {
                 httpGet(
-                    "$apiUrl/manga/ranking?ranking_type=$rankingType&limit=$limit&offset=$offset&fields=$rankingFields",
+                    "$apiUrl/$mediaType?q=$encodedQuery&limit=$limit&offset=$offset&fields=$rankingFields",
                     preferredHeader()
                 )
             }.parsed<MalRankingResponse>()
@@ -356,33 +362,13 @@ class MALQueries {
         query: String,
         limit: Int = 25,
         offset: Int = 0,
-    ): MalRankingResponse? {
-        val encodedQuery = URLEncoder.encode(query, "UTF-8")
-        return tryWithSuspend {
-            executeRequest {
-                httpGet(
-                    "$apiUrl/anime?q=$encodedQuery&limit=$limit&offset=$offset&fields=$rankingFields",
-                    preferredHeader()
-                )
-            }.parsed<MalRankingResponse>()
-        }
-    }
+    ): MalRankingResponse? = searchMedia("anime", query, limit, offset)
 
     suspend fun searchManga(
         query: String,
         limit: Int = 25,
         offset: Int = 0,
-    ): MalRankingResponse? {
-        val encodedQuery = URLEncoder.encode(query, "UTF-8")
-        return tryWithSuspend {
-            executeRequest {
-                httpGet(
-                    "$apiUrl/manga?q=$encodedQuery&limit=$limit&offset=$offset&fields=$rankingFields",
-                    preferredHeader()
-                )
-            }.parsed<MalRankingResponse>()
-        }
-    }
+    ): MalRankingResponse? = searchMedia("manga", query, limit, offset)
 
     private val recRelFields = "%7Bnode%7Bid,title,main_picture,num_episodes,num_chapters,mean,media_type,status,alternative_titles,rating,popularity%7D%7D"
     private val detailFields = "mean,status,media_type,synopsis,genres,num_episodes,num_chapters," +
@@ -390,27 +376,18 @@ class MALQueries {
         "average_episode_duration,studios,authors,rank,popularity,my_list_status," +
         "recommendations$recRelFields,related_anime$recRelFields,related_manga$recRelFields"
 
-    suspend fun getAnimeDetails(malId: Int): MalAnimeNode? {
-        return tryWithSuspend {
-            executeRequest {
-                httpGet(
-                    "$apiUrl/anime/$malId?fields=$detailFields",
-                    preferredHeader()
-                )
-            }.parsed<MalAnimeNode>()
-        }
+    private suspend fun getMediaDetails(mediaType: String, malId: Int): MalAnimeNode? = tryWithSuspend {
+        executeRequest {
+            httpGet(
+                "$apiUrl/$mediaType/$malId?fields=$detailFields",
+                preferredHeader()
+            )
+        }.parsed<MalAnimeNode>()
     }
 
-    suspend fun getMangaDetails(malId: Int): MalAnimeNode? {
-        return tryWithSuspend {
-            executeRequest {
-                httpGet(
-                    "$apiUrl/manga/$malId?fields=$detailFields",
-                    preferredHeader()
-                )
-            }.parsed<MalAnimeNode>()
-        }
-    }
+    suspend fun getAnimeDetails(malId: Int): MalAnimeNode? = getMediaDetails("anime", malId)
+
+    suspend fun getMangaDetails(malId: Int): MalAnimeNode? = getMediaDetails("manga", malId)
 
     suspend fun getSeasonalAnime(
         year: Int,

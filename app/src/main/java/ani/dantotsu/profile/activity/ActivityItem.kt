@@ -79,19 +79,7 @@ class ActivityItem(
 
         renderLikeState()
 
-        val userList = arrayListOf<User>()
-        activity.likes?.forEach { i ->
-            userList.add(
-                User(
-                    i.id,
-                    i.name.toString(),
-                    i.avatar?.medium,
-                    i.bannerImage,
-                    isFollowing = i.isFollowing,
-                    isFollower = i.isFollower
-                )
-            )
-        }
+        val userList = ActivityItemBuilder.toProfileUsers(activity.likes)
         binding.activityRepliesContainer.setOnClickListener {
             RepliesBottomDialog.newInstance(activity.id)
                 .show((context as FragmentActivity).supportFragmentManager, "replies")
@@ -107,21 +95,14 @@ class ActivityItem(
             true
         }
         binding.activityLikeContainer.setOnClickListener {
-            scope.launch {
-                val res = Anilist.mutation.toggleLike(activity.id, "ACTIVITY")
-                withContext(Dispatchers.Main) {
-                    if (res != null) {
-                        if (activity.isLiked == true) {
-                            activity.likeCount = activity.likeCount?.minus(1)
-                        } else {
-                            activity.likeCount = activity.likeCount?.plus(1)
-                        }
-                        activity.isLiked = !(activity.isLiked ?: false)
-                        renderLikeState()
-                    } else {
-                        snackString(R.string.activity_like_failed)
-                    }
+            ActivityItemBuilder.toggleAnilistLike(scope, activity.id, "ACTIVITY") {
+                activity.likeCount = if (activity.isLiked == true) {
+                    activity.likeCount?.minus(1)
+                } else {
+                    activity.likeCount?.plus(1)
                 }
+                activity.isLiked = !(activity.isLiked ?: false)
+                renderLikeState()
             }
         }
 

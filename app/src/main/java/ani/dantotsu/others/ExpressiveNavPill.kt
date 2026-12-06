@@ -171,15 +171,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
             slot.jumpDrawablesToCurrentState()
         }
         indicatorSpring?.cancel()
-        if (animatorsEnabled(context)) {
-            indicator.animate().cancel()
-            indicator.animate()
-                .scaleX(1.12f)
-                .scaleY(1.08f)
-                .setDuration(140L)
-                .setInterpolator(OvershootInterpolator(1.3f))
-                .start()
-        }
+        ExpressivePillHelper.animateScrubIndicator(indicator, scrubbing = true, activeScaleX = 1.12f)
         updateScrub(x)
     }
 
@@ -208,18 +200,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
         hoveredSlot = -1
 
         val anim = animatorsEnabled(context)
-        if (anim) {
-            indicator.animate().cancel()
-            indicator.animate()
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(200L)
-                .setInterpolator(OvershootInterpolator(1.4f))
-                .start()
-        } else {
-            indicator.scaleX = 1f
-            indicator.scaleY = 1f
-        }
+        ExpressivePillHelper.animateScrubIndicator(indicator, scrubbing = false, animate = anim)
         setActionHover(avatarView, hovered = false, animate = anim)
 
         if (!commit) {
@@ -269,27 +250,8 @@ class ExpressiveNavPill @JvmOverloads constructor(
     }
 
     private fun applyThemeSurface(d: Float) {
-        val pillBg = MaterialColors.getColor(
-            this, com.google.android.material.R.attr.colorSurfaceContainerHigh
-        )
-        val stroke = MaterialColors.getColor(
-            this, com.google.android.material.R.attr.colorOutlineVariant
-        )
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 30f * d
-            setColor(pillBg)
-            setStroke((1f * d).toInt().coerceAtLeast(1), stroke)
-        }
-
-        val activeBg = MaterialColors.getColor(
-            this, com.google.android.material.R.attr.colorSecondaryContainer
-        )
-        indicator.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 22f * d
-            setColor(activeBg)
-        }
+        val pillBg = ExpressivePillHelper.applyPillSurface(this, d)
+        ExpressivePillHelper.applyIndicatorBackground(this, indicator, d)
 
         val badgeBg = MaterialColors.getColor(
             this, com.google.android.material.R.attr.colorTertiary

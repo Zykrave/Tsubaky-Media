@@ -85,23 +85,13 @@ class ExpressiveTabPill @JvmOverloads constructor(
         val d = resources.displayMetrics.density
         if (!vertical) {
             elevation = 6f * d
-            applyPillSurface(d)
+            ExpressivePillHelper.applyPillSurface(this, d)
         }
         val padH = (6f * d).toInt()
         val padV = (8f * d).toInt()
         row.setPadding(padH, padV, padH, padV)
 
-        val indBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 22f * d
-            setColor(
-                MaterialColors.getColor(
-                    this@ExpressiveTabPill,
-                    com.google.android.material.R.attr.colorSecondaryContainer,
-                )
-            )
-        }
-        indicator.background = indBg
+        ExpressivePillHelper.applyIndicatorBackground(this, indicator, d)
 
         addView(indicator, LayoutParams(0, (44f * d).toInt(), Gravity.START or Gravity.CENTER_VERTICAL))
         addView(
@@ -112,21 +102,6 @@ class ExpressiveTabPill @JvmOverloads constructor(
                 Gravity.CENTER,
             ),
         )
-    }
-
-    private fun applyPillSurface(d: Float) {
-        val pillBg = MaterialColors.getColor(
-            this, com.google.android.material.R.attr.colorSurfaceContainerHigh
-        )
-        val stroke = MaterialColors.getColor(
-            this, com.google.android.material.R.attr.colorOutlineVariant
-        )
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 30f * d
-            setColor(pillBg)
-            setStroke((1f * d).toInt().coerceAtLeast(1), stroke)
-        }
     }
 
     /** Populates the pill with [specs]. Equal-width slots sized cleanly to fit every label. */
@@ -329,15 +304,7 @@ class ExpressiveTabPill @JvmOverloads constructor(
             tab.container.jumpDrawablesToCurrentState()
         }
         indicatorSpring?.cancel()
-        if (animatorsEnabled(context)) {
-            indicator.animate().cancel()
-            indicator.animate()
-                .scaleX(1.10f)
-                .scaleY(1.08f)
-                .setDuration(140L)
-                .setInterpolator(OvershootInterpolator(1.3f))
-                .start()
-        }
+        ExpressivePillHelper.animateScrubIndicator(indicator, scrubbing = true, activeScaleX = 1.10f)
         updateScrub(pos)
     }
 
@@ -372,18 +339,7 @@ class ExpressiveTabPill @JvmOverloads constructor(
         hoveredIndex = -1
 
         val anim = animatorsEnabled(context)
-        if (anim) {
-            indicator.animate().cancel()
-            indicator.animate()
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(200L)
-                .setInterpolator(OvershootInterpolator(1.4f))
-                .start()
-        } else {
-            indicator.scaleX = 1f
-            indicator.scaleY = 1f
-        }
+        ExpressivePillHelper.animateScrubIndicator(indicator, scrubbing = false, animate = anim)
 
         val finalIdx = if (commit && target in tabs.indices) target else selectedIndex
         val changed = finalIdx != selectedIndex

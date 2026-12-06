@@ -305,22 +305,7 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                 }
             }
         }
-        var height = statusBarHeight
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val displayCutout = activity?.window?.decorView?.rootWindowInsets?.displayCutout
-            if (displayCutout != null) {
-                if (displayCutout.boundingRects.size > 0) {
-                    height =
-                        max(
-                            statusBarHeight,
-                            min(
-                                displayCutout.boundingRects[0].width(),
-                                displayCutout.boundingRects[0].height()
-                            )
-                        )
-                }
-            }
-        }
+        val height = activity.refreshTopInsetPx()
         fun showRowSkeletons() {
             val b = _binding ?: return
             listOf(

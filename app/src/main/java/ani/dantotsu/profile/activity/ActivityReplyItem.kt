@@ -49,10 +49,7 @@ class ActivityReplyItem(
         binding.activityContent.movementMethod = android.text.method.LinkMovementMethod.getInstance()
         markwon.setMarkdown(binding.activityContent, getBasicAniHTML(reply.text))
 
-        val userList = arrayListOf<User>()
-        reply.likes?.forEach { i ->
-            userList.add(User(i.id, i.name.toString(), i.avatar?.medium, i.bannerImage, isFollowing = i.isFollowing, isFollower = i.isFollower))
-        }
+        val userList = ActivityItemBuilder.toProfileUsers(reply.likes)
         binding.activityLikeContainer.setOnLongClickListener {
             UsersDialogFragment().apply {
                 userList(userList)
@@ -61,23 +58,11 @@ class ActivityReplyItem(
             true
         }
         binding.activityLikeContainer.setOnClickListener {
-            scope.launch {
-                val res = Anilist.mutation.toggleLike(reply.id, "ACTIVITY_REPLY")
-                withContext(Dispatchers.Main) {
-                    if (res != null) {
-                        if (reply.isLiked) {
-                            reply.likeCount = reply.likeCount.minus(1)
-                        } else {
-                            reply.likeCount = reply.likeCount.plus(1)
-                        }
-                        binding.activityLikeCount.text = (reply.likeCount).toString()
-                        reply.isLiked = !reply.isLiked
-                        binding.activityLike.setColorFilter(if (reply.isLiked) likeColor else notLikeColor)
-
-                    } else {
-                        snackString(R.string.activity_like_failed)
-                    }
-                }
+            ActivityItemBuilder.toggleAnilistLike(scope, reply.id, "ACTIVITY_REPLY") {
+                reply.likeCount = if (reply.isLiked) reply.likeCount - 1 else reply.likeCount + 1
+                binding.activityLikeCount.text = reply.likeCount.toString()
+                reply.isLiked = !reply.isLiked
+                binding.activityLike.setColorFilter(if (reply.isLiked) likeColor else notLikeColor)
             }
         }
         binding.activityReply.setOnClickListener {

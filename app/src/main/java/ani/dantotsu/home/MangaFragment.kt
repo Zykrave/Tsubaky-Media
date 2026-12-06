@@ -74,22 +74,7 @@ class MangaFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         super.onViewCreated(view, savedInstanceState)
         val scope = viewLifecycleOwner.lifecycleScope
 
-        var height = statusBarHeight
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val displayCutout = activity?.window?.decorView?.rootWindowInsets?.displayCutout
-            if (displayCutout != null) {
-                if (displayCutout.boundingRects.size > 0) {
-                    height = max(
-                        statusBarHeight,
-                        min(
-                            displayCutout.boundingRects[0].width(),
-                            displayCutout.boundingRects[0].height()
-                        )
-                    )
-                }
-            }
-        }
-        binding.mangaRefresh.topInsetPx = height
+        binding.mangaRefresh.topInsetPx = activity.refreshTopInsetPx()
         binding.mangaRefresh.setOnRefreshListener {
             if (this::mangaPageAdapter.isInitialized) mangaPageAdapter.showSkeletons()
             Refresh.activity[this.hashCode()]!!.postValue(true)

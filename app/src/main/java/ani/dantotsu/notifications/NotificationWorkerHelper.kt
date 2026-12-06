@@ -1,11 +1,14 @@
 package ani.dantotsu.notifications
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.work.ListenableWorker
 import ani.dantotsu.util.Logger
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Shared helpers for periodic notification workers to avoid duplicating throttle/retry boilerplate.
+ * Shared helpers for periodic notification workers and tasks to avoid duplicating throttle/retry
+ * and remote bitmap decoding boilerplate.
  */
 internal object NotificationWorkerHelper {
     private val lastChecks = ConcurrentHashMap<String, Long>()
@@ -28,5 +31,11 @@ internal object NotificationWorkerHelper {
             Logger.log("$tag: doWork failed")
             ListenableWorker.Result.retry()
         }
+    }
+
+    fun fetchBitmapFromUrl(url: String): Bitmap? = try {
+        java.net.URL(url).openStream().use { BitmapFactory.decodeStream(it) }
+    } catch (_: Exception) {
+        null
     }
 }

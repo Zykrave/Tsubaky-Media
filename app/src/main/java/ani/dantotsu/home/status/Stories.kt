@@ -480,19 +480,7 @@ class Stories @JvmOverloads constructor(
             }
         }
 
-        val userList = arrayListOf<User>()
-        story.likes?.forEach { i ->
-            userList.add(
-                User(
-                    i.id,
-                    i.name.toString(),
-                    i.avatar?.medium,
-                    i.bannerImage,
-                    isFollowing = i.isFollowing,
-                    isFollower = i.isFollower
-                )
-            )
-        }
+        val userList = ActivityItemBuilder.toProfileUsers(story.likes)
         binding.replyCount.text = story.replyCount.toString()
         binding.activityReplies.setColorFilter(Color.WHITE)
         binding.activityRepliesContainer.setOnClickListener {
@@ -525,19 +513,7 @@ class Stories @JvmOverloads constructor(
                     val fetchedLikes = fetchedStory?.likes
                     withContext(Dispatchers.Main) {
                         if (!hostActivity.isFinishing && !hostActivity.isDestroyed) {
-                            val fetchedUserList = arrayListOf<User>()
-                            fetchedLikes?.forEach { i ->
-                                fetchedUserList.add(
-                                    User(
-                                        i.id,
-                                        i.name.toString(),
-                                        i.avatar?.medium,
-                                        i.bannerImage,
-                                        isFollowing = i.isFollowing,
-                                        isFollower = i.isFollower
-                                    )
-                                )
-                            }
+                            val fetchedUserList = ActivityItemBuilder.toProfileUsers(fetchedLikes)
                             if (fetchedUserList.isNotEmpty()) {
                                 story.likes = fetchedLikes
                                 userList.clear()
@@ -559,21 +535,14 @@ class Stories @JvmOverloads constructor(
     fun like() {
         val story = activityList[storyIndex - 1]
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        scope.launch {
-            val res = Anilist.mutation.toggleLike(story.id, "ACTIVITY")
-            withContext(Dispatchers.Main) {
-                if (res != null) {
-                    if (story.isLiked == true) {
-                        story.likeCount = story.likeCount?.minus(1)
-                    } else {
-                        story.likeCount = story.likeCount?.plus(1)
-                    }
-                    story.isLiked = !(story.isLiked ?: false)
-                    renderLikeState(story)
-                } else {
-                    snackString(R.string.activity_like_failed)
-                }
+        ActivityItemBuilder.toggleAnilistLike(scope, story.id, "ACTIVITY") {
+            story.likeCount = if (story.isLiked == true) {
+                story.likeCount?.minus(1)
+            } else {
+                story.likeCount?.plus(1)
             }
+            story.isLiked = !(story.isLiked ?: false)
+            renderLikeState(story)
         }
     }
 

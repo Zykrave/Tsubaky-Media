@@ -1,78 +1,24 @@
 package ani.dantotsu.settings.extensionprefs
 
-import android.content.Context
-import android.os.Bundle
 import androidx.core.os.bundleOf
-import androidx.lifecycle.lifecycleScope
-import androidx.preference.DialogPreference
-import androidx.preference.EditTextPreference
-import androidx.preference.PreferenceFragmentCompat
-import androidx.recyclerview.widget.RecyclerView
-import androidx.preference.forEach
-import androidx.preference.getOnBindEditTextListener
 import eu.kanade.tachiyomi.PreferenceScreen
-import eu.kanade.tachiyomi.data.preference.SharedPreferencesDataStore
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.manga.getPreferenceKey
-import eu.kanade.tachiyomi.widget.TachiyomiTextInputEditText.Companion.setIncognito
 import tachiyomi.domain.source.manga.service.MangaSourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
-class MangaSourcePreferencesFragment : PreferenceFragmentCompat() {
-    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        preferenceScreen = populateMangaPreferenceScreen()
-    }
+class MangaSourcePreferencesFragment : BaseSourcePreferencesFragment() {
 
-    private var onCloseAction: (() -> Unit)? = null
+    override val applyThemeOnCreate: Boolean = false
 
-    override fun onCreateView(
-        inflater: android.view.LayoutInflater,
-        container: android.view.ViewGroup?,
-        savedInstanceState: Bundle?,
-    ): android.view.View =
-        SourcePrefsHeader.wrap(this, inflater, container, super.onCreateView(inflater, container, savedInstanceState))
-
-    /** Draws the extension's preferences with the settings rows. */
-    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
-        ExtensionPrefRows(this, preferenceScreen).adapter(listView)
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        try {
-            onCloseAction?.invoke()
-        } catch (e: Exception) {
-            // Ignore if parent detached during destroy
-        }
-    }
+    override fun populateSourcePreferenceScreen(): PreferenceScreen = populateMangaPreferenceScreen()
 
     fun populateMangaPreferenceScreen(): PreferenceScreen {
         val sourceId = requireArguments().getLong(SOURCE_ID)
         val source = Injekt.get<MangaSourceManager>().get(sourceId)!!
         check(source is ConfigurableSource)
-        val sharedPreferences =
-            requireContext().getSharedPreferences(source.getPreferenceKey(), Context.MODE_PRIVATE)
-        val dataStore = SharedPreferencesDataStore(sharedPreferences)
-        preferenceManager.preferenceDataStore = dataStore
-        val sourceScreen = preferenceManager.createPreferenceScreen(requireContext())
-        source.setupPreferenceScreen(sourceScreen)
-        sourceScreen.forEach { pref ->
-            pref.isIconSpaceReserved = false
-            if (pref is DialogPreference) {
-                pref.dialogTitle = pref.title
-            }
-
-            // Apply incognito IME for EditTextPreference
-            if (pref is EditTextPreference) {
-                val setListener = pref.getOnBindEditTextListener()
-                pref.setOnBindEditTextListener {
-                    setListener?.onBindEditText(it)
-                    it.setIncognito(lifecycleScope)
-                }
-            }
-        }
-
-        return sourceScreen
+        return buildConfiguredScreen(source.getPreferenceKey()) { source.setupPreferenceScreen(it) }
     }
 
     fun getInstance(

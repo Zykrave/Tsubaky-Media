@@ -1,13 +1,80 @@
 package ani.dantotsu.others
 
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.animation.OvershootInterpolator
+import com.google.android.material.color.MaterialColors
 
 /**
- * Shared morph & tap helpers for [ExpressiveNavPill] and [ExpressiveTabPill] so both floating
- * pill bars stay visually and behaviorally identical without duplicated animation blocks.
+ * Shared surface, indicator, morph, scrub & tap helpers for [ExpressiveNavPill] and
+ * [ExpressiveTabPill] so both floating pill bars stay visually and behaviorally identical
+ * without duplicated drawable or animation blocks.
  */
 internal object ExpressivePillHelper {
+
+    /**
+     * Applies the M3 Expressive floating pill surface (`colorSurfaceContainerHigh` + 1dp
+     * `colorOutlineVariant` border, 30dp radius) and returns the resolved surface color.
+     */
+    fun applyPillSurface(pill: View, density: Float): Int {
+        val pillBg = MaterialColors.getColor(
+            pill, com.google.android.material.R.attr.colorSurfaceContainerHigh
+        )
+        val stroke = MaterialColors.getColor(
+            pill, com.google.android.material.R.attr.colorOutlineVariant
+        )
+        pill.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 30f * density
+            setColor(pillBg)
+            setStroke((1f * density).toInt().coerceAtLeast(1), stroke)
+        }
+        return pillBg
+    }
+
+    /** Applies the active `colorSecondaryContainer` sliding indicator background (22dp radius). */
+    fun applyIndicatorBackground(host: View, indicator: View, density: Float) {
+        val activeBg = MaterialColors.getColor(
+            host, com.google.android.material.R.attr.colorSecondaryContainer
+        )
+        indicator.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 22f * density
+            setColor(activeBg)
+        }
+    }
+
+    /** Scales the indicator pill up during thumb-scrubbing and springs it back on release. */
+    fun animateScrubIndicator(
+        indicator: View,
+        scrubbing: Boolean,
+        activeScaleX: Float = 1.12f,
+        animate: Boolean = animatorsEnabled(indicator.context),
+    ) {
+        if (!animate) {
+            if (!scrubbing) {
+                indicator.scaleX = 1f
+                indicator.scaleY = 1f
+            }
+            return
+        }
+        indicator.animate().cancel()
+        if (scrubbing) {
+            indicator.animate()
+                .scaleX(activeScaleX)
+                .scaleY(1.08f)
+                .setDuration(140L)
+                .setInterpolator(OvershootInterpolator(1.3f))
+                .start()
+        } else {
+            indicator.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(200L)
+                .setInterpolator(OvershootInterpolator(1.4f))
+                .start()
+        }
+    }
 
     /**
      * Morphs one pill slot between its idle icon and active bold label.
