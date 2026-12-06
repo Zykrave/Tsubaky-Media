@@ -184,10 +184,41 @@ class AniMarkdown { //istg anilist has the worst api
             a {
                 color: ${textColor.toCssColor()};
             }
+            .markdown-spoiler {
+                display: inline-block;
+                background: rgba(128, 128, 128, 0.25);
+                border-radius: 8px;
+                padding: 2px 8px;
+                cursor: pointer;
+            }
+            .markdown-spoiler:not(.revealed) {
+                color: transparent !important;
+                user-select: none;
+            }
+            .markdown-spoiler:not(.revealed) * {
+                visibility: hidden;
+            }
+            .markdown-spoiler:not(.revealed)::before {
+                content: attr(data-label) " Spoiler · tap to view";
+                color: ${textColor.toCssColor()};
+                opacity: 0.85;
+                font-size: 0.9em;
+                visibility: visible;
+            }
             /* Add responsive design elements for other content as needed */
         </style>
 </head>
-<body>$basicHtml</body>
+<body>$basicHtml
+<script>
+document.addEventListener('click', function(e) {
+  var sp = e.target.closest('.markdown-spoiler');
+  if (sp && !sp.classList.contains('revealed')) {
+    sp.classList.add('revealed');
+    e.preventDefault();
+  }
+});
+</script>
+</body>
 </html>
     """.trimIndent()
             return returnHtml

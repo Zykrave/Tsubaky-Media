@@ -6,9 +6,12 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import ani.dantotsu.BuildConfig
 import ani.dantotsu.settings.saving.internal.PreferencePackager
 import ani.dantotsu.settings.saving.internal.wrapBackupEnvelope
+import java.io.FileNotFoundException
+import java.util.concurrent.Executors
 
 /**
  * Signature-checked handoff provider for migrating settings, extensions, watch history,
@@ -22,30 +25,44 @@ class BetaMigrationProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        verifyCaller()
         val ctx = context ?: return null
-        val caller = callingPackage
-        val sigMatch = caller != null &&
-            ctx.packageManager.checkSignatures(ctx.packageName, caller) == PackageManager.SIGNATURE_MATCH
-        if (!isAuthorizedCaller(caller, sigMatch)) {
-            throw SecurityException("Unauthorized migration caller: $caller")
-        }
         return when (method) {
             METHOD_PING -> Bundle().apply {
                 putString(EXTRA_VERSION, BuildConfig.VERSION_NAME)
                 putString(EXTRA_PACKAGE, ctx.packageName)
             }
-            METHOD_EXPORT -> {
-                val envelope = wrapBackupEnvelope(
-                    PreferencePackager.packForMigration(),
-                    BuildConfig.VERSION_NAME,
-                    System.currentTimeMillis(),
-                )
-                Bundle().apply {
-                    putString(EXTRA_PAYLOAD, envelope)
-                    putString(EXTRA_VERSION, BuildConfig.VERSION_NAME)
+            else -> null
+        }
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        verifyCaller()
+        if (mode != "r") throw SecurityException("Read-only provider")
+        val envelopeBytes = wrapBackupEnvelope(
+            PreferencePackager.packForMigration(),
+            BuildConfig.VERSION_NAME,
+            System.currentTimeMillis(),
+        ).toByteArray(Charsets.UTF_8)
+        val pipe = ParcelFileDescriptor.createPipe()
+        pipeExecutor.execute {
+            runCatching {
+                ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
+                    out.write(envelopeBytes)
+                    out.flush()
                 }
             }
-            else -> null
+        }
+        return pipe[0]
+    }
+
+    private fun verifyCaller() {
+        val ctx = context ?: throw FileNotFoundException("Provider context unavailable")
+        val caller = callingPackage
+        val sigMatch = caller != null &&
+            ctx.packageManager.checkSignatures(ctx.packageName, caller) == PackageManager.SIGNATURE_MATCH
+        if (!isAuthorizedCaller(caller, sigMatch)) {
+            throw SecurityException("Unauthorized migration caller: $caller")
         }
     }
 
@@ -63,6 +80,8 @@ class BetaMigrationProvider : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
 
     companion object {
+        private val pipeExecutor = Executors.newSingleThreadExecutor()
+
         const val METHOD_PING = "editotsu.migration.ping"
         const val METHOD_EXPORT = "editotsu.migration.export"
         const val EXTRA_PAYLOAD = "payload"

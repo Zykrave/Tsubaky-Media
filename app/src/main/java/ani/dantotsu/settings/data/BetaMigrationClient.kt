@@ -28,19 +28,19 @@ object BetaMigrationClient {
         }.getOrDefault(false)
     }
 
-    /** Pulls the signed beta migration envelope and opens the standard restore confirmation flow. */
+    /** Streams the signed beta migration envelope via ContentProvider pipe and opens the restore confirmation flow. */
     fun importFromBeta(activity: Activity): Boolean {
         if (!hasMigratableBeta(activity)) return false
-        val uri = Uri.parse("content://${BetaMigrationProvider.authorityFor(BetaMigrationProvider.BETA_PACKAGE)}")
-        val bundle = runCatching {
-            activity.contentResolver.call(uri, BetaMigrationProvider.METHOD_EXPORT, null, null)
+        val uri = Uri.parse("content://${BetaMigrationProvider.authorityFor(BetaMigrationProvider.BETA_PACKAGE)}/export")
+        val bytes = runCatching {
+            activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
         }.onFailure {
             Logger.log("Beta migration export failed: ${it.message}")
         }.getOrNull() ?: return false
-        val payload = bundle.getString(BetaMigrationProvider.EXTRA_PAYLOAD) ?: return false
+        if (bytes.isEmpty()) return false
         BackupRestore.restore(
             activity = activity,
-            bytes = payload.toByteArray(Charsets.UTF_8),
+            bytes = bytes,
             name = "beta_migration.ani",
             confirm = true,
         )

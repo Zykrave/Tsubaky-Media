@@ -53,9 +53,17 @@ object ThemeMiniPlayerBar {
 
                     binding.themeMiniNext.isVisible = state.hasNext
                     if (state.buffering) {
-                        binding.themeMiniProgress.isIndeterminate = true
+                        if (!binding.themeMiniProgress.isIndeterminate) {
+                            binding.themeMiniProgress.visibility = View.INVISIBLE
+                            binding.themeMiniProgress.isIndeterminate = true
+                            binding.themeMiniProgress.visibility = View.VISIBLE
+                        }
                     } else {
-                        binding.themeMiniProgress.isIndeterminate = false
+                        if (binding.themeMiniProgress.isIndeterminate) {
+                            binding.themeMiniProgress.visibility = View.INVISIBLE
+                            binding.themeMiniProgress.isIndeterminate = false
+                            binding.themeMiniProgress.visibility = View.VISIBLE
+                        }
                         val progress = if (state.durationMs > 0L) {
                             ((state.positionMs * 1000L) / state.durationMs).toInt().coerceIn(0, 1000)
                         } else {

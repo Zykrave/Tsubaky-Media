@@ -71,9 +71,8 @@ class MediaThemesFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         }
         ThemeMiniPlayerBar.bind(viewLifecycleOwner, binding.themeMiniBar) { visible ->
             val b = _binding ?: return@bind
-            val currentBottom = b.themesScroll.paddingBottom
-            b.themesScroll.updatePadding(
-                bottom = if (visible) currentBottom + extraMiniPad else (currentBottom - extraMiniPad).coerceAtLeast(0),
+            b.themesContent.updatePadding(
+                bottom = if (visible) extraMiniPad else 0,
             )
         }
         model.scrolledToTop.observe(viewLifecycleOwner) { if (it) binding.themesScroll.scrollTo(0, 0) }

@@ -139,7 +139,10 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
             switchRow(PrefName.SmartDownloadManga, R.string.smart_download_manga, R.string.smart_download_manga_desc,
                 R.drawable.ic_download_24),
             purgeRow("purge_anime", R.string.purge_anime_downloads, R.string.anime) { host ->
-                Injekt.get<DownloadsManager>().purgeDownloads(MediaType.ANIME)
+                ContextCompat.startForegroundService(host.activity,
+                    Intent(host.activity, AnimeDownloaderService::class.java).apply {
+                        action = AnimeDownloaderService.ACTION_PURGE_ALL_ANIME
+                    })
             },
             purgeRow("purge_manga", R.string.purge_manga_downloads, R.string.manga) { host ->
                 // Purge-all goes through the service scope barrier: every live manga owner is
@@ -150,7 +153,10 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
                     })
             },
             purgeRow("purge_novel", R.string.purge_novel_downloads, R.string.novels) { host ->
-                Injekt.get<DownloadsManager>().purgeDownloads(MediaType.NOVEL)
+                ContextCompat.startForegroundService(host.activity,
+                    Intent(host.activity, NovelDownloaderService::class.java).apply {
+                        action = NovelDownloaderService.ACTION_PURGE_ALL_NOVEL
+                    })
             },
         )),
         Section(R.string.settings_section_backups, listOf(

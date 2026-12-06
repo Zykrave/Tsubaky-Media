@@ -92,9 +92,14 @@ object ThemeAudioSession {
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
         val target = tracks[safeIndex]
 
-        // Tapping the already-active track toggles play/pause instead of restarting at 0:00.
+        // Tapping the already-active track toggles play/pause instead of restarting at 0:00,
+        // unless it previously errored or went idle (in which case retry loading it).
         val current = _state.value
-        if (current.active && !radioMode && current.matches(target) && player != null) {
+        val activePlayer = player
+        if (current.active && !radioMode && current.matches(target) &&
+            current.error == null && activePlayer != null &&
+            activePlayer.playbackState != Player.STATE_IDLE
+        ) {
             togglePlayPause()
             return
         }
@@ -260,6 +265,11 @@ object ThemeAudioSession {
     private fun loadTrackAt(targetIndex: Int) {
         val track = queue.getOrNull(targetIndex) ?: return
         loadJob?.cancel()
+        // Stop the old track immediately so it cannot keep playing or fire STATE_ENDED while ThemeReach checks.
+        player?.let { exo ->
+            exo.stop()
+            exo.clearMediaItems()
+        }
         val titleForTrack = track.showTitle.ifBlank { showTitle }
         _state.value = ThemeAudioState(
             active = true,
@@ -332,7 +342,11 @@ object ThemeAudioSession {
 
     private fun loadNextRadioTrack() {
         loadJob?.cancel()
-        _state.value = _state.value.copy(buffering = true, error = null)
+        player?.let { exo ->
+            exo.stop()
+            exo.clearMediaItems()
+        }
+        _state.value = _state.value.copy(playing = false, buffering = true, error = null)
         loadJob = scope.launch {
             val nextTrack = ThemeRadioSession.next()
             if (nextTrack == null) {

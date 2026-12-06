@@ -1185,9 +1185,15 @@ class TorrentServerManager(private val context: Context) {
      * [removeIdleTorrents] never removes a torrent whose download hasn't opened its relay stream yet.
      */
     internal var queuedDownloadHashesProvider: () -> Set<String> = {
-        ani.dantotsu.download.anime.AnimeServiceDataSingleton.downloadQueue
-            .mapNotNull { task -> TorrentLinks.extractHash(task.video.file.url) }
-            .toSet()
+        val singleton = ani.dantotsu.download.anime.AnimeServiceDataSingleton
+        buildSet {
+            singleton.downloadQueue.forEach { task ->
+                TorrentLinks.extractHash(task.video.file.url)?.let(::add)
+            }
+            singleton.currentTasks.forEach { task ->
+                TorrentLinks.extractHash(task.video.file.url)?.let(::add)
+            }
+        }
     }
 
     /**

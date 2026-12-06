@@ -2447,6 +2447,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     override fun onDestroy() {
         if (hiddenPlayerTaskId == taskId) hiddenPlayerTaskId = null
         if (isFinishing) {
+            ani.dantotsu.animethemes.ThemeRadioSession.stop()
             // Leaving the player: torrents nothing streams any more are removed after a
             // short grace (an immediate reopen keeps its torrent), instead of downloading
             // and uploading in the background service until the app is swiped away.

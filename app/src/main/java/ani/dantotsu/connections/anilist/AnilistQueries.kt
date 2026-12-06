@@ -185,8 +185,8 @@ class AnilistQueries {
                 freshTtlMs = 2 * 60_000L,
             )
         )
-        if (response == null) return MalLookupResult.TransientError
-        val id = response.data?.media?.id ?: return MalLookupResult.NotFound
+        val data = response?.data ?: return MalLookupResult.TransientError
+        val id = data.media?.id ?: return MalLookupResult.NotFound
         return MalLookupResult.Found(id)
     }
 

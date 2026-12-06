@@ -476,7 +476,7 @@ class MediaListDialogFragment : BottomSheetDialogFragment() {
                                         customList = media?.inCustomListsOf?.mapNotNull { if (it.value) it.key else null }
                                     )
                                 }
-                                if (ani.dantotsu.connections.malUpdatesEnabled()) {
+                                if (ani.dantotsu.connections.malUpdatesEnabled() && MAL.token != null && media?.idMAL != null) {
                                     malAttempted = true
                                     malOk = MAL.query.editList(
                                         media!!.idMAL,

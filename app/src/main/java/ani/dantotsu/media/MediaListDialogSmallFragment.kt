@@ -278,7 +278,7 @@ class MediaListDialogSmallFragment : BottomSheetDialogFragment() {
                             private = media.isListPrivate
                         )
                     }
-                    if (ani.dantotsu.connections.malUpdatesEnabled()) {
+                    if (ani.dantotsu.connections.malUpdatesEnabled() && MAL.token != null && media.idMAL != null) {
                         malAttempted = true
                         malOk = MAL.query.editList(
                             media.idMAL,
