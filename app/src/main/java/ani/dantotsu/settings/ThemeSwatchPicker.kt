@@ -170,13 +170,15 @@ object ThemeSwatchPicker {
             customColor = customColor,
         )
 
-        if (savedScrollPosition >= 0) {
-            lm.scrollToPositionWithOffset(savedScrollPosition, savedScrollOffset)
-            savedScrollPosition = -1
-        } else if (list.getTag(R.id.themeSwatchList) == null) {
+        if (list.getTag(R.id.themeSwatchList) == null) {
             list.setTag(R.id.themeSwatchList, true)
-            val idx = options.indexOf(active).coerceAtLeast(0)
-            if (idx > 2) lm.scrollToPositionWithOffset(idx, (48 * context.resources.displayMetrics.density).toInt())
+            if (savedScrollPosition >= 0) {
+                lm.scrollToPositionWithOffset(savedScrollPosition, savedScrollOffset)
+                savedScrollPosition = -1
+            } else {
+                val idx = options.indexOf(active).coerceAtLeast(0)
+                if (idx > 2) lm.scrollToPositionWithOffset(idx, (48 * context.resources.displayMetrics.density).toInt())
+            }
         }
     }
 

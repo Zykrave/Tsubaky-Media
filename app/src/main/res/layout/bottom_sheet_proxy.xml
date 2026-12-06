@@ -178,29 +178,21 @@
             android:layout_marginTop="16dp"
             android:orientation="horizontal">
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/proxySave"
-                style="@style/Widget.Editotsu.Button.Outlined"
+                style="@style/Widget.Editotsu.Button"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="56dp"
-                android:fontFamily="@font/poppins_bold"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:padding="8dp"
-                android:text="@string/save"
-                android:textSize="16sp"
-                app:cornerRadius="16dp"
-                app:strokeColor="?attr/colorPrimaryContainer" />
+                android:minHeight="52dp"
+                android:text="@string/save" />
         </LinearLayout>
     </LinearLayout>
 
-    <androidx.cardview.widget.CardView
+    <View
         android:layout_width="32dp"
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="14dp"
-        app:cardBackgroundColor="?attr/colorPrimary"
-        app:cardCornerRadius="2dp"
-        app:cardElevation="0dp" />
+        android:background="@drawable/shape_choice_handle"
+        android:importantForAccessibility="no" />
 </FrameLayout>

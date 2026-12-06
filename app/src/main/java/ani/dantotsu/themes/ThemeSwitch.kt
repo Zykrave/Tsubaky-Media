@@ -32,17 +32,19 @@ import java.util.WeakHashMap
  * preview) already shows the new theme.
  */
 object ThemeSwitch {
-    const val SETTLE_MS = 200L
+    const val SETTLE_MS = 80L
     /** Wait for a bottom sheet (150ms radio settle + ~230ms slide-out) to clear before capturing. */
-    const val SHEET_SETTLE_MS = 400L
-    private const val FADE_MS = 300L
+    const val SHEET_SETTLE_MS = 350L
+    private const val FADE_MS = 220L
     private const val NIGHT_RECREATE_GUARD_MS = 120L
+    private const val BACKGROUND_DEBOUNCE_MS = 600L
 
     private val handler = Handler(Looper.getMainLooper())
     private var theme = 0
     private var createdCount = 0
     private var pending: Runnable? = null
     private var nightRecreateGuard: Runnable? = null
+    private var backgroundRecreate: Runnable? = null
     private var activeFade: ValueAnimator? = null
     private val fallback = Runnable { finish() }
     private val madeWith = WeakHashMap<Activity, Int>()
@@ -53,6 +55,8 @@ object ThemeSwitch {
     /** The control that was tapped finishes its own motion first. */
     fun apply(activity: Activity, settleMs: Long = SETTLE_MS) {
         pending?.let(handler::removeCallbacks)
+        backgroundRecreate?.let(handler::removeCallbacks)
+        backgroundRecreate = null
         val run = Runnable { if (gone(activity)) left() else capture(activity) }
         pending = run
         handler.postDelayed(run, settleMs)
@@ -145,22 +149,43 @@ object ThemeSwitch {
             // AppCompat already queued recreate(); keep a short guard in case a ROM skipped it.
             val guard = Runnable {
                 nightRecreateGuard = null
-                if (createdCount == genBefore && !gone(activity)) activity.recreate()
+                if (createdCount == genBefore && !gone(activity)) {
+                    activity.recreate()
+                    suppressTransition(activity)
+                }
             }
             nightRecreateGuard = guard
             handler.postDelayed(guard, NIGHT_RECREATE_GUARD_MS)
         } else {
             activity.recreate()
+            suppressTransition(activity)
         }
         // no picture to fade, or a page that didn't come back
         handler.removeCallbacks(fallback)
         handler.postDelayed(fallback, 2000L)
     }
 
+    @Suppress("DEPRECATION")
+    private fun suppressTransition(activity: Activity) {
+        activity.overridePendingTransition(0, 0)
+    }
+
+    private fun scheduleBackgroundFinish() {
+        backgroundRecreate?.let(handler::removeCallbacks)
+        val run = Runnable {
+            backgroundRecreate = null
+            if (pending == null && picture == null) finish()
+        }
+        backgroundRecreate = run
+        handler.postDelayed(run, BACKGROUND_DEBOUNCE_MS)
+    }
+
     private fun finish() {
         handler.removeCallbacks(fallback)
         nightRecreateGuard?.let(handler::removeCallbacks)
         nightRecreateGuard = null
+        backgroundRecreate?.let(handler::removeCallbacks)
+        backgroundRecreate = null
         pending = null
         picture = null
         pages { true }.forEach { it.recreate() }
@@ -179,8 +204,16 @@ object ThemeSwitch {
     }
 
     fun started(activity: Activity) {
-        val old = picture ?: return
-        if (activity.javaClass != pictured) return
+        val old = picture
+        if (old == null || activity.javaClass != pictured) {
+            val made = madeWith[activity]
+            if (made != null && made != theme &&
+                activity !is PlayerActivity && activity !is MangaReaderActivity
+            ) {
+                finish()
+            }
+            return
+        }
         picture = null
         nightRecreateGuard?.let(handler::removeCallbacks)
         nightRecreateGuard = null
@@ -204,8 +237,9 @@ object ThemeSwitch {
                     doOnEnd {
                         decor.overlay.remove(cover)
                         if (activeFade === this) activeFade = null
-                        // a second switch that started meanwhile finishes by itself
-                        if (!cancelled && pending == null && picture == null) finish()
+                        // a second switch that started meanwhile finishes by itself; debounce background
+                        // recreates so rapid swatch browsing doesn't stall the UI recreating MainActivity
+                        if (!cancelled && pending == null && picture == null) scheduleBackgroundFinish()
                     }
                     start()
                 }

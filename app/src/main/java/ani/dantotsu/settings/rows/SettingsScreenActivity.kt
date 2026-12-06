@@ -18,6 +18,7 @@ import ani.dantotsu.initActivity
 import ani.dantotsu.navBarHeight
 import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
+import ani.dantotsu.themes.followThemeStatusBarIcons
 
 /**
  * Shows one [SettingsScreen]. The group activities (PlayerSettingsActivity, ...) are thin
@@ -73,6 +74,8 @@ abstract class SettingsScreenActivity : AppCompatActivity(), SettingsHost {
         rows = RowAdapter(this) { section ->
             if (!expanded.remove(section)) expanded += section
             refresh()
+        }.apply {
+            stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
         }
         if (savedInstanceState == null) rows.highlightId = highlighted?.id
         list.adapter = ConcatAdapter(TitleAdapter(), rows)
@@ -99,6 +102,7 @@ abstract class SettingsScreenActivity : AppCompatActivity(), SettingsHost {
 
     override fun onResume() {
         super.onResume()
+        followThemeStatusBarIcons()
         // Values can change on screens and dialogs opened from here.
         if (::rows.isInitialized) refresh()
     }

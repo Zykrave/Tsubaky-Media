@@ -173,6 +173,7 @@ class StatsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     section.entries.size
                 )
                 canExpand && isExpanded -> "${section.entries.size}"
+                section.kind == ChartKind.DONUT && !section.isComparing -> null
                 else -> section.subtitle
             }
             b.chartSubtitle.text = subtitleText
