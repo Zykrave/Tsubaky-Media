@@ -4,6 +4,19 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class HeightValue(
+    @SerialName("metric") val metric: Float? = null,
+    @SerialName("imperial") val imperial: String? = null,
+) : java.io.Serializable
+
+@Serializable
+data class Height(
+    @SerialName("initial") val initial: HeightValue? = null,
+    @SerialName("min") val min: HeightValue? = null,
+    @SerialName("max") val max: HeightValue? = null,
+) : java.io.Serializable
+
+@Serializable
 data class Character(
     // The id of the character
     @SerialName("id") var id: Int,
@@ -28,6 +41,9 @@ data class Character(
 
     // The characters blood type
     @SerialName("bloodType") var bloodType: String?,
+
+    // The character's height in metric and imperial units
+    @SerialName("height") var height: Height? = null,
 
     // If the character is marked as favourite by the currently authenticated user
     @SerialName("isFavourite") var isFavourite: Boolean?,

@@ -18,5 +18,6 @@ data class Author(
     var isFav: Boolean = false,
     var gender: String? = null,
     var bloodType: String? = null,
+    var height: String? = null,
     var primaryOccupations: List<String>? = null,
 ) : Serializable

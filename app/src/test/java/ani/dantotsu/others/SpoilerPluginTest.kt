@@ -2,6 +2,7 @@ package ani.dantotsu.others
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,5 +38,13 @@ class SpoilerPluginTest {
         assertTrue(SpoilerTagHandler.isSpoiler(null, "spoiler"))
         assertFalse(SpoilerTagHandler.isSpoiler("youtube", null))
         assertFalse(SpoilerTagHandler.isSpoiler(null, null))
+    }
+
+    @Test
+    fun htmlSpoilerLabelTrimmingAndEmptyHandling() {
+        assertEquals("Ending Spoiler", SpoilerTagHandler.formatLabel("  Ending Spoiler  "))
+        assertNull(SpoilerTagHandler.formatLabel(""))
+        assertNull(SpoilerTagHandler.formatLabel("   \t  "))
+        assertNull(SpoilerTagHandler.formatLabel(null))
     }
 }

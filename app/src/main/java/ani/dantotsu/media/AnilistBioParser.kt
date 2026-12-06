@@ -1,5 +1,7 @@
 package ani.dantotsu.media
 
+import ani.dantotsu.connections.anilist.api.Height
+import ani.dantotsu.connections.anilist.api.HeightValue
 import java.util.Locale
 
 data class BioFact(
@@ -324,6 +326,71 @@ object AnilistBioParser {
             end == start -> start.toString()
             else -> "$start–$end"
         }
+    }
+
+    /**
+     * Formats AniList's structured Character/Staff `height` field (added 2026-11-23).
+     * Equal `min` and `max` represent a single height (never rendered as a range);
+     * `initial` is used when the final height is unknown.
+     */
+    fun formatHeight(height: Height?): String? {
+        if (height == null) return null
+
+        fun formatMetric(value: Float?): String? {
+            if (value == null || !value.isFinite() || value <= 0f) return null
+            val rounded = value.toInt()
+            return if (value == rounded.toFloat()) rounded.toString() else value.toString()
+        }
+
+        fun cleanImperial(value: String?): String? =
+            value?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
+        fun formatSingle(v: HeightValue?): String? {
+            if (v == null) return null
+            val metric = formatMetric(v.metric)
+            val imperial = cleanImperial(v.imperial)
+            return when {
+                metric != null && imperial != null -> "$metric cm ($imperial)"
+                metric != null -> "$metric cm"
+                imperial != null -> imperial
+                else -> null
+            }
+        }
+
+        val min = height.min
+        val max = height.max
+        if (min != null && max != null) {
+            val minMetric = formatMetric(min.metric)
+            val maxMetric = formatMetric(max.metric)
+            val minImperial = cleanImperial(min.imperial)
+            val maxImperial = cleanImperial(max.imperial)
+            if (minMetric == maxMetric && minImperial == maxImperial) {
+                return formatSingle(min)
+            }
+            val metricRange = when {
+                minMetric != null && maxMetric != null && minMetric != maxMetric -> "$minMetric–$maxMetric cm"
+                minMetric != null -> "$minMetric cm"
+                maxMetric != null -> "$maxMetric cm"
+                else -> null
+            }
+            val imperialRange = when {
+                minImperial != null && maxImperial != null && minImperial != maxImperial -> "$minImperial–$maxImperial"
+                minImperial != null -> minImperial
+                maxImperial != null -> maxImperial
+                else -> null
+            }
+            return when {
+                metricRange != null && imperialRange != null -> "$metricRange ($imperialRange)"
+                metricRange != null -> metricRange
+                imperialRange != null -> imperialRange
+                else -> null
+            }
+        }
+
+        formatSingle(min)?.let { return it }
+        formatSingle(max)?.let { return it }
+        formatSingle(height.initial)?.let { return "$it (initial)" }
+        return null
     }
 
     fun parseLink(url: String): BioLink {

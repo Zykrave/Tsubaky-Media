@@ -67,6 +67,9 @@ class AnilistQueries {
     companion object {
 
         const val ITEMS_PER_PAGE = 25
+
+        // AniList caps field aliases at 8 per field per request (2026-12-06 API change).
+        internal const val GENRE_THUMB_BATCH_SIZE = 8
     }
 
     private data class UserStatusCache(
@@ -1505,10 +1508,10 @@ class AnilistQueries {
         }
         if (missing.isEmpty()) return
 
-        // Batch uncached genre thumbnail lookups into aliased queries (up to 10 per request)
-        // instead of 1 separate AniList request per genre.
+        // Batch uncached genre thumbnail lookups into aliased queries (at most 8 per request,
+        // matching AniList's 2026-12-06 cap of 8 aliases per field).
         var dirty = false
-        for (chunk in missing.chunked(10)) {
+        for (chunk in missing.chunked(GENRE_THUMB_BATCH_SIZE)) {
             val query = buildString {
                 append("{")
                 chunk.forEachIndexed { idx, genre ->
@@ -2257,7 +2260,8 @@ Page(page:$page,perPage:50) {
                         )
                     } ?: emptyList()
                 }?.distinctBy { it.id }?.let { ArrayList(it) },
-                bloodType = i.bloodType?.takeIf { it.isNotBlank() }
+                bloodType = i.bloodType?.takeIf { it.isNotBlank() },
+                height = ani.dantotsu.media.AnilistBioParser.formatHeight(i.height),
             )
         }
         return character
@@ -2339,6 +2343,7 @@ Page(page:$page,perPage:50) {
                 author.about = query.description?.takeIf { it.isNotBlank() }
                 author.gender = query.gender?.takeIf { it.isNotBlank() }
                 author.bloodType = query.bloodType?.takeIf { it.isNotBlank() }
+                author.height = ani.dantotsu.media.AnilistBioParser.formatHeight(query.height)
                 author.primaryOccupations = query.primaryOccupations?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }
             }
             hasNextPage = query?.staffMedia?.let {

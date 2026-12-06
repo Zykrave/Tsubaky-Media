@@ -17,4 +17,5 @@ data class Character(
     var roles: ArrayList<Media>? = null,
     var voiceActor: ArrayList<Author>? = null,
     var bloodType: String? = null,
+    var height: String? = null,
 ) : Serializable

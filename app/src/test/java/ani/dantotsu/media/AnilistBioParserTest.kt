@@ -1,5 +1,7 @@
 package ani.dantotsu.media
 
+import ani.dantotsu.connections.anilist.api.Height
+import ani.dantotsu.connections.anilist.api.HeightValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -173,5 +175,50 @@ class AnilistBioParserTest {
             BioLink.Unsupported,
             AnilistBioParser.parseLink("javascript:alert(1)"),
         )
+    }
+
+    @Test
+    fun formatsAnilistStructuredHeights() {
+        // Equal min and max -> single value, never a range (AniList 2026-11-23 spec).
+        val luffy = Height(
+            min = HeightValue(metric = 172f, imperial = "5'8\""),
+            max = HeightValue(metric = 172f, imperial = "5'8\""),
+        )
+        assertEquals("172 cm (5'8\")", AnilistBioParser.formatHeight(luffy))
+
+        // Distinct min and max -> range.
+        val naruto = Height(
+            min = HeightValue(metric = 145f, imperial = "4'9\""),
+            max = HeightValue(metric = 180f, imperial = "5'11\""),
+        )
+        assertEquals("145–180 cm (4'9\"–5'11\")", AnilistBioParser.formatHeight(naruto))
+
+        // Initial only (final height unknown).
+        val growing = Height(
+            initial = HeightValue(metric = 152.5f, imperial = "5'0\""),
+        )
+        assertEquals("152.5 cm (5'0\") (initial)", AnilistBioParser.formatHeight(growing))
+
+        // Partial units & empty/null inputs.
+        assertEquals("182 cm", AnilistBioParser.formatHeight(Height(min = HeightValue(metric = 182f))))
+        assertEquals("6'0\"", AnilistBioParser.formatHeight(Height(max = HeightValue(imperial = "6'0\""))))
+        assertNull(AnilistBioParser.formatHeight(null))
+        assertNull(AnilistBioParser.formatHeight(Height()))
+    }
+
+    @Test
+    fun deduplicatesStructuredApiHeightAgainstBioHeightLine() {
+        val raw = "__Height:__ 172 cm\n\nCaptain of the Straw Hat Pirates."
+        val structured = listOf(
+            BioFact("Height", AnilistBioParser.formatHeight(
+                Height(
+                    min = HeightValue(metric = 172f, imperial = "5'8\""),
+                    max = HeightValue(metric = 172f, imperial = "5'8\""),
+                )
+            )!!)
+        )
+        val parsed = AnilistBioParser.parse(structured, raw)
+        assertEquals(listOf(BioFact("Height", "172 cm (5'8\")")), parsed.facts)
+        assertEquals("Captain of the Straw Hat Pirates.", parsed.body)
     }
 }

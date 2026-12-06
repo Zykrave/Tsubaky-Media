@@ -28,7 +28,7 @@ fun characterInformation(includeMediaInfo: Boolean) = """
     }
     age
     gender,
-    ${if (includeMediaInfo) "bloodType," else ""}
+    ${if (includeMediaInfo) "bloodType, height { initial { metric imperial } min { metric imperial } max { metric imperial } }," else ""}
     description
     dateOfBirth {
       year
@@ -161,6 +161,7 @@ fun staffInformation(page: Int, perPage: Int, includeDetails: Boolean = false) =
     description
     gender
     bloodType
+    height { initial { metric imperial } min { metric imperial } max { metric imperial } }
     primaryOccupations
     """.prepare() else ""
 }

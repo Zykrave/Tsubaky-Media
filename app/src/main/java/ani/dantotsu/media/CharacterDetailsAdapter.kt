@@ -42,6 +42,9 @@ class CharacterDetailsAdapter(private val character: Character, private val acti
             character.bloodType?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }?.let {
                 add(BioFact(ctx.getString(R.string.blood_type), it))
             }
+            character.height?.takeIf { it.isNotBlank() }?.let {
+                add(BioFact(ctx.getString(R.string.height), it))
+            }
         }
 
         val parsed = AnilistBioParser.parse(structuredFacts, character.description)

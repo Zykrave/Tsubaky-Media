@@ -1,11 +1,14 @@
 package ani.dantotsu.others
 
 import android.graphics.Color
+import android.graphics.Typeface
+import android.text.Editable
 import android.text.Spannable
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.CharacterStyle
 import android.text.style.ClickableSpan
+import android.text.style.StyleSpan
 import android.view.View
 import android.widget.TextView
 import io.noties.markwon.AbstractMarkwonPlugin
@@ -17,6 +20,9 @@ class SpoilerPlugin(private val anilist: Boolean = false) : AbstractMarkwonPlugi
         val spannable = markdown as? Spannable ?: return
         applySpoilerSpans(spannable, ARE)
         if (!anilist) applySpoilerSpans(spannable, RE)
+        if (spannable is Editable) {
+            applyHtmlSpoilerLabels(spannable)
+        }
     }
 
     class RedditSpoilerSpan : CharacterStyle() {
@@ -69,6 +75,27 @@ class SpoilerPlugin(private val anilist: Boolean = false) : AbstractMarkwonPlugi
                 out += SpoilerRange(bodyStart, e, hidden)
             }
             return out
+        }
+
+        internal fun applyHtmlSpoilerLabels(editable: Editable) {
+            val labelSpans = editable.getSpans(0, editable.length, SpoilerTagHandler.SpoilerLabelSpan::class.java)
+                .sortedWith(
+                    compareByDescending<SpoilerTagHandler.SpoilerLabelSpan> { editable.getSpanStart(it) }
+                        .thenByDescending { editable.getSpanEnd(it) }
+                )
+            for (labelSpan in labelSpans) {
+                val start = editable.getSpanStart(labelSpan)
+                val end = editable.getSpanEnd(labelSpan)
+                editable.removeSpan(labelSpan)
+                if (start < 0 || end <= start) continue
+                val prefix = "${labelSpan.label}: "
+                editable.insert(start, prefix)
+                val bodyStart = start + prefix.length
+                val bodyEnd = end + prefix.length
+                editable.setSpan(StyleSpan(Typeface.BOLD), start, bodyStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                editable.setSpan(labelSpan.spoilerSpan, bodyStart, bodyEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                editable.setSpan(labelSpan.clickableSpan, bodyStart, bodyEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
         }
 
         private fun applySpoilerSpans(spannable: Spannable, regex: Pattern = RE) {

@@ -224,6 +224,9 @@ class AuthorActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedListener
         author.bloodType?.takeIf { it.isNotBlank() }?.let {
             add(BioFact(getString(R.string.blood_type), it))
         }
+        author.height?.takeIf { it.isNotBlank() }?.let {
+            add(BioFact(getString(R.string.height), it))
+        }
         author.homeTown?.takeIf { it.isNotBlank() }?.let {
             add(BioFact(getString(R.string.hometown), it))
         }

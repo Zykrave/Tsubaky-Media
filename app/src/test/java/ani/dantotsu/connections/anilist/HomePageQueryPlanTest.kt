@@ -52,4 +52,12 @@ class HomePageQueryPlanTest {
         assertTrue(built[0].contains("status_in: [CURRENT, REPEATING]"))
         assertFalse(built[0].contains("relations"))
     }
+
+    @Test
+    fun genreThumbnailBatchRespectsAniList8AliasCap() {
+        assertTrue(
+            "AniList caps field aliases at 8 per request (2026-12-06)",
+            AnilistQueries.GENRE_THUMB_BATCH_SIZE in 1..8,
+        )
+    }
 }
