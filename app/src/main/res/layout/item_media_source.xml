@@ -67,7 +67,7 @@
                 android:clickable="true"
                 android:contentDescription="@string/source"
                 android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceVariant"
+                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
                 app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
@@ -169,7 +169,7 @@
                 android:contentDescription="@string/language"
                 android:focusable="true"
                 android:visibility="gone"
-                app:cardBackgroundColor="?attr/colorSurfaceVariant"
+                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
                 app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
@@ -251,7 +251,7 @@
             android:contentDescription="@string/scanlator"
             android:focusable="true"
             android:visibility="gone"
-            app:cardBackgroundColor="?attr/colorSurfaceVariant"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">

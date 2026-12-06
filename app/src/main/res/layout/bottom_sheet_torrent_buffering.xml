@@ -3,8 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:background="@drawable/bottom_sheet_background">
+    android:layout_height="wrap_content">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -15,13 +14,12 @@
         android:paddingBottom="28dp">
 
         <!-- Top Drag Handle -->
-        <androidx.cardview.widget.CardView
-            android:layout_width="36dp"
+        <View
+            android:layout_width="32dp"
             android:layout_height="4dp"
             android:layout_gravity="center_horizontal"
-            app:cardBackgroundColor="?attr/colorPrimary"
-            app:cardCornerRadius="2dp"
-            app:cardElevation="0dp" />
+            android:background="@drawable/shape_choice_handle"
+            android:importantForAccessibility="no" />
 
         <!-- Title -->
         <TextView
@@ -44,7 +42,7 @@
             android:fontFamily="@font/poppins"
             android:gravity="center"
             android:maxLines="2"
-            android:textColor="?android:attr/textColorSecondary"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="13sp"
             tools:text="Episode 1 • 1080p Dual Audio" />
 
@@ -53,7 +51,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            app:cardBackgroundColor="?attr/colorSurfaceVariant"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
@@ -102,7 +100,7 @@
                         android:fontFamily="@font/poppins"
                         android:gravity="center"
                         android:text="⬇ 0 KB/s"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <!-- Divider -->
@@ -121,7 +119,7 @@
                         android:fontFamily="@font/poppins"
                         android:gravity="center"
                         android:text="👥 0 peers"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <!-- Divider -->
@@ -140,7 +138,7 @@
                         android:fontFamily="@font/poppins"
                         android:gravity="center"
                         android:text="Pieces: 0/4"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                 </LinearLayout>

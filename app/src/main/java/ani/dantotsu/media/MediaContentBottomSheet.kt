@@ -64,15 +64,7 @@ class MediaContentBottomSheet : BottomSheetDialogFragment() {
 
         binding.title.text = title
         if (mode == MODE_NEWS) {
-            // title on the rows' 16dp gutter; the first month header brings its own top space
-            binding.title.setPadding((16 * resources.displayMetrics.density).toInt(), 0, 0, 0)
-            binding.title.typeface = androidx.core.content.res.ResourcesCompat.getFont(requireContext(), R.font.poppins_bold)
             binding.repliesRecyclerView.setPadding(0, 0, 0, (16 * resources.displayMetrics.density).toInt())
-        }
-        if (mode == MODE_WATCH_ORDER) {
-            // the shared sheet header has no start inset and a lighter face than the page headers
-            binding.title.setPadding((24 * resources.displayMetrics.density).toInt(), 0, 0, 0)
-            binding.title.typeface = androidx.core.content.res.ResourcesCompat.getFont(requireContext(), R.font.poppins_bold)
         }
         binding.subscribeButton.visibility = View.GONE
         binding.replyButton.visibility = View.GONE
@@ -168,7 +160,7 @@ class MediaContentBottomSheet : BottomSheetDialogFragment() {
             .apply {
                 width = (48 * dp).toInt()
                 height = (48 * dp).toInt()
-                marginEnd = (16 * dp).toInt()
+                marginEnd = (4 * dp).toInt()
             }
         binding.subscribeButton.setImageResource(
             if (hide) R.drawable.ic_round_remove_red_eye_24 else R.drawable.ic_round_visibility_off_24,
@@ -282,7 +274,8 @@ class MediaContentBottomSheet : BottomSheetDialogFragment() {
             }
             val primary = context.getThemeColor(androidx.appcompat.R.attr.colorPrimary)
             val line = context.getThemeColor(com.google.android.material.R.attr.colorOutlineVariant)
-            val surfaceVariant = context.getThemeColor(com.google.android.material.R.attr.colorSurfaceVariant)
+            val surfaceCard = context.getThemeColor(com.google.android.material.R.attr.colorSurfaceContainerHigh)
+            val secondaryContainer = context.getThemeColor(com.google.android.material.R.attr.colorSecondaryContainer)
             val place = watchOrderPlace(position, currentIndex)
 
             // the stop on the line: filled up to the open title, plain after it; a dot takes the line's own colour
@@ -290,9 +283,9 @@ class MediaContentBottomSheet : BottomSheetDialogFragment() {
                 (if (place == WatchOrderPlace.EARLIER) primary else line) to line
             } else when (place) {
                 WatchOrderPlace.CURRENT -> primary to context.getThemeColor(com.google.android.material.R.attr.colorOnPrimary)
-                WatchOrderPlace.EARLIER -> context.getThemeColor(com.google.android.material.R.attr.colorSecondaryContainer) to
+                WatchOrderPlace.EARLIER -> secondaryContainer to
                     context.getThemeColor(com.google.android.material.R.attr.colorOnSecondaryContainer)
-                WatchOrderPlace.LATER -> surfaceVariant to
+                WatchOrderPlace.LATER -> surfaceCard to
                     context.getThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
             }
             holder.binding.watchOrderNumber.backgroundTintList = android.content.res.ColorStateList.valueOf(stop)
@@ -309,7 +302,7 @@ class MediaContentBottomSheet : BottomSheetDialogFragment() {
                 holder.binding.watchOrderRelation.text = context.getString(R.string.watch_order_here)
                 holder.binding.watchOrderRelation.visibility = View.VISIBLE
                 holder.binding.watchOrderChevron.visibility = View.INVISIBLE
-                holder.binding.watchOrderCard.setCardBackgroundColor(ColorUtils.setAlphaComponent(primary, 40))
+                holder.binding.watchOrderCard.setCardBackgroundColor(secondaryContainer)
             } else {
                 val coming = if (item.upcoming) {
                     watchOrderComingDate(item.startYear, item.startMonth, item.startDay)
@@ -330,7 +323,7 @@ class MediaContentBottomSheet : BottomSheetDialogFragment() {
                     if (holder.binding.watchOrderRelation.text.isNullOrEmpty()) View.GONE else View.VISIBLE
                 holder.binding.watchOrderChevron.visibility = View.VISIBLE
                 holder.binding.watchOrderCard.setCardBackgroundColor(
-                    if (isOptional) android.graphics.Color.TRANSPARENT else surfaceVariant,
+                    if (isOptional) android.graphics.Color.TRANSPARENT else surfaceCard,
                 )
             }
             holder.binding.watchOrderRelation.setTextColor(

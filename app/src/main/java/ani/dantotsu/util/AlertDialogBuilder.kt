@@ -269,9 +269,10 @@ class AlertDialogBuilder(private val context: Context) {
             dialog: AlertDialog,
             hasCustomView: Boolean = false,
         ) {
-            if (hasCustomView) {
-                val screenWidth = context.resources.displayMetrics.widthPixels
-                val maxWindowWidth = 560f.px + 32f.px
+            val screenWidth = context.resources.displayMetrics.widthPixels
+            val maxCardDp = if (hasCustomView) 520f else 400f
+            val maxWindowWidth = maxCardDp.px + 32f.px
+            if (hasCustomView || screenWidth > maxWindowWidth) {
                 val targetWidth = minOf(screenWidth, maxWindowWidth)
                 dialog.window?.setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
             }

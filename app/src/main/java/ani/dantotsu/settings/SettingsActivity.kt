@@ -46,6 +46,7 @@ import ani.dantotsu.snackString
 import ani.dantotsu.startMainActivity
 import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
+import ani.dantotsu.themes.followThemeStatusBarIcons
 import ani.dantotsu.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -272,6 +273,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     override fun onResume() {
         super.onResume()
+        followThemeStatusBarIcons()
         updateBackCallback()
     }
 
