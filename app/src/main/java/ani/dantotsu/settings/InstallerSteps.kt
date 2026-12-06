@@ -27,9 +27,10 @@ class InstallerSteps(
             .setContentText(context.getString(R.string.install_step, installStep))
             .setPriority(NotificationCompat.PRIORITY_LOW)
         notificationManager.notify(1, builder.build())
+        extra()
     }
 
-    fun onError(error: Throwable, extra: () -> Unit) {
+    fun onError(error: Throwable, extra: () -> Unit = {}) {
         Injekt.get<CrashlyticsInterface>().logException(error)
         Logger.log(error)
         val builder = NotificationCompat.Builder(
@@ -42,9 +43,10 @@ class InstallerSteps(
             .setPriority(NotificationCompat.PRIORITY_HIGH)
         notificationManager.notify(1, builder.build())
         snackString(context.getString(R.string.installation_failed, error.message))
+        extra()
     }
 
-    fun onComplete(extra: () -> Unit) {
+    fun onComplete(extra: () -> Unit = {}) {
         val builder = NotificationCompat.Builder(
             context,
             Notifications.CHANNEL_DOWNLOADER_PROGRESS
@@ -55,5 +57,6 @@ class InstallerSteps(
             .setPriority(NotificationCompat.PRIORITY_LOW)
         notificationManager.notify(1, builder.build())
         snackString(context.getString(R.string.extension_installed))
+        extra()
     }
 }

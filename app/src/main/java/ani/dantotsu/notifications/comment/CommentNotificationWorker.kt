@@ -11,16 +11,8 @@ class CommentNotificationWorker(appContext: Context, workerParams: WorkerParamet
     CoroutineWorker(appContext, workerParams) {
     override suspend fun doWork(): Result {
         Logger.log("CommentNotificationWorker: doWork")
-        if (System.currentTimeMillis() - lastCheck < 60000) {
-            Logger.log("CommentNotificationWorker: doWork skipped")
-            return Result.success()
-        }
-        lastCheck = System.currentTimeMillis()
-        return if (CommentNotificationTask().execute(applicationContext)) {
-            Result.success()
-        } else {
-            Logger.log("CommentNotificationWorker: doWork failed")
-            Result.retry()
+        return ani.dantotsu.notifications.NotificationWorkerHelper.runThrottled("CommentNotificationWorker") {
+            CommentNotificationTask().execute(applicationContext)
         }
     }
 

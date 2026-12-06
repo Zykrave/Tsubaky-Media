@@ -16,16 +16,8 @@ class SubscriptionNotificationWorker(appContext: Context, workerParams: WorkerPa
             Logger.log("SubscriptionNotificationWorker: doWork skipped (calculator lock enabled)")
             return Result.success()
         }
-        if (System.currentTimeMillis() - lastCheck < 60000) {
-            Logger.log("SubscriptionNotificationWorker: doWork skipped")
-            return Result.success()
-        }
-        lastCheck = System.currentTimeMillis()
-        return if (SubscriptionNotificationTask().execute(applicationContext)) {
-            Result.success()
-        } else {
-            Logger.log("SubscriptionNotificationWorker: doWork failed")
-            Result.retry()
+        return ani.dantotsu.notifications.NotificationWorkerHelper.runThrottled("SubscriptionNotificationWorker") {
+            SubscriptionNotificationTask().execute(applicationContext)
         }
     }
 
@@ -33,6 +25,5 @@ class SubscriptionNotificationWorker(appContext: Context, workerParams: WorkerPa
         val checkIntervals = arrayOf(0L, 480, 720, 1440)
         const val WORK_NAME =
             "ani.dantotsu.notifications.subscription.SubscriptionNotificationWorker"
-        private var lastCheck = 0L
     }
 }

@@ -94,28 +94,7 @@ class AnilistMutations {
     }
 
     suspend fun toggleFav(anime: Boolean = true, id: Int) {
-        val query = """
-            mutation (${"$"}animeId: Int, ${"$"}mangaId: Int) {
-                ToggleFavourite(animeId: ${"$"}animeId, mangaId: ${"$"}mangaId) {
-                    anime {
-                        edges {
-                            id
-                        }
-                    }
-                    manga {
-                        edges {
-                            id
-                        }
-                    }
-                }
-            }
-        """.trimIndent()
-        val variables = if (anime) """{"animeId":"$id"}""" else """{"mangaId":"$id"}"""
-        executeQuery<JsonObject>(query, variables)
-        Anilist.responseCache.invalidateCategory(AnilistCacheCategory.USER_FAVS)
-        Anilist.responseCache.invalidateCategory(AnilistCacheCategory.USER_LIST)
-        Anilist.responseCache.invalidateMedia(id)
-        Anilist.query.invalidateHomePageCache()
+        toggleFav(if (anime) FavType.ANIME else FavType.MANGA, id)
     }
 
     suspend fun toggleFav(type: FavType, id: Int): Boolean {
