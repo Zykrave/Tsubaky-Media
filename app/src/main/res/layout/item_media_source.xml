@@ -579,22 +579,44 @@
             android:textSize="15sp"
             android:visibility="gone" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/faqbutton"
-            style="@style/Widget.Editotsu.Button.Tonal"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
-            android:fontFamily="@font/poppins_semi_bold"
-            android:minHeight="48dp"
-            android:paddingHorizontal="20dp"
-            android:text="@string/faq"
-            android:textAllCaps="false"
-            android:visibility="gone"
-            app:icon="@drawable/ic_round_help_outline"
-            app:iconGravity="textStart"
-            app:iconPadding="8dp"
-            app:iconSize="20dp" />
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/tryAnotherSourceButton"
+                style="@style/Widget.Editotsu.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:minHeight="48dp"
+                android:paddingHorizontal="20dp"
+                android:text="@string/try_another_source"
+                android:visibility="gone"
+                app:icon="@drawable/ic_round_source_24"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconSize="20dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/faqbutton"
+                style="@style/Widget.Editotsu.Button.Tonal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/poppins_semi_bold"
+                android:minHeight="48dp"
+                android:paddingHorizontal="20dp"
+                android:text="@string/faq"
+                android:textAllCaps="false"
+                android:visibility="gone"
+                app:icon="@drawable/ic_round_help_outline"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconSize="20dp" />
+        </LinearLayout>
 
     </LinearLayout>
 

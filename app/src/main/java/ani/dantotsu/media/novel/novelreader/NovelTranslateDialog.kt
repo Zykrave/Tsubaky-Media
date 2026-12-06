@@ -7,13 +7,14 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.BottomSheetDialogFragment
-import ani.dantotsu.NoPaddingArrayAdapter
 import ani.dantotsu.R
 import ani.dantotsu.databinding.DialogTranslateSheetBinding
+import ani.dantotsu.others.setDropdownText
+import ani.dantotsu.settings.rows.ChoiceOption
+import ani.dantotsu.settings.rows.ChoiceSheet
 import ani.dantotsu.settings.saving.PrefManager
 import kotlinx.coroutines.launch
 
@@ -41,21 +42,30 @@ class NovelTranslateDialog : BottomSheetDialogFragment() {
         val langCodes = NovelTextTranslator.languages.keys.filter { it != "none" }.toList()
         val langNames = langCodes.map { NovelTextTranslator.languages[it] ?: it }
 
-        binding.translateLangSpinner.adapter =
-            NoPaddingArrayAdapter(requireContext(), R.layout.item_dropdown, langNames)
+        var selectedIndex = langCodes.indexOf(
+            PrefManager.getCustomVal(ExtraNovelReaderPrefs.PREF_TRANSLATE_LANG, "en")
+        ).let { if (it >= 0) it else 0 }
+        val savedLang = langCodes.getOrNull(selectedIndex) ?: "en"
 
-        val savedLang = PrefManager.getCustomVal(ExtraNovelReaderPrefs.PREF_TRANSLATE_LANG, "en")
-        val savedIndex = langCodes.indexOf(savedLang).let { if (it >= 0) it else 0 }
-        binding.translateLangSpinner.setSelection(savedIndex)
-
-        binding.translateLangSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val selectedLang = langCodes.getOrNull(position) ?: "en"
+        fun updateChip() {
+            binding.translateLangChip.setDropdownText(langNames.getOrNull(selectedIndex) ?: savedLang)
+            binding.translateLangChip.isChecked = false
+        }
+        updateChip()
+        binding.translateLangChip.setOnClickListener {
+            binding.translateLangChip.isChecked = false
+            ChoiceSheet.single(
+                requireContext(),
+                getString(R.string.language),
+                langNames.map { ChoiceOption(it) },
+                selectedIndex,
+            ) { idx ->
+                selectedIndex = idx
+                val selectedLang = langCodes.getOrNull(idx) ?: "en"
                 PrefManager.setCustomVal(ExtraNovelReaderPrefs.PREF_TRANSLATE_LANG, selectedLang)
+                updateChip()
                 doTranslate(selectedLang)
             }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
         binding.translateCopyButton.setOnClickListener {

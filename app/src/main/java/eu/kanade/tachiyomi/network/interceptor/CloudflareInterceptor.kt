@@ -63,7 +63,7 @@ class CloudflareInterceptor(
         // Because OkHttp's enqueue only handles IOExceptions, wrap the exception so that
         // we don't crash the entire app
         catch (e: CloudflareBypassException) {
-            throw IOException("Failed to bypass Cloudflare")
+            throw IOException(context.getString(ani.dantotsu.R.string.cloudflare_check_required))
         } catch (e: Exception) {
             throw IOException(e)
         }

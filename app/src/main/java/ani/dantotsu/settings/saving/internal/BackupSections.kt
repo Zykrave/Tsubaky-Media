@@ -114,8 +114,9 @@ object BackupSections {
         "media_color_",
     )
 
-    fun keepHistoryKey(key: String): Boolean =
-        key !in HISTORY_SKIPPED_KEYS && HISTORY_SKIPPED_PREFIXES.none { key.startsWith(it) }
+    fun keepHistoryKey(key: String, includeDownloadKeys: Boolean = false): Boolean =
+        (includeDownloadKeys && key == "DownloadsKeys") ||
+            (key !in HISTORY_SKIPPED_KEYS && HISTORY_SKIPPED_PREFIXES.none { key.startsWith(it) })
 
     /**
      * The MAL token is stored encrypted with an Android Keystore key that only

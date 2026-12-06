@@ -39,14 +39,18 @@ class PreferencePackager {
         }
 
         /** Packs everything the chosen [sections] cover; see [BackupSections]. */
-        fun packSections(sections: Set<BackupSection>): String {
+        fun packSections(
+            sections: Set<BackupSection>,
+            includeDownloadKeys: Boolean = false,
+        ): String {
             val context = Injekt.get<Application>()
             val locations = BackupSections.locationsFor(sections)
                 .filter { it != Location.ExtensionSettings }
             val prefsMap = packagePreferences(
                 locations.associateWith {
                     context.getSharedPreferences(it.location, Context.MODE_PRIVATE)
-                }
+                },
+                includeDownloadKeys = includeDownloadKeys,
             ).toMutableMap()
             if (BackupSection.Extensions in sections) {
                 prefsMap.putAll(packSourcePrefs())
@@ -61,6 +65,10 @@ class PreferencePackager {
             }
             return Gson().toJson(prefsMap.filter { (key, value) -> BackupSections.keepInPayload(key, value.isEmpty()) })
         }
+
+        /** Packs all sections including logins and DownloadsKeys for same-device beta-to-stable handoff. */
+        fun packForMigration(): String =
+            packSections(BackupSection.entries.toSet(), includeDownloadKeys = true)
 
         private fun packSourcePrefs(): Map<String, Map<String, Any>> {
             val result = mutableMapOf<String, Map<String, Any>>()
@@ -197,11 +205,16 @@ class PreferencePackager {
         /**
          * @return a map of location names to a map of preference names to their values
          */
-        private fun packagePreferences(map: Map<Location, SharedPreferences>): Map<String, Map<String, Any>> {
+        private fun packagePreferences(
+            map: Map<Location, SharedPreferences>,
+            includeDownloadKeys: Boolean = false,
+        ): Map<String, Map<String, Any>> {
             val result = mutableMapOf<String, Map<String, Any>>()
             for ((location, preferences) in map) {
                 result[location.name] = when (location) {
-                    Location.Irrelevant -> packageOne(preferences) { BackupSections.keepHistoryKey(it) }
+                    Location.Irrelevant -> packageOne(preferences) {
+                        BackupSections.keepHistoryKey(it, includeDownloadKeys = includeDownloadKeys)
+                    }
                     Location.Protected -> packageOne(preferences) { BackupSections.keepProtectedKey(it) } +
                         malTokenForBackup(preferences)
                     else -> packageOne(preferences)

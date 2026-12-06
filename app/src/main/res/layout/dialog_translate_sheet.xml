@@ -33,12 +33,11 @@
             android:textColor="?attr/colorOnSurface"
             android:textSize="20sp" />
 
-        <Spinner
-            android:id="@+id/translateLangSpinner"
+        <ani.dantotsu.others.ExpressiveChip
+            android:id="@+id/translateLangChip"
+            style="@style/Widget.Editotsu.Chip.Dropdown"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            tools:ignore="TouchTargetSizeCheck" />
+            android:layout_height="wrap_content" />
     </LinearLayout>
 
     <com.google.android.material.loadingindicator.LoadingIndicator

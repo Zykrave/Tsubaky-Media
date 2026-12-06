@@ -595,6 +595,10 @@ class AnimeWatchAdapter(
                 }
 
                 binding.sourceNotFound.isGone = sourceFound
+                binding.tryAnotherSourceButton.isVisible = !sourceFound && watchSources.names.count { it != "Local" } > 1
+                binding.tryAnotherSourceButton.setOnClickListener {
+                    binding.mediaSourceNameContainer.performClick()
+                }
                 binding.faqbutton.isGone = sourceFound
 
                 if (!sourceFound && PrefManager.getVal(PrefName.SearchSources) && autoSelect) {
@@ -624,10 +628,15 @@ class AnimeWatchAdapter(
                     if (watchSources[media.selected!!.sourceIndex] is OfflineAnimeParser) R.string.download_not_found else R.string.source_not_found
                 )
                 binding.sourceNotFound.visibility = View.VISIBLE
+                binding.tryAnotherSourceButton.isVisible = watchSources.names.count { it != "Local" } > 1
+                binding.tryAnotherSourceButton.setOnClickListener {
+                    binding.mediaSourceNameContainer.performClick()
+                }
                 binding.faqbutton.visibility = View.VISIBLE
             } else {
                 binding.sourceContinue.visibility = View.GONE
                 binding.sourceNotFound.visibility = View.GONE
+                binding.tryAnotherSourceButton.visibility = View.GONE
                 binding.faqbutton.visibility = View.GONE
                 clearChips()
                 binding.sourceProgressBar.visibility = View.VISIBLE

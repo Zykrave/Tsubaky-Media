@@ -53,6 +53,8 @@
         <package android:name="com.dv.adm" />
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="rikka.art.shizuku" />
+        <package android:name="ani.editotsu" />
+        <package android:name="ani.editotsu.beta" />
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
@@ -486,6 +488,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/provider_paths" />
         </provider>
+
+        <provider
+            android:name="ani.dantotsu.settings.data.BetaMigrationProvider"
+            android:authorities="${applicationId}.beta_migration"
+            android:enabled="true"
+            android:exported="true" />
 
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
