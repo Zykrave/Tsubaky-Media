@@ -135,29 +135,15 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                 }
                 binding.homeUserName.text = displayName
                 binding.homeUserProfileArrow.isVisible = !displayName.isNullOrBlank() && !rescueMode && Anilist.userid != null
-                val canOpenNotifications = !rescueMode && Anilist.token != null
-                binding.homeUserAvatar.setImageResource(
-                    when {
-                        !canOpenNotifications -> R.drawable.ic_round_settings_24
-                        Anilist.unreadNotificationCount > 0 -> R.drawable.ic_round_notifications_active_24
-                        else -> R.drawable.ic_round_notifications_none_24
-                    }
-                )
-                binding.homeUserAvatarContainer.contentDescription = getString(
-                    if (canOpenNotifications) R.string.notifications else R.string.settings
-                )
+                updateHeaderNotificationBadge(binding, rescueMode)
                 bottomBarOrNull?.refreshAccount()
 
                 if (!rescueMode) {
                     binding.homeUserEpisodesWatched.text = Anilist.episodesWatched?.toString() ?: "—"
                     binding.homeUserChaptersRead.text = Anilist.chapterRead?.toString() ?: "—"
-                    binding.homeNotificationCount.isVisible = Anilist.unreadNotificationCount > 0
-                            && PrefManager.getVal<Boolean>(PrefName.ShowNotificationRedDot) == true
-                    binding.homeNotificationCount.text = Anilist.unreadNotificationCount.toString()
                 } else {
                     binding.homeUserEpisodesWatched.text = MAL.episodesWatched?.toString() ?: "—"
                     binding.homeUserChaptersRead.text = MAL.chaptersRead?.toString() ?: "—"
-                    binding.homeNotificationCount.isVisible = false
                 }
 
                 val bannerAnimations: Boolean = PrefManager.getVal(PrefName.BannerAnimations)
@@ -308,31 +294,13 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         val height = activity.refreshTopInsetPx()
         fun showRowSkeletons() {
             val b = _binding ?: return
-            listOf(
-                Triple(b.homeContinueWatchingContainer, b.homeWatchingRecyclerView, b.homeWatchingProgressBar),
-                Triple(b.homeFavAnimeContainer, b.homeFavAnimeRecyclerView, b.homeFavAnimeProgressBar),
-                Triple(b.homeWatchNextContainer, b.homeWatchNextRecyclerView, b.homeWatchNextProgressBar),
-                Triple(b.homePlannedAnimeContainer, b.homePlannedAnimeRecyclerView, b.homePlannedAnimeProgressBar),
-                Triple(b.homeContinueReadingContainer, b.homeReadingRecyclerView, b.homeReadingProgressBar),
-                Triple(b.homeFavMangaContainer, b.homeFavMangaRecyclerView, b.homeFavMangaProgressBar),
-                Triple(b.homePlannedMangaContainer, b.homePlannedMangaRecyclerView, b.homePlannedMangaProgressBar),
-                Triple(b.homeRecommendedContainer, b.homeRecommendedRecyclerView, b.homeRecommendedProgressBar),
-                Triple(b.homeUserStatusContainer, b.homeUserStatusRecyclerView, b.homeUserStatusProgressBar),
-            ).forEach { (container, rv, progress) ->
-                if (container.visibility == View.VISIBLE) {
-                    rv.visibility = View.GONE
-                    progress.visibility = View.VISIBLE
+            homeRows(b).forEach { row ->
+                if (row.container.visibility == View.VISIBLE) {
+                    row.recycler.visibility = View.GONE
+                    row.progress.visibility = View.VISIBLE
                 }
+                row.emptyView?.visibility = View.GONE
             }
-            listOf(
-                b.homeWatchingEmpty,
-                b.homeFavAnimeEmpty,
-                b.homePlannedAnimeEmpty,
-                b.homeReadingEmpty,
-                b.homeFavMangaEmpty,
-                b.homePlannedMangaEmpty,
-                b.homeRecommendedEmpty,
-            ).forEach { it.visibility = View.GONE }
         }
 
         binding.homeRefresh.topInsetPx = height
@@ -355,17 +323,7 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         //Function For Recycler Views
         // Row order in HomeLayout / HomeLayoutOrder. A row turned off in settings is never
         // queried, so showing its container would leave a skeleton that never loads.
-        val layoutRows = listOf(
-            binding.homeContinueWatchingContainer,
-            binding.homeFavAnimeContainer,
-            binding.homeWatchNextContainer,
-            binding.homeContinueReadingContainer,
-            binding.homeFavMangaContainer,
-            binding.homePlannedMangaContainer,
-            binding.homeRecommendedContainer,
-            binding.homeUserStatusContainer,
-            binding.homePlannedAnimeContainer,
-        )
+        val layoutRows = homeRows(binding).map { it.container }
         fun rowEnabled(container: View): Boolean {
             val i = layoutRows.indexOf(container)
             if (i < 0) return true
@@ -720,23 +678,11 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         }
 
 
-        val containers = arrayOf(
-            binding.homeContinueWatchingContainer,
-            binding.homeFavAnimeContainer,
-            binding.homeWatchNextContainer,
-            binding.homeContinueReadingContainer,
-            binding.homeFavMangaContainer,
-            binding.homePlannedMangaContainer,
-            binding.homeRecommendedContainer,
-            binding.homeUserStatusContainer,
-            binding.homePlannedAnimeContainer,
-        )
-
         // Also when the page is made again over lists it already holds, and nothing is refreshed.
         fun applyOrder() {
             var insertIndex = binding.homeContainer.indexOfChild(binding.homeHiddenItemsContainer) + 1
             HomeLayoutDefaults.normalizeOrder(PrefManager.getVal(PrefName.HomeLayoutOrder)).forEach { i ->
-                val container = containers.getOrNull(i) ?: return@forEach
+                val container = layoutRows.getOrNull(i) ?: return@forEach
                 binding.homeContainer.removeView(container)
                 binding.homeContainer.addView(container, insertIndex++)
             }
@@ -871,11 +817,11 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                     )
 
                     withContext(Dispatchers.Main) {
-                        containers.indices.forEach { i ->
+                        layoutRows.indices.forEach { i ->
                             if (homeLayoutShow.getOrElse(i) { true }) {
                                 empty = false
                             } else {
-                                containers[i].visibility = View.GONE
+                                layoutRows[i].visibility = View.GONE
                             }
                         }
                         updateWatchNextVisibility(model.getWatchNext().value)
@@ -906,32 +852,21 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                         binding.homeHiddenItemsContainer.visibility = View.GONE
                         if (isPullToRefresh) {
                             // Restore any row whose LiveData kept its previous value (e.g. network failure).
-                            listOf(
-                                Triple(model.getAnimeContinue().value, binding.homeWatchingRecyclerView, binding.homeWatchingProgressBar to binding.homeWatchingEmpty),
-                                Triple(model.getAnimeFav().value, binding.homeFavAnimeRecyclerView, binding.homeFavAnimeProgressBar to binding.homeFavAnimeEmpty),
-                                Triple(model.getAnimePlanned().value, binding.homePlannedAnimeRecyclerView, binding.homePlannedAnimeProgressBar to binding.homePlannedAnimeEmpty),
-                                Triple(model.getMangaContinue().value, binding.homeReadingRecyclerView, binding.homeReadingProgressBar to binding.homeReadingEmpty),
-                                Triple(model.getMangaFav().value, binding.homeFavMangaRecyclerView, binding.homeFavMangaProgressBar to binding.homeFavMangaEmpty),
-                                Triple(model.getMangaPlanned().value, binding.homePlannedMangaRecyclerView, binding.homePlannedMangaProgressBar to binding.homePlannedMangaEmpty),
-                                Triple(model.getRecommendation().value, binding.homeRecommendedRecyclerView, binding.homeRecommendedProgressBar to binding.homeRecommendedEmpty),
-                            ).forEach { (items, rv, pair) ->
-                                val (progress, emptyView) = pair
-                                if (progress.visibility == View.VISIBLE && items != null) {
-                                    progress.visibility = View.GONE
-                                    if (items.isNotEmpty()) rv.visibility = View.VISIBLE
+                            homeRows(binding).forEach { row ->
+                                val emptyView = row.emptyView ?: return@forEach
+                                val items = row.items?.invoke() ?: return@forEach
+                                if (row.progress.visibility == View.VISIBLE) {
+                                    row.progress.visibility = View.GONE
+                                    if (items.isNotEmpty()) row.recycler.visibility = View.VISIBLE
                                     else emptyView.visibility = View.VISIBLE
                                 }
                             }
                             updateWatchNextVisibility(model.getWatchNext().value)
                             if (binding.homeUserStatusProgressBar.visibility == View.VISIBLE) {
-                                val users = model.getUserStatus().value
                                 val storiesEnabled = HomeLayoutDefaults.normalizeVisibility(
                                     PrefManager.getVal(PrefName.HomeLayout)
                                 ).getOrElse(HomeLayoutDefaults.SOCIAL_FEEDS) { true } && !rescueMode
-                                val vis = storiesVisibility(users, storiesEnabled)
-                                binding.homeUserStatusContainer.visibility = if (vis.containerVisible) View.VISIBLE else View.GONE
-                                binding.homeUserStatusProgressBar.visibility = if (vis.progressVisible) View.VISIBLE else View.GONE
-                                binding.homeUserStatusRecyclerView.visibility = if (vis.recyclerVisible) View.VISIBLE else View.GONE
+                                applyStoriesVisibility(binding, model.getUserStatus().value, storiesEnabled)
                             }
                         }
                     }
@@ -944,23 +879,61 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         }
     }
 
+    private data class HomeRowViews(
+        val container: View,
+        val recycler: RecyclerView,
+        val progress: View,
+        val emptyView: View? = null,
+        val items: (() -> Collection<*>?)? = null,
+    )
+
+    /** Single source of truth for the 9 home rails, indexed identically to [HomeLayoutDefaults]. */
+    private fun homeRows(b: FragmentHomeBinding): List<HomeRowViews> = listOf(
+        HomeRowViews(b.homeContinueWatchingContainer, b.homeWatchingRecyclerView, b.homeWatchingProgressBar, b.homeWatchingEmpty) { model.getAnimeContinue().value },
+        HomeRowViews(b.homeFavAnimeContainer, b.homeFavAnimeRecyclerView, b.homeFavAnimeProgressBar, b.homeFavAnimeEmpty) { model.getAnimeFav().value },
+        HomeRowViews(b.homeWatchNextContainer, b.homeWatchNextRecyclerView, b.homeWatchNextProgressBar),
+        HomeRowViews(b.homeContinueReadingContainer, b.homeReadingRecyclerView, b.homeReadingProgressBar, b.homeReadingEmpty) { model.getMangaContinue().value },
+        HomeRowViews(b.homeFavMangaContainer, b.homeFavMangaRecyclerView, b.homeFavMangaProgressBar, b.homeFavMangaEmpty) { model.getMangaFav().value },
+        HomeRowViews(b.homePlannedMangaContainer, b.homePlannedMangaRecyclerView, b.homePlannedMangaProgressBar, b.homePlannedMangaEmpty) { model.getMangaPlanned().value },
+        HomeRowViews(b.homeRecommendedContainer, b.homeRecommendedRecyclerView, b.homeRecommendedProgressBar, b.homeRecommendedEmpty) { model.getRecommendation().value },
+        HomeRowViews(b.homeUserStatusContainer, b.homeUserStatusRecyclerView, b.homeUserStatusProgressBar),
+        HomeRowViews(b.homePlannedAnimeContainer, b.homePlannedAnimeRecyclerView, b.homePlannedAnimeProgressBar, b.homePlannedAnimeEmpty) { model.getAnimePlanned().value },
+    )
+
+    private fun updateHeaderNotificationBadge(b: FragmentHomeBinding, rescueMode: Boolean) {
+        val canOpenNotifications = !rescueMode && Anilist.token != null
+        b.homeUserAvatar.setImageResource(
+            when {
+                !canOpenNotifications -> R.drawable.ic_round_settings_24
+                Anilist.unreadNotificationCount > 0 -> R.drawable.ic_round_notifications_active_24
+                else -> R.drawable.ic_round_notifications_none_24
+            }
+        )
+        b.homeUserAvatarContainer.contentDescription = getString(
+            if (canOpenNotifications) R.string.notifications else R.string.settings
+        )
+        b.homeNotificationCount.isVisible = canOpenNotifications &&
+            Anilist.unreadNotificationCount > 0 &&
+            PrefManager.getVal<Boolean>(PrefName.ShowNotificationRedDot) == true
+        b.homeNotificationCount.text = Anilist.unreadNotificationCount.toString()
+    }
+
+    private fun applyStoriesVisibility(
+        b: FragmentHomeBinding,
+        users: Collection<*>?,
+        enabled: Boolean,
+    ) {
+        val vis = storiesVisibility(users, enabled)
+        b.homeUserStatusContainer.visibility = if (vis.containerVisible) View.VISIBLE else View.GONE
+        b.homeUserStatusProgressBar.visibility = if (vis.progressVisible) View.VISIBLE else View.GONE
+        b.homeUserStatusRecyclerView.visibility = if (vis.recyclerVisible) View.VISIBLE else View.GONE
+    }
+
     override fun onResume() {
         if (!model.loaded) Refresh.activity[1]!!.postValue(true)
-        if (_binding != null) {
-            val rescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
-            val canOpenNotifications = !rescueMode && Anilist.token != null
-            binding.homeUserAvatar.setImageResource(
-                when {
-                    !canOpenNotifications -> R.drawable.ic_round_settings_24
-                    Anilist.unreadNotificationCount > 0 -> R.drawable.ic_round_notifications_active_24
-                    else -> R.drawable.ic_round_notifications_none_24
-                }
-            )
-            binding.homeNotificationCount.isVisible = canOpenNotifications
-                    && Anilist.unreadNotificationCount > 0
-                    && PrefManager.getVal<Boolean>(PrefName.ShowNotificationRedDot) == true
-            binding.homeNotificationCount.text = Anilist.unreadNotificationCount.toString()
-            (binding.homeWatchingRecyclerView.adapter as? MediaAdaptor)
+        _binding?.let { b ->
+            updateHeaderNotificationBadge(b, PrefManager.getVal(PrefName.RescueMode))
+            (b.homeWatchingRecyclerView.adapter as? MediaAdaptor)
                 ?.setShowPlayButton(PrefManager.getVal(PrefName.ContinueWatchingPlayButton))
         }
         super.onResume()

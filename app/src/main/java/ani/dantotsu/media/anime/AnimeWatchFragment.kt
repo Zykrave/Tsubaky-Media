@@ -209,8 +209,11 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
         model.getMedia().observe(viewLifecycleOwner) {
             if (it != null) {
                 if (this::media.isInitialized) {
-                    if (it.anime != null && it.anime?.episodes == null) {
-                        it.anime?.episodes = media.anime?.episodes
+                    if (it.anime != null) {
+                        if (it.anime?.episodes == null) it.anime?.episodes = media.anime?.episodes
+                        if (it.anime?.fillerEpisodes == null) it.anime?.fillerEpisodes = media.anime?.fillerEpisodes
+                        if (it.anime?.kitsuEpisodes == null) it.anime?.kitsuEpisodes = media.anime?.kitsuEpisodes
+                        if (it.anime?.anifyEpisodes == null) it.anime?.anifyEpisodes = media.anime?.anifyEpisodes
                     }
                 }
                 media = it
@@ -300,6 +303,8 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
                 if (episodes != null) {
                     val fillerMap = media.anime?.fillerEpisodes
                         ?: model.getFillerEpisodes().value?.also { media.anime?.fillerEpisodes = it }
+                        ?: media.idMAL?.let { ani.dantotsu.others.Jikan.getCachedEpisodes(it) }
+                            ?.also { media.anime?.fillerEpisodes = it }
                     val kitsuMap = media.anime?.kitsuEpisodes
                         ?: model.getKitsuEpisodes().value?.also { media.anime?.kitsuEpisodes = it }
                     val anifyMap = media.anime?.anifyEpisodes
