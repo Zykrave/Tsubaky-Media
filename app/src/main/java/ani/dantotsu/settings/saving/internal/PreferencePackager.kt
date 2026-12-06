@@ -321,7 +321,7 @@ class PreferencePackager {
         private fun writePrefs(pref: SharedPreferences, prefs: Map<String, *>, clear: Boolean): Boolean {
             return try {
                 var hadError = false
-                if (clear) pref.edit().clear().apply()
+                if (clear) pref.edit().clear().commit()
                 with(pref.edit()) {
                     prefs.forEach { (key, value) ->
                         when (value) {
@@ -336,7 +336,7 @@ class PreferencePackager {
                             else -> hadError = true
                         }
                     }
-                    apply()
+                    commit()
                 }
                 !hadError
             } catch (e: Exception) {

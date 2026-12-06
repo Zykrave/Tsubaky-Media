@@ -26,7 +26,7 @@ class WorkManagerScheduler(private val context: Context) : TaskScheduler {
                     interval,
                     java.util.concurrent.TimeUnit.MINUTES,
                     PeriodicWorkRequest.MIN_PERIODIC_FLEX_MILLIS,
-                    java.util.concurrent.TimeUnit.MINUTES
+                    java.util.concurrent.TimeUnit.MILLISECONDS
                 )
                     .setConstraints(constraints)
                     .build()
@@ -43,7 +43,7 @@ class WorkManagerScheduler(private val context: Context) : TaskScheduler {
                     interval,
                     java.util.concurrent.TimeUnit.MINUTES,
                     PeriodicWorkRequest.MIN_PERIODIC_FLEX_MILLIS,
-                    java.util.concurrent.TimeUnit.MINUTES
+                    java.util.concurrent.TimeUnit.MILLISECONDS
                 )
                     .setConstraints(constraints)
                     .build()
@@ -60,7 +60,7 @@ class WorkManagerScheduler(private val context: Context) : TaskScheduler {
                     interval,
                     java.util.concurrent.TimeUnit.MINUTES,
                     PeriodicWorkRequest.MIN_PERIODIC_FLEX_MILLIS,
-                    java.util.concurrent.TimeUnit.MINUTES
+                    java.util.concurrent.TimeUnit.MILLISECONDS
                 )
                     .setConstraints(constraints)
                     .build()

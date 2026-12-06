@@ -180,7 +180,13 @@ internal class InstalledExtensionListAdapter<T : Any>(
             ): Boolean {
                 val fromPosition = viewHolder.absoluteAdapterPosition
                 val toPosition = target.absoluteAdapterPosition
-                val newList = adapter.currentList.toMutableList().apply {
+                val current = adapter.currentList
+                if (fromPosition == RecyclerView.NO_POSITION || toPosition == RecyclerView.NO_POSITION ||
+                    fromPosition !in current.indices || toPosition !in current.indices
+                ) {
+                    return false
+                }
+                val newList = current.toMutableList().apply {
                     add(toPosition, removeAt(fromPosition))
                 }
                 adapter.submitList(newList)

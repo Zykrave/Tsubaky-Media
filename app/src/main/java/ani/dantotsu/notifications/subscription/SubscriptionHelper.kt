@@ -168,7 +168,7 @@ class SubscriptionHelper {
             Logger.log("getAnimeParser size: ${sources.list.size}")
             val selected = loadSelected(id)
             resolveSourceIndex(id, sources.names)?.let { selected.sourceIndex = it }
-            if (selected.sourceIndex >= sources.list.size) {
+            if (selected.sourceIndex !in sources.list.indices) {
                 selected.sourceIndex = 0
                 saveSelected(id, selected)
             }
@@ -229,7 +229,7 @@ class SubscriptionHelper {
             Logger.log("getMangaParser size: ${sources.list.size}")
             val selected = loadSelected(id)
             resolveSourceIndex(id, sources.names)?.let { selected.sourceIndex = it }
-            if (selected.sourceIndex >= sources.list.size) {
+            if (selected.sourceIndex !in sources.list.indices) {
                 selected.sourceIndex = 0
                 saveSelected(id, selected)
             }
@@ -320,11 +320,11 @@ class SubscriptionHelper {
 
         @Suppress("UNCHECKED_CAST")
         fun deleteSubscription(id: Int, showSnack: Boolean = false) {
-            val data = PrefManager.getNullableCustomVal(
+            val data = (PrefManager.getNullableCustomVal(
                 SUBSCRIPTIONS,
                 null,
                 Map::class.java
-            ) as? MutableMap<Int, SubscribeMedia>
+            ) as? Map<Int, SubscribeMedia>)?.toMutableMap()
                 ?: mutableMapOf()
             data.remove(id)
             PrefManager.setCustomVal(SUBSCRIPTIONS, data)
@@ -333,11 +333,11 @@ class SubscriptionHelper {
 
         @Suppress("UNCHECKED_CAST")
         fun saveSubscription(media: Media, subscribed: Boolean) {
-            val data = PrefManager.getNullableCustomVal(
+            val data = (PrefManager.getNullableCustomVal(
                 SUBSCRIPTIONS,
                 null,
                 Map::class.java
-            ) as? MutableMap<Int, SubscribeMedia>
+            ) as? Map<Int, SubscribeMedia>)?.toMutableMap()
                 ?: mutableMapOf()
             if (subscribed) {
                 if (!data.containsKey(media.id)) {

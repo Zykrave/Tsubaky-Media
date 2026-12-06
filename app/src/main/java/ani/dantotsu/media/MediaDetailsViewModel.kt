@@ -112,17 +112,9 @@ class MediaDetailsViewModel : ViewModel() {
         }
         if (isDownload) {
             data.sourceIndex = when {
-                media.anime != null -> {
-                    AnimeSources.list.size - 1
-                }
-
-                media.format == "MANGA" || media.format == "ONE_SHOT" -> {
-                    MangaSources.list.size - 1
-                }
-
-                else -> {
-                    NovelSources.list.size - 1
-                }
+                media.anime != null -> (AnimeSources.list.size - 1).coerceAtLeast(0)
+                media.format == "MANGA" || media.format == "ONE_SHOT" -> (MangaSources.list.size - 1).coerceAtLeast(0)
+                else -> (NovelSources.list.size - 1).coerceAtLeast(0)
             }
         }
         return data
@@ -806,7 +798,7 @@ class MediaDetailsViewModel : ViewModel() {
     var watchSources: WatchSources? = null
 
     private val episodes = MutableLiveData<MutableMap<Int, MutableMap<String, Episode>>>(null)
-    private val epsLoaded = mutableMapOf<Int, MutableMap<String, Episode>>()
+    private val epsLoaded = java.util.concurrent.ConcurrentHashMap<Int, MutableMap<String, Episode>>()
     fun getEpisodes(): LiveData<MutableMap<Int, MutableMap<String, Episode>>> = episodes
     fun invalidateSource(sourceIndex: Int) {
         epsLoaded.remove(sourceIndex)
@@ -1075,7 +1067,7 @@ class MediaDetailsViewModel : ViewModel() {
         forcePicker: Boolean = false, // show the list even when a release is remembered
     ) {
         Handler(Looper.getMainLooper()).post {
-            if (manager.findFragmentByTag("dialog") == null && !manager.isDestroyed) {
+            if (manager.findFragmentByTag("dialog") == null && !manager.isDestroyed && !manager.isStateSaved) {
                 if(episodes.isEmpty()){
                     episodes.add(i)
                 }
@@ -1105,7 +1097,7 @@ class MediaDetailsViewModel : ViewModel() {
 
     private val mangaChapters =
         MutableLiveData<MutableMap<Int, MutableMap<String, MangaChapter>>>(null)
-    private val mangaLoaded = mutableMapOf<Int, MutableMap<String, MangaChapter>>()
+    private val mangaLoaded = java.util.concurrent.ConcurrentHashMap<Int, MutableMap<String, MangaChapter>>()
     fun getMangaChapters(): LiveData<MutableMap<Int, MutableMap<String, MangaChapter>>> =
         mangaChapters
 
@@ -1173,7 +1165,7 @@ class MediaDetailsViewModel : ViewModel() {
     val novelResponses = MutableLiveData<List<ShowResponse>>(null)
 
     private val novelChapters = MutableLiveData<MutableMap<Int, List<ShowResponse>>>(null)
-    private val novelLoaded = mutableMapOf<Int, List<ShowResponse>>()
+    private val novelLoaded = java.util.concurrent.ConcurrentHashMap<Int, List<ShowResponse>>()
     fun getNovelChapters(): LiveData<MutableMap<Int, List<ShowResponse>>> = novelChapters
 
     suspend fun searchNovels(query: String, i: Int) {

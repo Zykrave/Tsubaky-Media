@@ -17,7 +17,7 @@ object IdMappers {
     private const val MAPPER_API_URL = "https://Isagi2025-idmapper.hf.space/api/mapper"
 
     // Simple RAM cache to prevent fetching the same ID multiple times
-    private val cache = HashMap<Int, AnimeId>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<Int, AnimeId>()
 
     /**
      * Fetches IDs from your Vercel API.

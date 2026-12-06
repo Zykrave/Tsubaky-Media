@@ -273,6 +273,7 @@ class MangaFragment : Fragment(), ani.dantotsu.others.TabScrollable {
             if (!running && it) {
                 running = true
                 scope.launch {
+                    val ctx = context?.applicationContext ?: return@launch
                     withContext(Dispatchers.IO) {
                         val rescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
                         if (rescueMode) {
@@ -281,7 +282,7 @@ class MangaFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                             Anilist.userid =
                                 PrefManager.getNullableVal<String>(PrefName.AnilistUserId, null)
                                     ?.toIntOrNull()
-                            getUserId(requireContext()) {
+                            getUserId(ctx) {
                                 load()
                             }
                         }

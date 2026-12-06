@@ -125,9 +125,9 @@ class CastProxyServer(
         }
 
         val response = if (fileLength >= 0) {
-            newFixedLengthResponse(Response.Status.OK, mime, stream, fileLength)
+            newFixedLengthResponse(Response.Status.OK, mime, afdStream, fileLength)
         } else {
-            newChunkedResponse(Response.Status.OK, mime, stream)
+            newChunkedResponse(Response.Status.OK, mime, afdStream)
         }
         response.addHeader("Accept-Ranges", "bytes")
         return response.apply { addCorsHeaders(this) }

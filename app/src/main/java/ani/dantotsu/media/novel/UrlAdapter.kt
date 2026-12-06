@@ -43,13 +43,17 @@ class UrlAdapter(
     inner class UrlViewHolder(val binding: ItemUrlBinding) : RecyclerView.ViewHolder(binding.root) {
         init {
             binding.urlDownload.setSafeOnClickListener {
+                val pos = bindingAdapterPosition
+                if (pos !in book.links.indices) return@setSafeOnClickListener
                 tryWith(true) {
                     binding.urlDownload.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    callback?.onDownloadTriggered(book.links[bindingAdapterPosition].url)
+                    callback?.onDownloadTriggered(book.links[pos].url)
                 }
             }
             itemView.setOnLongClickListener {
-                val file = urls[bindingAdapterPosition]
+                val pos = bindingAdapterPosition
+                if (pos !in urls.indices) return@setOnLongClickListener true
+                val file = urls[pos]
                 copyToClipboard(file.url, true)
                 true
             }

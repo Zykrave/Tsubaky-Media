@@ -128,7 +128,16 @@ enum class UserTitleLanguage {
     ROMAJI,
 
     @SerialName("NATIVE")
-    NATIVE
+    NATIVE,
+
+    @SerialName("ENGLISH_STYLISED")
+    ENGLISH_STYLISED,
+
+    @SerialName("ROMAJI_STYLISED")
+    ROMAJI_STYLISED,
+
+    @SerialName("NATIVE_STYLISED")
+    NATIVE_STYLISED
 }
 
 @Serializable

@@ -81,10 +81,13 @@ object ThemeSwitch {
                 if (result == PixelCopy.SUCCESS) {
                     picture = bitmap
                     pictured = activity.javaClass
+                } else {
+                    bitmap.recycle()
                 }
                 if (gone(activity)) left() else switch(activity)
             }, handler)
-        } catch (_: IllegalArgumentException) { // the window has no surface (screen off, in the background)
+        } catch (_: Exception) { // the window has no surface or surface was torn down
+            bitmap.recycle()
             switch(activity)
         }
     }

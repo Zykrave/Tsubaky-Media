@@ -567,7 +567,6 @@ class DynamicMangaParser(extension: MangaExtension.Installed) : MangaParser() {
     override suspend fun loadImages(chapterLink: String, sChapter: SChapter): List<MangaImage> {
         val source = (extension.sources.getOrNull(sourceLanguage)
             ?: extension.sources.firstOrNull()) as? HttpSource ?: return emptyList()
-        val imageDataList: MutableList<ImageData> = mutableListOf()
         val ret = coroutineScope {
             try {
                 Logger.log("source.name " + source.name)
@@ -588,7 +587,6 @@ class DynamicMangaParser(extension: MangaExtension.Installed) : MangaParser() {
                             page
                         }
                         mangaCache.put(resolvedPage.imageUrl ?: "", ImageData(resolvedPage, source))
-                        imageDataList += ImageData(resolvedPage, source)
                         Logger.log("put page: ${resolvedPage.imageUrl}")
                         pageToMangaImage(resolvedPage)
                     }
@@ -700,7 +698,7 @@ class DynamicMangaParser(extension: MangaExtension.Installed) : MangaParser() {
                         val key = URLDecoder.decode(part.substring(0, idx), "UTF-8")
                         val value = URLDecoder.decode(part.substring(idx + 1), "UTF-8")
                         Pair(key, value)
-                    } catch (e: UnsupportedEncodingException) {
+                    } catch (_: Exception) {
                         null
                     }
                 } else {
@@ -798,7 +796,7 @@ class VideoServerPassthrough(private val videoServer: VideoServer) : VideoExtrac
 
     private fun aniVideoToSaiVideo(aniVideo: Video): ani.dantotsu.parsers.Video {
         // Find the number value from the .quality string
-        val number = Regex("""\d+""").find(aniVideo.quality)?.value?.toInt() ?: 0
+        val number = Regex("""\d+""").find(aniVideo.quality)?.value?.toIntOrNull() ?: 0
 
         // Check for null video URL
         val videoUrl = aniVideo.videoUrl ?: throw Exception("Video URL is null")

@@ -60,14 +60,16 @@ class InstalledNovelExtensionsFragment : Fragment(), SearchQueryHandler {
     private val skipIcons: Boolean = PrefManager.getVal(PrefName.SkipExtensionIcons)
     private val novelExtensionManager: NovelExtensionManager = Injekt.get()
     private fun updateItem(ext: NovelExtension): ExtensionUpdateAll.Item {
-        val failed = getString(R.string.extension_update_unknown_error)
+        val failed = (context ?: ani.dantotsu.currContext())
+            ?.getString(R.string.extension_update_unknown_error)
+            ?: "Update failed"
         return ExtensionUpdateAll.Item(ext.pkgName, ext.name) {
             when (ext) {
                 is NovelExtension.Installed -> novelExtensionManager.updateExtension(ext)
                 is NovelExtension.JsPlugin -> Observable.fromCallable {
                     runBlocking { novelExtensionManager.updateLnReaderPlugin(ext.pkgName) }
                 }.subscribeOn(Schedulers.io()).flatMap { ok ->
-                    if (ok) Observable.empty<InstallStep>()
+                    if (ok) Observable.just(InstallStep.Installed)
                     else Observable.error<InstallStep>(IllegalStateException(failed))
                 }
                 else -> Observable.empty()
@@ -158,7 +160,13 @@ class InstalledNovelExtensionsFragment : Fragment(), SearchQueryHandler {
             ): Boolean {
                 val fromPosition = viewHolder.absoluteAdapterPosition
                 val toPosition = target.absoluteAdapterPosition
-                val newList = extensionsAdapter.currentList.toMutableList().apply {
+                val current = extensionsAdapter.currentList
+                if (fromPosition == RecyclerView.NO_POSITION || toPosition == RecyclerView.NO_POSITION ||
+                    fromPosition !in current.indices || toPosition !in current.indices
+                ) {
+                    return false
+                }
+                val newList = current.toMutableList().apply {
                     add(toPosition, removeAt(fromPosition))
                 }
                 extensionsAdapter.submitList(newList)
@@ -178,7 +186,7 @@ class InstalledNovelExtensionsFragment : Fragment(), SearchQueryHandler {
         ExtensionReorder.attach(itemTouchHelperCallback, extensionsRecyclerView, binding.extensionsSwipeRefresh)
 
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             novelExtensionManager.allInstalledExtensionsFlow.collect { extensions ->
                 val sorted = sortToNovelSourcesList(extensions)
                 if (searchQuery.isNotEmpty()) {

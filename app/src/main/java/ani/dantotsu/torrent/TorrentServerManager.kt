@@ -983,9 +983,9 @@ class TorrentServerManager(private val context: Context) {
             Logger.log("TorrentServerManager: prebuffer already running for index $fileIndex")
             return
         }
-        start()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             try {
+                start()
                 val currentTorrent = addTorrent(url, title, "", "", false)
                 val hash = currentTorrent.hash ?: return@launch
                 activeTorrentHash = hash

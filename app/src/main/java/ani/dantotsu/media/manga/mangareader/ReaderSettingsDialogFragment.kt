@@ -178,8 +178,9 @@ class ReaderSettingsDialogFragment : BottomSheetDialogFragment() {
         }
 
         // Continuous Side Padding Slider
-        binding.readerContinuousPaddingSlider.value = settings.continuousSidePadding.toFloat()
-        binding.readerContinuousPaddingText.text = "${settings.continuousSidePadding}%"
+        val safePadding = settings.continuousSidePadding.toFloat().coerceIn(0f, 25f)
+        binding.readerContinuousPaddingSlider.value = safePadding
+        binding.readerContinuousPaddingText.text = "${safePadding.toInt()}%"
         binding.readerContinuousPaddingSlider.addOnChangeListener { _, value, fromUser ->
             if (fromUser) {
                 val paddingVal = value.toInt()
@@ -222,12 +223,13 @@ class ReaderSettingsDialogFragment : BottomSheetDialogFragment() {
             activity.updateAutoScrollState(isChecked)
         }
 
-        binding.readerAutoScrollSpeedSlider.value = settings.autoScrollSpeed.toFloat()
-        binding.readerAutoScrollSpeedText.text = "${settings.autoScrollSpeed}x"
+        val safeAutoScrollSpeed = ((settings.autoScrollSpeed * 2f).toInt() / 2f).coerceIn(0.5f, 10f)
+        binding.readerAutoScrollSpeedSlider.value = safeAutoScrollSpeed
+        binding.readerAutoScrollSpeedText.text = "${safeAutoScrollSpeed}x"
         binding.readerAutoScrollSpeedSlider.addOnChangeListener { _, value, fromUser ->
             if (fromUser) {
                 settings.autoScrollSpeed = value
-                binding.readerAutoScrollSpeedText.text = "${value.toInt()}x"
+                binding.readerAutoScrollSpeedText.text = "${value}x"
                 PrefManager.setVal(PrefName.AutoScrollSpeed, value)
                 activity.updateAutoScrollSpeed(value)
             }
@@ -368,8 +370,9 @@ class ReaderSettingsDialogFragment : BottomSheetDialogFragment() {
         }
 
         // ================= TAB 4: DATA & PRELOAD =================
-        binding.readerPreloadSlider.value = settings.preloadAmount.toFloat()
-        binding.readerPreloadText.text = "${settings.preloadAmount} pages"
+        val safePreload = settings.preloadAmount.coerceIn(1, 10)
+        binding.readerPreloadSlider.value = safePreload.toFloat()
+        binding.readerPreloadText.text = "$safePreload pages"
         binding.readerPreloadSlider.addOnChangeListener { _, value, fromUser ->
             if (fromUser) {
                 val amount = value.toInt()
@@ -403,9 +406,10 @@ class ReaderSettingsDialogFragment : BottomSheetDialogFragment() {
             }
         )
 
-        binding.dataSaverQualitySlider.value = settings.dataSaverImageQuality.toFloat()
+        val safeQuality = ((settings.dataSaverImageQuality / 5) * 5).coerceIn(10, 100)
+        binding.dataSaverQualitySlider.value = safeQuality.toFloat()
         binding.dataSaverQualityLabel.text =
-            "${getString(R.string.data_saver_quality)} (${settings.dataSaverImageQuality}%)"
+            "${getString(R.string.data_saver_quality)} ($safeQuality%)"
         binding.dataSaverIgnoreJpeg.isChecked = settings.dataSaverIgnoreJpeg
         binding.dataSaverIgnoreGif.isChecked = settings.dataSaverIgnoreGif
         binding.dataSaverImageFormat.isChecked = settings.dataSaverImageFormatJpeg

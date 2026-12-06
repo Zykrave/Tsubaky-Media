@@ -178,16 +178,18 @@ class OfflineAnimeFragment : Fragment(), OfflineAnimeSearchListener, ani.dantots
             val media =
                 downloadManager.animeDownloadedTypes.firstOrNull { it.titleName.compareName(item.title) }
             media?.let {
-                lifecycleScope.launch {
+                viewLifecycleOwner.lifecycleScope.launch {
                     val mediaModel = withContext(Dispatchers.IO) { getMedia(it) }
                     if (mediaModel == null) {
                         snackString("Error loading media.json")
                         return@launch
                     }
+                    val act = activity ?: return@launch
+                    if (!isAdded) return@launch
                     MediaDetailsActivity.mediaSingleton = mediaModel
                     ContextCompat.startActivity(
-                        requireActivity(),
-                        Intent(requireContext(), MediaDetailsActivity::class.java)
+                        act,
+                        Intent(act, MediaDetailsActivity::class.java)
                             .putExtra("download", true),
                         null
                     )
@@ -204,14 +206,18 @@ class OfflineAnimeFragment : Fragment(), OfflineAnimeSearchListener, ani.dantots
                 setTitle("Delete ${item.title}?")
                 setMessage("Are you sure you want to delete ${item.title}?")
                 setPosButton(R.string.yes) {
-                    downloadManager.removeMedia(item.title, type)
-                    val mediaIds =
-                        PrefManager.getAnimeDownloadPreferences().all?.filter { it.key.contains(item.title) }?.values
-                            ?: emptySet()
-                    if (mediaIds.isEmpty()) {
-                        snackString("No media found")
+                    viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                        downloadManager.removeMedia(item.title, type)
+                        val mediaIds =
+                            PrefManager.getAnimeDownloadPreferences().all?.filter { it.key.contains(item.title) }?.values
+                                ?: emptySet()
+                        withContext(Dispatchers.Main) {
+                            if (mediaIds.isEmpty()) {
+                                snackString("No media found")
+                            }
+                            if (isAdded) getDownloads()
+                        }
                     }
-                    getDownloads()
                 }
                 setNegButton(R.string.no) {}
                 show()

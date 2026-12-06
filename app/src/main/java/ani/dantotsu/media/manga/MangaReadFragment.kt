@@ -307,17 +307,21 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener, ani.danto
                 try {
                     downloadChapterSequentially(chapter)
                 } catch (e: Exception) {
-                    Toast.makeText(requireContext(), "Failed to download chapter: ${chapter.title}", Toast.LENGTH_SHORT).show()
+                    context?.let { ctx ->
+                        Toast.makeText(ctx, "Failed to download chapter: ${chapter.title ?: chapter.number}", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
-            Toast.makeText(requireContext(), "All downloads completed!", Toast.LENGTH_SHORT).show()
+            context?.let { ctx ->
+                Toast.makeText(ctx, "All downloads completed!", Toast.LENGTH_SHORT).show()
+            }
         }
     }
     private suspend fun downloadChapterSequentially(chapter: MangaChapter) {
-        withContext(Dispatchers.IO) {
-            onMangaChapterDownloadClick(chapter)
-            delay(2000) // A 2-second download
+        withContext(Dispatchers.Main) {
+            if (isAdded) onMangaChapterDownloadClick(chapter)
         }
+        delay(2000) // Stagger multi-chapter enqueue
     }
 
 
@@ -516,6 +520,8 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener, ani.danto
                 chapterAdapter.startDownload(uniqueNum)
                 model.continueMedia = false
                 media.manga?.chapters?.get(uniqueNum)?.let { chapter ->
+                    val appContext = context?.applicationContext ?: return
+                    val chapterName = chapter.title ?: chapter.number
                     val parser =
                         model.mangaReadSources?.get(media.selected!!.sourceIndex) as? DynamicMangaParser
                     parser?.let {
@@ -526,7 +532,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener, ani.danto
                                 // Create a download task
                                 val downloadTask = MangaDownloaderService.DownloadTask(
                                     title = media.mainName(),
-                                    chapter = chapter.title!!,
+                                    chapter = chapterName,
                                     scanlator = chapter.scanlator ?: "Unknown",
                                     imageData = images,
                                     sourceMedia = media,
@@ -534,8 +540,10 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener, ani.danto
                                     simultaneousDownloads = 2
                                 )
 
-                                val isAlreadyQueued = MangaServiceDataSingleton.downloadQueue.any { it.title == media.mainName() && it.chapter == chapter.title } ||
-                                                      MangaServiceDataSingleton.currentTasks.any { it.title == media.mainName() && it.chapter == chapter.title }
+                                val isAlreadyQueued = MangaServiceDataSingleton.downloadQueue.any { it.title == media.mainName() && it.chapter == chapterName } ||
+                                    synchronized(MangaServiceDataSingleton.currentTasks) {
+                                        MangaServiceDataSingleton.currentTasks.any { it.title == media.mainName() && it.chapter == chapterName }
+                                    }
                                 if (!isAlreadyQueued) {
                                     // Assign a monotonic attempt id at enqueue time so that
                                     // a later cancellation can classify this attempt as old
@@ -544,19 +552,14 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener, ani.danto
                                     MangaServiceDataSingleton.downloadQueue.offer(downloadTask)
                                 }
 
-                                // If the service is not already running, start it
-                                // Every offer is paired with a start: the service's
-                                // authoritative drain loop (veto-safe stop) guarantees
-                                // the task is processed, while a stale
-                                // isServiceRunning flag must never strand it.
-                                val intent = Intent(context, MangaDownloaderService::class.java)
+                                val intent = Intent(appContext, MangaDownloaderService::class.java)
                                 withContext(Dispatchers.Main) {
-                                    ContextCompat.startForegroundService(requireContext(), intent)
+                                    ContextCompat.startForegroundService(appContext, intent)
                                 }
                                 MangaServiceDataSingleton.isServiceRunning = true
                             } catch (e: Exception) {
                                 withContext(Dispatchers.Main) {
-                                    chapterAdapter.purgeDownload(uniqueNum)
+                                    if (isAdded) chapterAdapter.purgeDownload(uniqueNum)
                                 }
                             }
                         }

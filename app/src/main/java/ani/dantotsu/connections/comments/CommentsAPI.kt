@@ -322,7 +322,7 @@ object CommentsAPI {
         val MAX_RETRIES = 5
         val tokenLifetime: Long = 1000 * 60 * 60 * 24 * 6 // 6 days
         val tokenExpiry = PrefManager.getVal<Long>(PrefName.CommentTokenExpiry)
-        if (tokenExpiry < System.currentTimeMillis() + tokenLifetime) {
+        if (tokenExpiry > System.currentTimeMillis()) {
             val commentResponse =
                 PrefManager.getNullableVal<AuthResponse>(PrefName.CommentAuthResponse, null)
             if (commentResponse != null) {
@@ -333,8 +333,9 @@ object CommentsAPI {
                 isMod = commentResponse.user.isMod ?: false
                 totalVotes = commentResponse.user.totalVotes
                 if (getUserDetails(client) != null) return
+                authToken = null
+                userId = null
             }
-
         }
         val url = "$ADDRESS/authenticate"
         val token = PrefManager.getVal(PrefName.AnilistToken, null as String?) ?: return
@@ -496,10 +497,10 @@ data class User(
     @SerialName("is_banned")
     @Serializable(with = NumericBooleanSerializer::class)
     val isBanned: Boolean? = null,
-    @SerialName("is_mod")
+    @SerialName("is_admin")
     @Serializable(with = NumericBooleanSerializer::class)
     val isAdmin: Boolean? = null,
-    @SerialName("is_admin")
+    @SerialName("is_mod")
     @Serializable(with = NumericBooleanSerializer::class)
     val isMod: Boolean? = null,
     @SerialName("total_votes")

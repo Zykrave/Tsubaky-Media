@@ -23,7 +23,7 @@ import uy.kohesive.injekt.api.get
 import kotlin.coroutines.EmptyCoroutineContext
 
 class TorrentServerService : Service() {
-    private val serviceScope = CoroutineScope(EmptyCoroutineContext)
+    private val serviceScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     private val applicationContext = Injekt.get<Application>()
     private lateinit var manager: TorrentServerManager
 
@@ -35,20 +35,16 @@ class TorrentServerService : Service() {
         startId: Int,
     ): Int {
         manager = Injekt.get<TorrentServerManager>()
-        intent?.let {
-            if (it.action != null) {
-                when (it.action) {
-                    ACTION_START -> {
-                        startServer()
-                        notification(applicationContext)
-                        return START_STICKY
-                    }
+        when (intent?.action) {
+            ACTION_START -> {
+                notification(applicationContext)
+                startServer()
+                return START_NOT_STICKY
+            }
 
-                    ACTION_STOP -> {
-                        stopServer()
-                        return START_NOT_STICKY
-                    }
-                }
+            ACTION_STOP -> {
+                stopServer()
+                return START_NOT_STICKY
             }
         }
         return START_NOT_STICKY
@@ -73,25 +69,32 @@ class TorrentServerService : Service() {
     /** Android 15+ ends dataSync services after their daily limit; not stopping crashes the app. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         Logger.log("TorrentServerService: foreground time limit reached (type $fgsType), stopping")
-        try {
-            if (::manager.isInitialized) manager.stop()
-            applicationContext.cancelNotification(ID_TORRENT_SERVER)
-        } catch (e: Exception) {
-            Logger.log(e)
+        applicationContext.cancelNotification(ID_TORRENT_SERVER)
+        if (::manager.isInitialized) {
+            val mgr = manager
+            CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { mgr.stop() }
+            }
         }
         stopSelf()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         Logger.log("TorrentServerService: App swiped away from recents. Stopping server.")
-        try {
-            if (::manager.isInitialized) manager.stop()
-            applicationContext.cancelNotification(ID_TORRENT_SERVER)
-        } catch (e: Exception) {
-            e.printStackTrace()
+        applicationContext.cancelNotification(ID_TORRENT_SERVER)
+        if (::manager.isInitialized) {
+            val mgr = manager
+            CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { mgr.stop() }
+            }
         }
         stopSelf()
         super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        serviceScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        super.onDestroy()
     }
 
     private fun notification(context: Context) {
@@ -147,11 +150,11 @@ class TorrentServerService : Service() {
 
         fun start() {
             try {
-                val intent =
-                    Intent(Injekt.get<Application>(), TorrentServerService::class.java).apply {
-                        action = ACTION_START
-                    }
-                Injekt.get<Application>().startService(intent)
+                val app = Injekt.get<Application>()
+                val intent = Intent(app, TorrentServerService::class.java).apply {
+                    action = ACTION_START
+                }
+                androidx.core.content.ContextCompat.startForegroundService(app, intent)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -159,11 +162,8 @@ class TorrentServerService : Service() {
 
         fun stop() {
             try {
-                val intent =
-                    Intent(Injekt.get<Application>(), TorrentServerService::class.java).apply {
-                        action = ACTION_STOP
-                    }
-                Injekt.get<Application>().startService(intent)
+                val app = Injekt.get<Application>()
+                app.stopService(Intent(app, TorrentServerService::class.java))
             } catch (e: Exception) {
                 e.printStackTrace()
             }

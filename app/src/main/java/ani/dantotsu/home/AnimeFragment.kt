@@ -288,6 +288,7 @@ class AnimeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
             if (it && !running) {
                 running = true
                 scope.launch {
+                    val ctx = context?.applicationContext ?: return@launch
                     withContext(Dispatchers.IO) {
                         val rescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
                         if (rescueMode) {
@@ -296,14 +297,8 @@ class AnimeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                             Anilist.userid =
                                 PrefManager.getNullableVal<String>(PrefName.AnilistUserId, null)
                                     ?.toIntOrNull()
-                            if (Anilist.userid == null) {
-                                getUserId(requireContext()) {
-                                    load()
-                                }
-                            } else {
-                                getUserId(requireContext()) {
-                                    load()
-                                }
+                            getUserId(ctx) {
+                                load()
                             }
                         }
                     }

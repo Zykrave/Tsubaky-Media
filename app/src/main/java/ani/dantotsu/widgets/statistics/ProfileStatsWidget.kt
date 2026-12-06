@@ -30,8 +30,15 @@ class ProfileStatsWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        appWidgetIds.forEach { appWidgetId ->
-            updateAppWidget(context, appWidgetManager, appWidgetId)
+        val pendingResult = goAsync()
+        launchIO {
+            try {
+                appWidgetIds.forEach { appWidgetId ->
+                    updateAppWidgetSync(context, appWidgetManager, appWidgetId)
+                }
+            } finally {
+                pendingResult.finish()
+            }
         }
         super.onUpdate(context, appWidgetManager, appWidgetIds)
     }
@@ -68,27 +75,38 @@ class ProfileStatsWidget : AppWidgetProvider() {
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int
         ) {
-            val prefs = context.getSharedPreferences(getPrefsName(appWidgetId), Context.MODE_PRIVATE)
-            val backgroundColor = prefs.getInt(PREF_BACKGROUND_COLOR, Color.parseColor("#80000000"))
-            val backgroundFade = prefs.getInt(PREF_BACKGROUND_FADE, Color.parseColor("#00000000"))
-            val titleTextColor = prefs.getInt(PREF_TITLE_TEXT_COLOR, Color.WHITE)
-            val statsTextColor = prefs.getInt(PREF_STATS_TEXT_COLOR, Color.WHITE)
-
-            val gradientDrawable = ResourcesCompat.getDrawable(
-                context.resources,
-                R.drawable.linear_gradient_black,
-                null
-            ) as GradientDrawable
-            gradientDrawable.colors = intArrayOf(backgroundColor, backgroundFade)
-            gradientDrawable.cornerRadius = 0f
-            val backgroundBitmap = gradientDrawable.toBitmap(720, 360)
-
             launchIO {
+                updateAppWidgetSync(context, appWidgetManager, appWidgetId)
+            }
+        }
+
+        internal suspend fun updateAppWidgetSync(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int
+        ) {
+            try {
+                val prefs = context.getSharedPreferences(getPrefsName(appWidgetId), Context.MODE_PRIVATE)
+                val backgroundColor = prefs.getInt(PREF_BACKGROUND_COLOR, Color.parseColor("#80000000"))
+                val backgroundFade = prefs.getInt(PREF_BACKGROUND_FADE, Color.parseColor("#00000000"))
+                val titleTextColor = prefs.getInt(PREF_TITLE_TEXT_COLOR, Color.WHITE)
+                val statsTextColor = prefs.getInt(PREF_STATS_TEXT_COLOR, Color.WHITE)
+
+                val gradientDrawable = ResourcesCompat.getDrawable(
+                    context.resources,
+                    R.drawable.linear_gradient_black,
+                    null
+                ) as GradientDrawable
+                gradientDrawable.colors = intArrayOf(backgroundColor, backgroundFade)
+                gradientDrawable.cornerRadius = 0f
+                val backgroundBitmap = gradientDrawable.toBitmap(720, 360)
+
                 val userPref = PrefManager.getVal(PrefName.AnilistUserId, "")
-                if (userPref.isNotEmpty()) {
+                val userIdInt = userPref.toIntOrNull()
+                if (userIdInt != null) {
                     val lastUpdate = prefs.getLong("last_update", 0)
                     if (System.currentTimeMillis() - lastUpdate > 1000 * 60 * 60 * 4 || !prefs.contains("user_name")) {
-                        val respond = Anilist.query.getUserProfile(userPref.toInt())
+                        val respond = Anilist.query.getUserProfile(userIdInt)
                         respond?.data?.user?.let { user ->
                             prefs.edit()
                                 .putLong("last_update", System.currentTimeMillis())
@@ -99,7 +117,7 @@ class ProfileStatsWidget : AppWidgetProvider() {
                                 .putInt("manga_count", user.statistics.manga.count)
                                 .putInt("chapters_read", user.statistics.manga.chaptersRead)
                                 .apply()
-                            
+
                             renderWidget(context, appWidgetManager, appWidgetId, backgroundBitmap, userPref, titleTextColor, statsTextColor,
                                 user.name, user.avatar?.medium, user.statistics.anime.count, user.statistics.anime.episodesWatched,
                                 user.statistics.manga.count, user.statistics.manga.chaptersRead)
@@ -111,11 +129,13 @@ class ProfileStatsWidget : AppWidgetProvider() {
                         val episodesWatched = prefs.getInt("episodes_watched", 0)
                         val mangaCount = prefs.getInt("manga_count", 0)
                         val chaptersRead = prefs.getInt("chapters_read", 0)
-                        
+
                         renderWidget(context, appWidgetManager, appWidgetId, backgroundBitmap, userPref, titleTextColor, statsTextColor,
                             userName, avatarUrl, animeCount, episodesWatched, mangaCount, chaptersRead)
                     }
                 } else showLoginCascade(context, appWidgetManager, appWidgetId, backgroundBitmap)
+            } catch (e: Exception) {
+                ani.dantotsu.util.Logger.log(e)
             }
         }
 
@@ -175,7 +195,8 @@ class ProfileStatsWidget : AppWidgetProvider() {
                             .putExtra("username", userPref)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         val pendingIntent = PendingIntent.getActivity(
-                            context, 0, intent, PendingIntent.FLAG_IMMUTABLE
+                            context, appWidgetId, intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                         )
                         setOnClickPendingIntent(R.id.widgetContainer, pendingIntent)
                     }
@@ -214,7 +235,8 @@ class ProfileStatsWidget : AppWidgetProvider() {
                     setTextViewText(R.id.bottomRightLabel, "")
                     val intent = Intent(context, MainActivity::class.java)
                     val pendingIntent = PendingIntent.getActivity(
-                        context, 0, intent, PendingIntent.FLAG_IMMUTABLE
+                        context, appWidgetId, intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                     setOnClickPendingIntent(R.id.widgetContainer, pendingIntent)
                 }

@@ -917,14 +917,14 @@ class AnimeDownloaderService : Service() {
                     }
 
                     val jsonString = gson.toJson(media)
-                    withContext(Dispatchers.Main) {
-                        try {
-                            file.openOutputStream(this@AnimeDownloaderService, false).use { output ->
-                                if (output == null) throw Exception("Output stream is null")
-                                output.write(jsonString.toByteArray())
-                            }
-                        } catch (e: android.system.ErrnoException) {
-                            e.printStackTrace()
+                    try {
+                        file.openOutputStream(this@AnimeDownloaderService, false).use { output ->
+                            if (output == null) throw Exception("Output stream is null")
+                            output.write(jsonString.toByteArray())
+                        }
+                    } catch (e: android.system.ErrnoException) {
+                        e.printStackTrace()
+                        withContext(Dispatchers.Main) {
                             Toast.makeText(
                                 this@AnimeDownloaderService,
                                 "Error while saving: ${e.localizedMessage}",
@@ -1081,25 +1081,28 @@ class AnimeDownloaderService : Service() {
 object AnimeServiceDataSingleton {
     var video: Video? = null
     var downloadQueue: Queue<AnimeDownloaderService.AnimeDownloadTask> = ConcurrentLinkedQueue()
-    val currentTasks = java.util.Collections.synchronizedList(mutableListOf<AnimeDownloaderService.AnimeDownloadTask>())
+    val currentTasks = java.util.concurrent.CopyOnWriteArrayList<AnimeDownloaderService.AnimeDownloadTask>()
     val progress = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     @Volatile
     var isServiceRunning: Boolean = false
 }
 
-object AnimeDownloader{
-    private val activeDownloads = mutableMapOf<Int, MutableSet<String>>()
+object AnimeDownloader {
+    private val activeDownloads = java.util.concurrent.ConcurrentHashMap<Int, MutableSet<String>>()
 
     fun startDownload(mediaId: Int, episodeNumber: String) {
-        activeDownloads.getOrPut(mediaId) { mutableSetOf() }.add(episodeNumber)
+        activeDownloads.computeIfAbsent(mediaId) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
+            .add(episodeNumber)
     }
+
     fun stopDownload(mediaId: Int, episodeNumber: String) {
-        activeDownloads[mediaId]?.remove(episodeNumber)
-        if (activeDownloads[mediaId]?.isEmpty() == true) {
-            activeDownloads.remove(mediaId)
+        activeDownloads[mediaId]?.let { set ->
+            set.remove(episodeNumber)
+            if (set.isEmpty()) activeDownloads.remove(mediaId, set)
         }
     }
+
     fun isDownloading(mediaId: Int, episodeNumber: String): Boolean {
         return activeDownloads[mediaId]?.contains(episodeNumber) == true
     }

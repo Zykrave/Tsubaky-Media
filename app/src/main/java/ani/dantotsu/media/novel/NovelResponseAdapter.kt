@@ -122,44 +122,34 @@ class NovelResponseAdapter(
             }
             
             binding.itemDownload.setOnLongClickListener {
-                if (0 <= bindingAdapterPosition && bindingAdapterPosition < list.size) {
-                    val currentNovel = list[bindingAdapterPosition]
+                val pos = bindingAdapterPosition
+                if (pos in list.indices) {
+                    val currentNovel = list[pos]
+                    val maxCount = itemCount - pos
                     if (activeDownloads.contains(currentNovel.link) || downloadedCheckCallback.downloadedCheck(currentNovel) || downloadedChapters.contains(currentNovel.link)) {
-                        it.context.customAlertDialog().apply {
-                            setTitle("Multi Chapter Deleter")
-                            setMessage("Enter the number of chapters to delete")
-                            val input = android.widget.NumberPicker(ani.dantotsu.currContext())
-                            input.minValue = 1
-                            input.maxValue = itemCount - bindingAdapterPosition
-                            input.value = 1
-                            setCustomView(input)
-                            setPosButton(R.string.ok) {
-                                binding.root.context.customAlertDialog().apply {
-                                    setTitle("Delete Chapters")
-                                    setMessage("Are you sure you want to delete the next ${input.value} chapters?")
-                                    setPosButton(R.string.yes) {
-                                        deleteNChaptersFrom(bindingAdapterPosition, input.value)
-                                    }
-                                    setNegButton(R.string.no)
-                                }.show()
-                            }
-                            setNegButton(R.string.cancel)
-                            show()
+                        ani.dantotsu.media.SourcePicker.showCountPickerDialog(
+                            context = it.context,
+                            title = "Multi Chapter Deleter",
+                            message = "Enter the number of chapters to delete",
+                            maxCount = maxCount,
+                        ) { count ->
+                            binding.root.context.customAlertDialog().apply {
+                                setTitle("Delete Chapters")
+                                setMessage("Are you sure you want to delete the next $count chapters?")
+                                setPosButton(R.string.yes) {
+                                    deleteNChaptersFrom(pos, count)
+                                }
+                                setNegButton(R.string.no)
+                            }.show()
                         }
                     } else {
-                        it.context.customAlertDialog().apply {
-                            setTitle("Multi Chapter Downloader")
-                            setMessage("Enter the number of chapters to download")
-                            val input = android.widget.NumberPicker(ani.dantotsu.currContext())
-                            input.minValue = 1
-                            input.maxValue = itemCount - bindingAdapterPosition
-                            input.value = 1
-                            setCustomView(input)
-                            setPosButton("OK") {
-                                downloadNChaptersFrom(bindingAdapterPosition, input.value)
-                            }
-                            setNegButton("Cancel")
-                            show()
+                        ani.dantotsu.media.SourcePicker.showCountPickerDialog(
+                            context = it.context,
+                            title = "Multi Chapter Downloader",
+                            message = "Enter the number of chapters to download",
+                            maxCount = maxCount,
+                        ) { count ->
+                            downloadNChaptersFrom(pos, count)
                         }
                     }
                 }

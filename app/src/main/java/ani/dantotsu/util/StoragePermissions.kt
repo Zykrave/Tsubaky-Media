@@ -102,10 +102,16 @@ class LauncherWrapper(
     init {
         launcher = activity.registerForActivityResult(contract) { uri ->
             if (uri != null) {
-                activity.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
+                try {
+                    activity.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                } catch (_: SecurityException) {
+                    toast(activity.getString(R.string.dir_error))
+                    complete(false)
+                    return@registerForActivityResult
+                }
 
                 if (StoragePermissions.hasDirAccess(activity, uri)) {
                     PrefManager.setVal(PrefName.DownloadsDir, uri.toString())

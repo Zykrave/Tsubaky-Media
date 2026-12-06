@@ -304,7 +304,10 @@ class App : Application() {
         }
 
         override fun onActivitySaveInstanceState(p0: Activity, p1: Bundle) {}
-        override fun onActivityDestroyed(p0: Activity) {}
+        override fun onActivityDestroyed(p0: Activity) {
+            resumed.remove(p0)
+            if (currentActivity === p0) currentActivity = resumed.lastOrNull()
+        }
     }
 
     companion object {

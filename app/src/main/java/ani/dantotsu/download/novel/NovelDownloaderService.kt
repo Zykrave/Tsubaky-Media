@@ -639,40 +639,40 @@ class NovelDownloaderService : Service() {
                                 .openOutputStream(file.uri)
                                 ?: throw Exception("Could not open OutputStream")
 
-                            val sink = outputStream.sink().buffer()
-                            val body  = response.body
+                            val body = response.body
                             val total = body.contentLength()
                             var downloaded = 0L
                             var lastNotif = 0L; var lastBcast = 0L
 
-                            body.source().use { source ->
-                                while (true) {
-                                    val read = source.read(sink.buffer, 8192)
-                                    if (read == -1L) break
-                                    downloaded += read
-                                    sink.emit()
+                            outputStream.sink().buffer().use { sink ->
+                                body.source().use { source ->
+                                    while (true) {
+                                        val read = source.read(sink.buffer, 8192)
+                                        if (read == -1L) break
+                                        downloaded += read
+                                        sink.emit()
 
-                                    if (downloaded - lastNotif >= 1024 * 1024) {
-                                        val progressPercent = (downloaded * 100 / total).toInt()
-                                        NovelServiceDataSingleton.progress["${task.title}_${task.chapter}"] = progressPercent
-                                        withContext(Dispatchers.Main) {
-                                            builder.setProgress(100, progressPercent, false)
-                                            if (notifi) notificationManager.notify(NOTIFICATION_ID, builder.build())
+                                        if (downloaded - lastNotif >= 1024 * 1024) {
+                                            val progressPercent = if (total > 0L) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
+                                            NovelServiceDataSingleton.progress["${task.title}_${task.chapter}"] = progressPercent
+                                            withContext(Dispatchers.Main) {
+                                                builder.setProgress(100, progressPercent, total <= 0L)
+                                                if (notifi) notificationManager.notify(NOTIFICATION_ID, builder.build())
+                                            }
+                                            lastNotif = downloaded
                                         }
-                                        lastNotif = downloaded
-                                    }
-                                    if (downloaded - lastBcast >= 1024 * 256) {
-                                        val progressPercent = (downloaded * 100 / total).toInt()
-                                        NovelServiceDataSingleton.progress["${task.title}_${task.chapter}"] = progressPercent
-                                        withContext(Dispatchers.Main) {
-                                            broadcastDownloadProgress(task.originalLink, progressPercent)
+                                        if (downloaded - lastBcast >= 1024 * 256) {
+                                            val progressPercent = if (total > 0L) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
+                                            NovelServiceDataSingleton.progress["${task.title}_${task.chapter}"] = progressPercent
+                                            withContext(Dispatchers.Main) {
+                                                broadcastDownloadProgress(task.originalLink, progressPercent)
+                                            }
+                                            lastBcast = downloaded
                                         }
-                                        lastBcast = downloaded
                                     }
                                 }
                             }
-                            sink.close()
-                            if (file.length() < total * 0.95)
+                            if (total > 0L && file.length() < total * 0.95)
                                 throw IOException("Failed to download file: ${response.message}")
                         }
                     } catch (e: Exception) {
@@ -690,6 +690,8 @@ class NovelDownloaderService : Service() {
                 broadcastDownloadFinished(task.originalLink)
                 snackOnMain("${task.title} - ${task.chapter} Download finished")
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.log("Exception while downloading .epub: ${e.message}")
             snackString("Exception while downloading .epub: ${e.message}")
@@ -711,29 +713,34 @@ class NovelDownloaderService : Service() {
     @OptIn(DelicateCoroutinesApi::class)
     private fun saveMediaInfo(task: DownloadTask, directory: DocumentFile) {
         launchIO {
-            directory.findFile("media.json")?.forceDelete(this@NovelDownloaderService)
-            val file = directory.createFile("application/json", "media.json")
-                ?: throw Exception("File not created")
-            val gson = GsonBuilder()
-                .registerTypeAdapter(SChapter::class.java, InstanceCreator<SChapter> { SChapterImpl() })
-                .create()
-            val mediaJson = gson.toJson(task.sourceMedia)
-            val media = gson.fromJson(mediaJson, Media::class.java)
-            if (media != null) {
-                media.cover  = media.cover?.let  { downloadImage(it, directory, "cover.jpg") }
-                media.banner = media.banner?.let { downloadImage(it, directory, "banner.jpg") }
-                val jsonString = gson.toJson(media)
-                try {
-                    file.openOutputStream(this@NovelDownloaderService, false).use { output ->
-                        if (output == null) throw Exception("Output stream is null")
-                        output.write(jsonString.toByteArray())
-                    }
-                } catch (e: android.system.ErrnoException) {
-                    e.printStackTrace()
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(this@NovelDownloaderService, "Error while saving: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+            try {
+                directory.findFile("media.json")?.forceDelete(this@NovelDownloaderService)
+                val file = directory.createFile("application/json", "media.json") ?: return@launchIO
+                val gson = GsonBuilder()
+                    .registerTypeAdapter(SChapter::class.java, InstanceCreator<SChapter> { SChapterImpl() })
+                    .create()
+                val mediaJson = gson.toJson(task.sourceMedia)
+                val media = gson.fromJson(mediaJson, Media::class.java)
+                if (media != null) {
+                    media.cover  = media.cover?.let  { downloadImage(it, directory, "cover.jpg") }
+                    media.banner = media.banner?.let { downloadImage(it, directory, "banner.jpg") }
+                    val jsonString = gson.toJson(media)
+                    try {
+                        file.openOutputStream(this@NovelDownloaderService, false).use { output ->
+                            if (output == null) return@launchIO
+                            output.write(jsonString.toByteArray())
+                        }
+                    } catch (e: android.system.ErrnoException) {
+                        e.printStackTrace()
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(this@NovelDownloaderService, "Error while saving: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.log("NovelDownloaderService.saveMediaInfo failed: ${e.message}")
             }
         }
     }

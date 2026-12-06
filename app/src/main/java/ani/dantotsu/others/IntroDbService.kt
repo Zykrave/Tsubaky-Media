@@ -77,9 +77,9 @@ object IntroDbService {
                 )
             )
         }
-        root["intro"]?.jsonObject?.let { segment(it, "op", "op") }
-        root["outro"]?.jsonObject?.let { segment(it, "ed", "ed") }
-        root["recap"]?.jsonObject?.let { segment(it, "recap", "recap") }
+        (root["intro"] as? JsonObject)?.let { segment(it, "op", "op") }
+        (root["outro"] as? JsonObject)?.let { segment(it, "ed", "ed") }
+        (root["recap"] as? JsonObject)?.let { segment(it, "recap", "recap") }
         return stamps
     }
 
@@ -100,9 +100,9 @@ object IntroDbService {
         val durationSec = durationMs?.takeIf { it > 0 }?.div(1000.0)
         val stamps = mutableListOf<AniSkip.Stamp>()
         fun parseSegments(type: String, key: String) {
-            val array = root[key]?.jsonArray ?: return
+            val array = root[key] as? kotlinx.serialization.json.JsonArray ?: return
             for (item in array) {
-                val obj = item.jsonObject
+                val obj = item as? JsonObject ?: continue
                 val start = obj["start_ms"]?.jsonPrimitive?.longOrNull?.div(1000.0) ?: 0.0
                 var end = obj["end_ms"]?.jsonPrimitive?.longOrNull?.div(1000.0)
                 if (end == null) {

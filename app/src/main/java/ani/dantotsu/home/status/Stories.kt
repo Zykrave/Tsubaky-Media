@@ -256,7 +256,12 @@ class Stories @JvmOverloads constructor(
         timer.setOnPercentTickListener {
             progressBar?.progress = it
         }
-        loadStory(activityList[storyIndex - 1])
+        val story = activityList.getOrNull(storyIndex - 1) ?: run {
+            binding.androidStoriesLoadingView.visibility = GONE
+            onStoriesCompleted()
+            return
+        }
+        loadStory(story)
     }
 
     private fun getId(tag: String): Int {
@@ -497,6 +502,7 @@ class Stories @JvmOverloads constructor(
             val hostActivity = it.context as? FragmentActivity ?: return@setOnLongClickListener true
             pause()
             fun openLikesSheet(list: ArrayList<User>) {
+                if (hostActivity.isFinishing || hostActivity.isDestroyed || hostActivity.supportFragmentManager.isStateSaved) return
                 UsersDialogFragment().apply {
                     userList(list)
                     onDialogClosed = { resumeIfFocused(hostActivity) }
@@ -506,8 +512,7 @@ class Stories @JvmOverloads constructor(
             if (userList.isNotEmpty()) {
                 openLikesSheet(userList)
             } else if ((story.likeCount ?: 0) > 0) {
-                val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-                scope.launch {
+                hostActivity.lifecycleScope.launch(Dispatchers.IO) {
                     val feed = Anilist.query.getFeed(userId = null, page = 1, activityId = story.id)
                     val fetchedStory = feed?.data?.page?.activities?.firstOrNull()
                     val fetchedLikes = fetchedStory?.likes
@@ -533,7 +538,7 @@ class Stories @JvmOverloads constructor(
     }
 
     fun like() {
-        val story = activityList[storyIndex - 1]
+        val story = activityList.getOrNull(storyIndex - 1) ?: return
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         ActivityItemBuilder.toggleAnilistLike(scope, story.id, "ACTIVITY") {
             story.likeCount = if (story.isLiked == true) {
@@ -546,7 +551,10 @@ class Stories @JvmOverloads constructor(
         }
     }
 
+    private var previewJob: kotlinx.coroutines.Job? = null
+
     private fun addLinkPreviews(links: List<AnilistLinkParser.AnilistLink>, originalText: String) {
+        previewJob?.cancel()
         binding.linkPreviewContainer.removeAllViews()
         if (links.isEmpty()) {
             binding.linkPreviewContainer.visibility = GONE
@@ -556,13 +564,14 @@ class Stories @JvmOverloads constructor(
         val mediaIds = links.map { it.id }.distinct()
         val fragmentActivity = context as? FragmentActivity
         if (fragmentActivity != null && mediaIds.isNotEmpty()) {
-            fragmentActivity.lifecycleScope.launch {
+            previewJob = fragmentActivity.lifecycleScope.launch {
                 val mediaList = withContext(Dispatchers.IO) {
                     Anilist.query.getMediaList(mediaIds)
                 }
                 val mediaMap = mediaList?.associateBy { it.id } ?: emptyMap()
                 withContext(Dispatchers.Main) {
-                    if (mediaMap.isNotEmpty() && !(context as android.app.Activity).isDestroyed) {
+                    if (fragmentActivity.isFinishing || fragmentActivity.isDestroyed) return@withContext
+                    if (mediaMap.isNotEmpty()) {
                         val titleMap = mediaMap.mapValues { (_, media) -> media.userPreferredName }
                         val htmlWithTitles = AnilistLinkParser.replaceAnilistUrlsInHtml(
                             AniMarkdown.getBasicAniHTML(originalText), titleMap

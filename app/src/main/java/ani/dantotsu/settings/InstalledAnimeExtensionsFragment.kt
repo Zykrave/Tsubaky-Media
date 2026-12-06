@@ -141,7 +141,7 @@ class InstalledAnimeExtensionsFragment : Fragment(), SearchQueryHandler {
             binding.extensionsSwipeRefresh,
         )
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             animeExtensionManager.installedExtensionsFlow.collect { extensions ->
                 val sorted = sortToAnimeSourcesList(extensions)
                 if (searchQuery.isNotEmpty()) {

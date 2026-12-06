@@ -52,7 +52,7 @@ object Kitsu {
                     val graphqlRes = client.post(
                         "https://kitsu.io/api/graphql",
                         headers,
-                        data = mapOf("query" to query)
+                        json = mapOf("query" to query)
                     ).parsed<KitsuGraphQLResponse>()
                     
                     if (graphqlRes.data?.lookupMapping != null) {

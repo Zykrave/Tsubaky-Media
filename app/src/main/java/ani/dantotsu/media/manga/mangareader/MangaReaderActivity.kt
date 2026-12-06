@@ -584,14 +584,14 @@ class MangaReaderActivity : AppCompatActivity() {
             if (chap != null) {
                 chapter = chap
                 media.manga!!.selectedChapter = chapter
-                // MAX MERGE M3 (upstream e954d9f1): smart-download hook.
-                checkSmartDownloadManga(chap)
                 PrefManager.setCustomVal("${media.id}_current_chp", chap.number)
                 val cleanChapNum = MediaNameAdapter.findChapterNumber(chap.number)?.let {
                     if (it % 1 == 0f) it.toInt().toString() else it.toString()
                 }
                 cleanChapNum?.let { PrefManager.setCustomVal("${media.id}_current_chp_num", it) }
                 currentChapterIndex = chaptersArr.indexOf(chap.uniqueNumber())
+                // MAX MERGE M3 (upstream e954d9f1): smart-download hook (must run after currentChapterIndex updates).
+                checkSmartDownloadManga(chap)
                 binding.mangaReaderChapterSelect.setSelection(currentChapterIndex)
                 if (directionRLBT) {
                     binding.mangaReaderNextChap.text =
@@ -1403,16 +1403,21 @@ class MangaReaderActivity : AppCompatActivity() {
                 value = clamp(currentChapterPage.toFloat(), 1f, valueTo)
             }
         }
-        if (maxChapterPage - currentChapterPage <= 1 && !loading)
-            scope.launch(Dispatchers.IO) {
-                loading = true
-                model.loadMangaChapterImages(
-                    chapters[chaptersArr.getOrNull(currentChapterIndex + 1) ?: return@launch]!!,
-                    media.selected!!,
-                    false
-                )
-                loading = false
+        if (maxChapterPage - currentChapterPage <= 1 && !loading) {
+            val nextKey = chaptersArr.getOrNull(currentChapterIndex + 1)
+            val nextChapter = nextKey?.let { chapters[it] }
+            val selected = media.selected
+            if (nextChapter != null && selected != null) {
+                scope.launch(Dispatchers.IO) {
+                    loading = true
+                    try {
+                        model.loadMangaChapterImages(nextChapter, selected, false)
+                    } finally {
+                        loading = false
+                    }
+                }
             }
+        }
     }
 
     private fun progress(runnable: Runnable) {

@@ -26,6 +26,35 @@ class CastProxyServerService : Service() {
     override fun onBind(p0: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android 8+ requires startForeground() after startForegroundService() even on early exits.
+        createNotificationChannel()
+        val stopIntent = Intent(this, CastProxyServerService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val pendingStopIntent = PendingIntent.getService(
+            this,
+            0,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_round_cast_24)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText("Cast Stream Proxy Active")
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .addAction(
+                R.drawable.ic_round_close_24,
+                "Stop",
+                pendingStopIntent
+            )
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+
         // A null intent is a system restart after the process died: there is no cast
         // session to serve, so do not come back.
         if (intent == null || intent.action == ACTION_STOP || !access.isOpen) {
@@ -55,38 +84,12 @@ class CastProxyServerService : Service() {
 
         _isRunning.update { true }
 
-        val stopIntent = Intent(this, CastProxyServerService::class.java).apply {
-            action = ACTION_STOP
-        }
-        val pendingStopIntent = PendingIntent.getService(
-            this,
-            0,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        createNotificationChannel()
-
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_round_cast_24)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText("Cast Stream Proxy Active")
-            .setOngoing(true)
-            .setAutoCancel(false)
-            .addAction(
-                R.drawable.ic_round_close_24,
-                "Stop",
-                pendingStopIntent
-            )
-            .build()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
-
         return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Logger.log("CastProxyServerService: dataSync FGS timeout, stopping")
+        stopSelf()
     }
 
     private fun createNotificationChannel() {
@@ -146,10 +149,7 @@ class CastProxyServerService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, CastProxyServerService::class.java).apply {
-                action = ACTION_STOP
-            }
-            context.startService(intent)
+            context.stopService(Intent(context, CastProxyServerService::class.java))
         }
     }
 }

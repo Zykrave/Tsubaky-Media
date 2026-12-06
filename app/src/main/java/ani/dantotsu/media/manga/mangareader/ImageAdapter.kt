@@ -291,13 +291,13 @@ open class ImageAdapter(
 
     override fun isZoomed(): Boolean {
         val imageView =
-            activity.findViewById<SubsamplingScaleImageView>(R.id.imgProgImageNoGestures)
+            activity.findViewById<SubsamplingScaleImageView>(R.id.imgProgImageNoGestures) ?: return false
         return imageView.scale > imageView.minScale
     }
 
     override fun setZoom(zoom: Float) {
         val imageView =
-            activity.findViewById<SubsamplingScaleImageView>(R.id.imgProgImageNoGestures)
+            activity.findViewById<SubsamplingScaleImageView>(R.id.imgProgImageNoGestures) ?: return
         imageView.setScaleAndCenter(zoom, imageView.center)
     }
 }

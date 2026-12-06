@@ -63,12 +63,13 @@ class RepliesBottomDialog : BottomSheetDialogFragment() {
         binding.subscribeButton.isVisible = Anilist.token != null
         binding.subscribeButton.setOnClickListener {
             val newSub = !isSubscribed
-            lifecycleScope.launch(Dispatchers.IO) {
+            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                 val success = Anilist.mutation.toggleActivitySubscription(activityId, newSub)
                 withContext(Dispatchers.Main) {
+                    val b = _binding ?: return@withContext
                     if (success) {
                         isSubscribed = newSub
-                        binding.subscribeButton.alpha = if (isSubscribed) 1.0f else 0.5f
+                        b.subscribeButton.alpha = if (isSubscribed) 1.0f else 0.5f
                         snackString(if (isSubscribed) "Subscribed to activity" else "Unsubscribed from activity")
                     } else {
                         snackString(R.string.activity_subscription_failed)
@@ -77,7 +78,7 @@ class RepliesBottomDialog : BottomSheetDialogFragment() {
             }
         }
         loading(true)
-        lifecycleScope.launch(Dispatchers.IO) {
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             loadData()
         }
     }
@@ -85,6 +86,8 @@ class RepliesBottomDialog : BottomSheetDialogFragment() {
     private suspend fun loadData() {
         val response = Anilist.query.getReplies(activityId)
         withContext(Dispatchers.Main) {
+            if (!isAdded || _binding == null) return@withContext
+            val act = activity ?: return@withContext
             loading(false)
             if (response != null) {
                 replies.clear()
@@ -92,7 +95,7 @@ class RepliesBottomDialog : BottomSheetDialogFragment() {
                 adapter.update(
                     replies.map {
                         ActivityReplyItem(
-                            it, activityId, requireActivity(), adapter,
+                            it, activityId, act, adapter,
                         ) { i, _ ->
                             onClick(i)
                         }
@@ -138,8 +141,9 @@ class RepliesBottomDialog : BottomSheetDialogFragment() {
 
     override fun onResume() {
         super.onResume()
+        if (_binding == null) return
         loading(true)
-        lifecycleScope.launch(Dispatchers.IO) {
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             loadData()
         }
     }

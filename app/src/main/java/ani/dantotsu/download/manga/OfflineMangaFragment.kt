@@ -196,16 +196,18 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener, ani.dantots
                         it.titleName.compareName(item.title)
                     }
             media?.let {
-                lifecycleScope.launch {
+                viewLifecycleOwner.lifecycleScope.launch {
                     val mediaModel = withContext(Dispatchers.IO) { getMedia(it) }
                     if (mediaModel == null) {
                         snackString("Error loading media.json")
                         return@launch
                     }
+                    val act = activity ?: return@launch
+                    if (!isAdded) return@launch
                     MediaDetailsActivity.mediaSingleton = mediaModel
                     ContextCompat.startActivity(
-                        requireActivity(),
-                        Intent(requireContext(), MediaDetailsActivity::class.java)
+                        act,
+                        Intent(act, MediaDetailsActivity::class.java)
                             .putExtra("download", true),
                         null
                     )
@@ -243,8 +245,12 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener, ani.dantots
                         }
                         ContextCompat.startForegroundService(requireContext(), intent)
                     } else {
-                        downloadManager.removeMedia(item.title, type)
-                        getDownloads()
+                        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                            downloadManager.removeMedia(item.title, type)
+                            withContext(Dispatchers.Main) {
+                                if (isAdded) getDownloads()
+                            }
+                        }
                     }
                 }
                 setNegButton(R.string.no)
@@ -382,7 +388,7 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener, ani.dantots
                 newMangaDownloads += offlineMangaModel
             }
             downloads = newMangaDownloads
-            val novelTitles = downloadManager.novelDownloadedTypes.map { it.titleName }.distinct()
+            val novelTitles = downloadManager.novelDownloadedTypes.map { it.titleName.findValidName() }.distinct()
             val newNovelDownloads = mutableListOf<OfflineMangaModel>()
             for (title in novelTitles) {
                 val tDownloads =

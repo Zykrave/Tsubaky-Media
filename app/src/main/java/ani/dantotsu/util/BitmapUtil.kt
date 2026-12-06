@@ -27,8 +27,10 @@ object BitmapUtil {
         return output
     }
 
-    private val cacheSize = (Runtime.getRuntime().maxMemory() / 1024 / 16).toInt()
-    private val bitmapCache = LruCache<String, Bitmap>(cacheSize)
+    private val cacheSize = (Runtime.getRuntime().maxMemory() / 1024 / 16).toInt().coerceAtLeast(1024)
+    private val bitmapCache = object : LruCache<String, Bitmap>(cacheSize) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
 
     fun downloadImageAsBitmap(imageUrl: String): Bitmap? {
         var bitmap: Bitmap? = null

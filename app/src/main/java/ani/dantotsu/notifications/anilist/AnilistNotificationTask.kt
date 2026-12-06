@@ -57,11 +57,7 @@ class AnilistNotificationTask : Task {
                             if (!filteredTypes.contains(it.notificationType)) {
                                 val content = ActivityItemBuilder.getContent(context, it)
                                 val notification = createNotification(context, content, it.id, it.media?.id)
-                                if (ActivityCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.POST_NOTIFICATIONS
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                ) {
+                                if (ani.dantotsu.hasNotificationPermission(context)) {
                                     NotificationManagerCompat.from(context)
                                         .notify(
                                             Notifications.CHANNEL_ANILIST,

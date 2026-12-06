@@ -1003,14 +1003,14 @@ class MangaDownloaderService : Service() {
             media.banner = media.banner?.let { downloadImage(it, directory, "banner.jpg") }
 
             val jsonString = gson.toJson(media)
-            withContext(Dispatchers.Main) {
-                try {
-                    file.openOutputStream(this@MangaDownloaderService, false).use { output ->
-                        if (output == null) throw Exception("Output stream is null")
-                        output.write(jsonString.toByteArray())
-                    }
-                } catch (e: android.system.ErrnoException) {
-                    e.printStackTrace()
+            try {
+                file.openOutputStream(this@MangaDownloaderService, false).use { output ->
+                    if (output == null) throw Exception("Output stream is null")
+                    output.write(jsonString.toByteArray())
+                }
+            } catch (e: android.system.ErrnoException) {
+                e.printStackTrace()
+                withContext(Dispatchers.Main) {
                     Toast.makeText(
                         this@MangaDownloaderService,
                         "Error while saving: ${e.localizedMessage}",

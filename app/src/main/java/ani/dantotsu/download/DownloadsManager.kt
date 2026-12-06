@@ -158,7 +158,7 @@ class DownloadsManager(private val context: Context) {
             val episodeSize = bytesToDouble(
                 getDirSize(
                     context,
-                    MediaType.ANIME,
+                    downloadedType.type,
                     downloadedType.titleName,
                     downloadedType.chapterName
                 )

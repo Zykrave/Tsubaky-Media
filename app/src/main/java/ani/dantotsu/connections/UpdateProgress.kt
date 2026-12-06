@@ -318,7 +318,9 @@ fun syncPendingProgressUpdates() {
     }
 }
 
-// sync changes to anilist in background 
+private val pendingDeletionsRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+// sync changes to anilist in background
 fun syncPendingDeletions() {
     if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) return
     if (Anilist.userid == null) return
@@ -329,53 +331,63 @@ fun syncPendingDeletions() {
         return
     }
     if (pending.isEmpty()) return
+    if (!pendingDeletionsRunning.compareAndSet(false, true)) return
     toast(currContext()?.getString(R.string.syncing_deletions, pending.size))
     CoroutineScope(Dispatchers.IO).launch {
-        val remaining = pending.toMutableList()
-        for (deletion in pending) {
-            if (Anilist.anilistDisabledSignal) break
-            try {
-                val anilistId: Int = if (deletion.idMAL != null && deletion.mediaId == deletion.idMAL) {
-                    val type = if (deletion.isAnime) "ANIME" else "MANGA"
-                    val resolved = Anilist.query.getMedia(deletion.idMAL, mal = true, type = type)?.id
-                    if (resolved == null) {
-                        if (Anilist.anilistDisabledSignal) break  // AniList down — abort entire sync
-                        remaining.remove(deletion)
-                        continue
+        try {
+            val completed = mutableSetOf<PendingDeletion>()
+            for (deletion in pending) {
+                if (Anilist.anilistDisabledSignal) break
+                try {
+                    val anilistId: Int = if (deletion.idMAL != null && deletion.mediaId == deletion.idMAL) {
+                        val type = if (deletion.isAnime) "ANIME" else "MANGA"
+                        when (val lookup = Anilist.query.lookupMediaIdByMal(deletion.idMAL, type)) {
+                            is ani.dantotsu.connections.anilist.AnilistQueries.MalLookupResult.Found -> lookup.anilistId
+                            ani.dantotsu.connections.anilist.AnilistQueries.MalLookupResult.NotFound -> {
+                                completed.add(deletion)
+                                continue
+                            }
+                            ani.dantotsu.connections.anilist.AnilistQueries.MalLookupResult.TransientError -> continue
+                        }
+                    } else {
+                        deletion.mediaId
                     }
-                    resolved
-                } else {
-                    deletion.mediaId
+                    val fakeMedia = emptyMedia().copy(id = anilistId, idMAL = deletion.idMAL)
+                    val listId = Anilist.query.userMediaDetails(fakeMedia).userListId
+                    if (listId != null) {
+                        val deleted = Anilist.mutation.deleteList(listId)
+                        if (!deleted) continue
+                    }
+                    val removeList = PrefManager.getCustomVal<Set<String>>("removeList", emptySet())
+                    PrefManager.setCustomVal("removeList", removeList.minus(anilistId.toString()))
+                    PendingProgressStore.update { current ->
+                        current.filterNot { update ->
+                            update.mediaId == deletion.mediaId ||
+                                (deletion.idMAL != null && update.idMAL == deletion.idMAL && update.mediaId == update.idMAL)
+                        }
+                    }
+                    if (!Anilist.anilistDisabledSignal) {
+                        completed.add(deletion)
+                    }
+                } catch (_: Exception) {
                 }
-                val fakeMedia = emptyMedia().copy(id = anilistId, idMAL = deletion.idMAL)
-                val listId = Anilist.query.userMediaDetails(fakeMedia).userListId
-                if (listId != null) {
-                    Anilist.mutation.deleteList(listId)
-                }
-                val removeList = PrefManager.getCustomVal<Set<String>>("removeList", emptySet())
-                PrefManager.setCustomVal("removeList", removeList.minus(anilistId.toString()))
-                val progressUpdates: List<PendingProgressUpdate> =
-                    PrefManager.getVal(PrefName.PendingProgressUpdates, listOf())
-                val filteredUpdates = progressUpdates.filterNot { update ->
-                    update.mediaId == deletion.mediaId ||
-                        (deletion.idMAL != null && update.idMAL == deletion.idMAL && update.mediaId == update.idMAL)
-                }
-                if (filteredUpdates.size != progressUpdates.size) {
-                    PrefManager.setVal(PrefName.PendingProgressUpdates, filteredUpdates)
-                }
-                if (!Anilist.anilistDisabledSignal) {
-                    remaining.remove(deletion)
-                }
-            } catch (_: Exception) {
             }
-        }
-        PrefManager.setVal(PrefName.PendingDeletions, remaining)
-        if (remaining.isEmpty()) {
-            toast(currContext()?.getString(R.string.sync_complete))
-        } else {
-            toast(currContext()?.getString(R.string.sync_partial, remaining.size))
-        }
+            val latestPending: List<PendingDeletion> = try {
+                PrefManager.getVal(PrefName.PendingDeletions, listOf())
+            } catch (_: Exception) {
+                pending
+            }
+            val remaining = latestPending.filterNot { it in completed }
+            PrefManager.setVal(PrefName.PendingDeletions, remaining)
+            if (remaining.isEmpty()) {
+                toast(currContext()?.getString(R.string.sync_complete))
+            } else {
+                toast(currContext()?.getString(R.string.sync_partial, remaining.size))
+            }
 
-        Refresh.all()
+            Refresh.all()
+        } finally {
+            pendingDeletionsRunning.set(false)
+        }
     }
 }

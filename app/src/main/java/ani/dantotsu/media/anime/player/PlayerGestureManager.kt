@@ -333,6 +333,7 @@ class PlayerGestureManager(
             }
 
             exoBrightness.value = (getCurrentBrightnessValue(activity) * 10f)
+                .takeIf { it.isFinite() }?.coerceIn(0f, 10f) ?: 0f
             exoBrightness.addOnChangeListener { _, value, _ ->
                 val lp = activity.window.attributes
                 lp.screenBrightness = brightnessConverter((value.takeIf { !it.isNaN() } ?: 0f) / 10, false)
@@ -341,7 +342,12 @@ class PlayerGestureManager(
             }
 
             val volumeMax = audioManager.getStreamMaxVolume(STREAM_MUSIC)
-            exoVolume.value = audioManager.getStreamVolume(STREAM_MUSIC).toFloat() / volumeMax * 10
+            exoVolume.value = if (volumeMax > 0) {
+                (audioManager.getStreamVolume(STREAM_MUSIC).toFloat() / volumeMax * 10f)
+                    .takeIf { it.isFinite() }?.coerceIn(0f, 10f) ?: 0f
+            } else {
+                0f
+            }
 
             exoVolume.addOnChangeListener { _, value, _ ->
                 val volume = ((value.takeIf { !it.isNaN() } ?: 0f) / 10 * volumeMax).roundToInt()

@@ -26,7 +26,9 @@ import kotlinx.coroutines.runBlocking
 
 class UpcomingRemoteViewsFactory(private val context: Context) :
     RemoteViewsService.RemoteViewsFactory {
-    private var widgetItems = mutableListOf<WidgetItem>()
+    @Volatile
+    private var widgetItems: List<WidgetItem> = emptyList()
+    @Volatile
     private var refreshing = false
     private val prefs =
         context.getSharedPreferences(UpcomingWidget.PREFS_NAME, Context.MODE_PRIVATE)
@@ -63,72 +65,71 @@ class UpcomingRemoteViewsFactory(private val context: Context) :
     override fun onDataSetChanged() {
         if (refreshing) return
         Logger.log("UpcomingRemoteViewsFactory onDataSetChanged")
-        widgetItems.clear()
         fillWidgetItems()
     }
 
     private fun fillWidgetItems() {
         refreshing = true
-        val userId = PrefManager.getVal<String>(PrefName.AnilistUserId)
-        val prefs = context.getSharedPreferences(UpcomingWidget.PREFS_NAME, Context.MODE_PRIVATE)
-        val lastUpdated = prefs.getLong(UpcomingWidget.LAST_UPDATE, 0)
-        val serializedMedia = prefs.getString(UpcomingWidget.PREF_SERIALIZED_MEDIA, "")
-        val timeSinceLastUpdate = System.currentTimeMillis() - lastUpdated
-        val media = if (!serializedMedia.isNullOrEmpty()) deserializeMedia(serializedMedia) else null
-        var forceRefresh = false
-        
-        if (media != null) {
-            for (mediaItem in media) {
-                val timeUntilAiring = (mediaItem.timeUntilAiring?.minus(timeSinceLastUpdate) ?: 0)
-                if (timeUntilAiring <= 0 || mediaItem.anime?.nextAiringEpisode == null) {
-                    forceRefresh = true
-                    break
-                }
-            }
-        }
+        val nextItems = mutableListOf<WidgetItem>()
+        try {
+            val userId = PrefManager.getVal<String>(PrefName.AnilistUserId)
+            val prefs = context.getSharedPreferences(UpcomingWidget.PREFS_NAME, Context.MODE_PRIVATE)
+            val lastUpdated = prefs.getLong(UpcomingWidget.LAST_UPDATE, 0)
+            val serializedMedia = prefs.getString(UpcomingWidget.PREF_SERIALIZED_MEDIA, "")
+            val timeSinceLastUpdate = System.currentTimeMillis() - lastUpdated
+            val media = if (!serializedMedia.isNullOrEmpty()) deserializeMedia(serializedMedia) else null
+            var forceRefresh = false
 
-        if (timeSinceLastUpdate > 1000 * 60 * 60 * 4 || serializedMedia.isNullOrEmpty() || forceRefresh) {
-            runBlocking(Dispatchers.IO) {
-                Anilist.getSavedToken()
-                val upcoming = Anilist.query.getUpcomingAnime(userId)
-                val seen = mutableSetOf<Int>()
-                upcoming.forEach { mediaItem ->
-                    if (seen.add(mediaItem.id)) {
-                        val timeUntilAiring = mediaItem.timeUntilAiring ?: 0
-                        if (timeUntilAiring > 0) {
-                            val episodeNumber =  mediaItem.anime?.nextAiringEpisode?.let { it + 1 }
-                            widgetItems.add(
-                                WidgetItem(
-                                    title = mediaItem.userPreferredName,
-                                    countdown = formatTime(timeUntilAiring),
-                                    image = mediaItem.cover ?: "",
-                                    id = mediaItem.id,
-                                    episode = episodeNumber
-                                )
-                            )
-                        }
+            if (media != null) {
+                for (mediaItem in media) {
+                    val timeUntilAiring = (mediaItem.timeUntilAiring?.minus(timeSinceLastUpdate) ?: 0)
+                    if (timeUntilAiring <= 0 || mediaItem.anime?.nextAiringEpisode == null) {
+                        forceRefresh = true
+                        break
                     }
                 }
-                prefs.edit().putLong(UpcomingWidget.LAST_UPDATE, System.currentTimeMillis()).apply()
-                val serialized = serializeMedia(upcoming)
-                if (serialized != null) {
-                    prefs.edit().putString(UpcomingWidget.PREF_SERIALIZED_MEDIA, serialized).apply()
-                } else {
-                    prefs.edit().putString(UpcomingWidget.PREF_SERIALIZED_MEDIA, "").apply()
-                    Logger.log("Error serializing media")
-                }
-                refreshing = false
             }
-        } else {
-            refreshing = false
-            if (media != null) {
+
+            if (timeSinceLastUpdate > 1000 * 60 * 60 * 4 || serializedMedia.isNullOrEmpty() || forceRefresh) {
+                runBlocking(Dispatchers.IO) {
+                    Anilist.getSavedToken()
+                    val upcoming = Anilist.query.getUpcomingAnime(userId)
+                    val seen = mutableSetOf<Int>()
+                    upcoming.forEach { mediaItem ->
+                        if (seen.add(mediaItem.id)) {
+                            val timeUntilAiring = mediaItem.timeUntilAiring ?: 0
+                            if (timeUntilAiring > 0) {
+                                val episodeNumber = mediaItem.anime?.nextAiringEpisode?.let { it + 1 }
+                                nextItems.add(
+                                    WidgetItem(
+                                        title = mediaItem.userPreferredName,
+                                        countdown = formatTime(timeUntilAiring),
+                                        image = mediaItem.cover ?: "",
+                                        id = mediaItem.id,
+                                        episode = episodeNumber
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    prefs.edit().putLong(UpcomingWidget.LAST_UPDATE, System.currentTimeMillis()).apply()
+                    val serialized = serializeMedia(upcoming)
+                    if (serialized != null) {
+                        prefs.edit().putString(UpcomingWidget.PREF_SERIALIZED_MEDIA, serialized).apply()
+                    } else {
+                        prefs.edit().putString(UpcomingWidget.PREF_SERIALIZED_MEDIA, "").apply()
+                        Logger.log("Error serializing media")
+                    }
+                }
+                widgetItems = nextItems
+            } else if (media != null) {
                 val seen = mutableSetOf<Int>()
                 media.forEach { mediaItem ->
                     if (seen.add(mediaItem.id)) {
                         val timeUntilAiring = (mediaItem.timeUntilAiring?.minus(timeSinceLastUpdate) ?: 0)
                         if (timeUntilAiring > 0) {
                             val episodeNumber = mediaItem.anime?.nextAiringEpisode?.let { it + 1 }
-                            widgetItems.add(
+                            nextItems.add(
                                 WidgetItem(
                                     title = mediaItem.userPreferredName,
                                     countdown = formatTime(timeUntilAiring),
@@ -140,12 +141,16 @@ class UpcomingRemoteViewsFactory(private val context: Context) :
                         }
                     }
                 }
+                widgetItems = nextItems
             } else {
                 prefs.edit().putString(UpcomingWidget.PREF_SERIALIZED_MEDIA, "").apply()
                 prefs.edit().putLong(UpcomingWidget.LAST_UPDATE, 0).apply()
                 Logger.log("Error deserializing media")
-                fillWidgetItems()
             }
+        } catch (e: Exception) {
+            Logger.log(e)
+        } finally {
+            refreshing = false
         }
     }
 
@@ -192,14 +197,14 @@ class UpcomingRemoteViewsFactory(private val context: Context) :
     }
 
     override fun onDestroy() {
-        widgetItems.clear()
+        widgetItems = emptyList()
     }
 
     override fun getCount(): Int = widgetItems.size
 
     override fun getViewAt(position: Int): RemoteViews {
         Logger.log("UpcomingRemoteViewsFactory getViewAt")
-        val item = widgetItems[position]
+        val item = widgetItems.getOrNull(position) ?: return loadingView ?: RemoteViews(context.packageName, R.layout.item_upcoming_widget)
         val titleTextColor = prefs.getInt(UpcomingWidget.PREF_TITLE_TEXT_COLOR, Color.WHITE)
         val countdownTextColor = prefs.getInt(UpcomingWidget.PREF_COUNTDOWN_TEXT_COLOR, Color.WHITE)
         val rv = RemoteViews(context.packageName, R.layout.item_upcoming_widget).apply {

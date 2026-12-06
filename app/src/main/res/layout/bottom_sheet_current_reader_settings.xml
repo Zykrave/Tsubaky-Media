@@ -650,9 +650,9 @@
                             style="@style/Widget.Editotsu.Slider"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:stepSize="1"
+                            android:stepSize="0.5"
                             android:value="2"
-                            android:valueFrom="1"
+                            android:valueFrom="0.5"
                             android:valueTo="10" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>

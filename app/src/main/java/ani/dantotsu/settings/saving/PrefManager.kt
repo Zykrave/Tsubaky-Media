@@ -173,11 +173,12 @@ object PrefManager {
     ): T? {  //Strings don't necessarily need to use this one
         return try {
             val pref = getPrefLocation(prefName.data.prefLocation)
+            if (!pref.contains(prefName.name)) return default
             when (prefName.data.type) {
-                Boolean::class -> pref.getBoolean(prefName.name, default as Boolean) as T?
-                Int::class -> pref.getInt(prefName.name, default as Int) as T?
-                Float::class -> pref.getFloat(prefName.name, default as Float) as T?
-                Long::class -> pref.getLong(prefName.name, default as Long) as T?
+                Boolean::class -> pref.getBoolean(prefName.name, (default as? Boolean) ?: false) as T?
+                Int::class -> pref.getInt(prefName.name, (default as? Int) ?: 0) as T?
+                Float::class -> pref.getFloat(prefName.name, (default as? Float) ?: 0f) as T?
+                Long::class -> pref.getLong(prefName.name, (default as? Long) ?: 0L) as T?
                 String::class -> pref.getString(prefName.name, default as String?) as T?
                 Set::class -> {
                     val raw = try {
@@ -503,7 +504,7 @@ object PrefManager {
                     else -> Logger.log("Backup restore: skipped $key")
                 }
             }
-            apply()
+            commit()
         }
         snackString("Preferences imported")
         return true

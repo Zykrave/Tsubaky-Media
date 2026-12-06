@@ -145,7 +145,7 @@ class InstalledMangaExtensionsFragment : Fragment(), SearchQueryHandler {
             binding.extensionsSwipeRefresh,
         )
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             mangaExtensionManager.installedExtensionsFlow.collect { extensions ->
                 val sorted = sortToMangaSourcesList(extensions)
                 if (searchQuery.isNotEmpty()) {

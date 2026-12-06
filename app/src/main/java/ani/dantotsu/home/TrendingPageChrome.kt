@@ -143,6 +143,12 @@ internal class TrendingPageChrome {
                 }
             }
         }.also { tb.trendingViewPager.registerOnPageChangeCallback(it) }
+        tb.trendingViewPager.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) {
+                handler.removeCallbacks(runnable)
+            }
+        })
 
         tb.trendingViewPager.layoutAnimation = LayoutAnimationController(setSlideIn(), 0.25f)
         animatedContainers.forEach { container ->

@@ -90,26 +90,25 @@ class AnimeExtensionsFragment : Fragment(),
     }
 
     override fun onInstallClick(pkg: AnimeExtension.Available) {
-        val context = requireContext()
-        if (isAdded) {
-            val notificationManager =
-                requireContext().getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val installerSteps = InstallerSteps(notificationManager, context)
-            // Start the installation process
-            animeExtensionManager.installExtension(pkg)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(
-                    { installStep -> installerSteps.onInstallStep(installStep) {} },
-                    { error ->
-                        adapter.clearInstalling(pkg.pkgName, pkg.repository)
-                        installerSteps.onError(error) {}
-                    },
-                    {
-                        adapter.clearInstalling(pkg.pkgName, pkg.repository)
-                        installerSteps.onComplete { viewModel.invalidatePager() }
-                    }
-                )
-        }
+        if (!isAdded) return
+        val appContext = context?.applicationContext ?: return
+        val notificationManager =
+            appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val installerSteps = InstallerSteps(notificationManager, appContext)
+        // Start the installation process
+        animeExtensionManager.installExtension(pkg)
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe(
+                { installStep -> installerSteps.onInstallStep(installStep) {} },
+                { error ->
+                    adapter.clearInstalling(pkg.pkgName, pkg.repository)
+                    installerSteps.onError(error) {}
+                },
+                {
+                    adapter.clearInstalling(pkg.pkgName, pkg.repository)
+                    installerSteps.onComplete { viewModel.invalidatePager() }
+                }
+            )
     }
 
     override fun onDestroyView() {

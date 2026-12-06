@@ -2245,8 +2245,8 @@ Page(page:$page,perPage:50) {
         }
         next()
         while (res?.pageInfo?.hasNextPage == true) {
-            next()
             i++
+            next()
         }
         return list.reversed().toMutableList()
     }

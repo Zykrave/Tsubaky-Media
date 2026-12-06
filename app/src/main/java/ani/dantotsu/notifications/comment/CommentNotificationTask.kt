@@ -167,11 +167,7 @@ class CommentNotificationTask : Task {
                         }
                     }
 
-                    if (ActivityCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.POST_NOTIFICATIONS
-                        ) == PackageManager.PERMISSION_GRANTED
-                    ) {
+                    if (ani.dantotsu.hasNotificationPermission(context)) {
                         if (notification != null) {
                             NotificationManagerCompat.from(context)
                                 .notify(
@@ -279,7 +275,7 @@ class CommentNotificationTask : Task {
                     }
                 }
                 if (color.isNotEmpty()) {
-                    builder.color = Color.parseColor(color)
+                    runCatching { builder.color = Color.parseColor(color) }
                 }
                 builder.build()
             }

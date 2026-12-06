@@ -142,8 +142,18 @@ object NotificationsScreen : SettingsScreen(
                         !(getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
                     ) {
                         // Alarms need the permission; the permission change receiver switches over once granted.
-                        startActivity(Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM",
-                            android.net.Uri.parse("package:$packageName")))
+                        val launched = runCatching {
+                            startActivity(
+                                Intent(
+                                    "android.settings.REQUEST_SCHEDULE_EXACT_ALARM",
+                                    android.net.Uri.parse("package:$packageName"),
+                                )
+                            )
+                        }.isSuccess
+                        if (!launched) {
+                            PrefManager.setVal(PrefName.UseAlarmManager, false)
+                            ani.dantotsu.snackString(R.string.error)
+                        }
                     } else {
                         TaskScheduler.switchTo(this@with, useAlarmManager = true)
                     }

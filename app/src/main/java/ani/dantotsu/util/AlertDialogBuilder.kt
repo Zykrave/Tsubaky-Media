@@ -171,7 +171,7 @@ class AlertDialogBuilder(private val context: Context) {
     }
 
     fun show() {
-        if (context is Activity && context.isFinishing) return // Ensure context is valid
+        if (context is Activity && (context.isFinishing || context.isDestroyed)) return // Ensure context is valid
 
         val builder = MaterialAlertDialogBuilder(context)
         if (title != null) builder.setTitle(title)

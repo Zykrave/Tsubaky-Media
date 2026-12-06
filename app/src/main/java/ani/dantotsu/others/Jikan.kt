@@ -153,7 +153,7 @@ object Jikan {
                     val ep = it.malID.toString()
                     eps[ep] = Episode(
                         ep, title = it.title,
-                        filler = it.filler,
+                        filler = it.filler == true,
                         date = it.aired?.substringBefore("T")
                     )
                 }
@@ -183,7 +183,7 @@ object Jikan {
             @SerialName("mal_id")
             val malID: Int,
             val title: String? = null,
-            val filler: Boolean,
+            val filler: Boolean? = null,
             val aired: String? = null,
             //            val recap: Boolean,
         )

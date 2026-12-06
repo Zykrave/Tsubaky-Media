@@ -22,6 +22,24 @@ class LoginFragment : Fragment() {
     private var _binding: FragmentLoginBinding? = null
     private val binding get() = _binding!!
 
+    private val openDocumentLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val act = activity ?: return@registerForActivityResult
+            if (uri != null) {
+                try {
+                    val jsonString =
+                        act.contentResolver.openInputStream(uri)?.readBytes()
+                            ?: throw Exception("Error reading file")
+                    val name =
+                        DocumentFile.fromSingleUri(act, uri)?.name ?: "settings"
+                    ani.dantotsu.settings.data.BackupRestore.restore(act, jsonString, name)
+                } catch (e: Exception) {
+                    Logger.log(e)
+                    toast(R.string.error_importing_settings)
+                }
+            }
+        }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -42,26 +60,13 @@ class LoginFragment : Fragment() {
         }
         binding.loginGithub.setOnClickListener { openLinkInBrowser(getString(R.string.github)) }
 
-        val openDocumentLauncher =
-            registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                if (uri != null) {
-                    try {
-                        val jsonString =
-                            requireActivity().contentResolver.openInputStream(uri)?.readBytes()
-                                ?: throw Exception("Error reading file")
-                        val name =
-                            DocumentFile.fromSingleUri(requireActivity(), uri)?.name ?: "settings"
-                        ani.dantotsu.settings.data.BackupRestore.restore(requireActivity(), jsonString, name)
-                    } catch (e: Exception) {
-                        Logger.log(e)
-                        toast(R.string.error_importing_settings)
-                    }
-                }
-            }
-
         binding.importSettingsButton.setOnClickListener {
             openDocumentLauncher.launch(arrayOf("*/*"))
         }
     }
 
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
+    }
 }

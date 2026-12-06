@@ -63,11 +63,11 @@ class StatusActivity : AppCompatActivity(), StoriesCallback {
                 startIndex = savedInstanceState.getInt(STATE_STORY, 1).coerceIn(1, restored.size),
                 timeLeft = savedInstanceState.getLong(STATE_TIME_LEFT).coerceAtLeast(1)
             )
-        } else if (activity.getOrNull(position) != null) {
-            val startFrom = findFirstNonMatch(watchedActivity, activity[position].activity)
+        } else if (restored != null) {
+            val startFrom = findFirstNonMatch(watchedActivity, restored)
             val startIndex = if (startFrom > 0) startFrom else 0
             binding.stories.setStoriesList(
-                activityList = activity[position].activity,
+                activityList = restored,
                 startIndex = startIndex + 1
             )
         } else {
@@ -114,15 +114,18 @@ class StatusActivity : AppCompatActivity(), StoriesCallback {
     }
 
     override fun onStoriesEnd() {
-        position += 1
+        do {
+            position += 1
+        } while (position < activity.size && activity[position].activity.isEmpty())
         if (position < activity.size) {
+            val nextStories = activity[position].activity
             val key = "activities"
             val watchedActivity = PrefManager.getCustomVal<Set<String>>(key, emptySet())
                 .mapNotNull { it.toIntOrNull() }.toSet()
-            val startFrom = findFirstNonMatch(watchedActivity, activity[position].activity)
+            val startFrom = findFirstNonMatch(watchedActivity, nextStories)
             val startIndex = if (startFrom > 0) startFrom else 0
             binding.stories.startAnimation(slideOutLeft)
-            binding.stories.setStoriesList(activity[position].activity, startIndex + 1)
+            binding.stories.setStoriesList(nextStories, startIndex + 1)
             binding.stories.startAnimation(slideInRight)
         } else {
             finish()

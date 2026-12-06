@@ -887,7 +887,7 @@ class NovelReaderActivity : AppCompatActivity() {
                         val text = selection?.locator?.text?.highlight?.trim()
                         (visualNavigator as? SelectableNavigator)?.clearSelection()
                         mode.finish()
-                        if (!text.isNullOrBlank()) {
+                        if (!text.isNullOrBlank() && !isFinishing && !isDestroyed && !supportFragmentManager.isStateSaved) {
                             NovelDictionaryDialog.newInstance(text)
                                 .show(supportFragmentManager, NovelDictionaryDialog.TAG)
                         }
@@ -900,7 +900,7 @@ class NovelReaderActivity : AppCompatActivity() {
                         val text = selection?.locator?.text?.highlight?.trim()
                         (visualNavigator as? SelectableNavigator)?.clearSelection()
                         mode.finish()
-                        if (!text.isNullOrBlank()) {
+                        if (!text.isNullOrBlank() && !isFinishing && !isDestroyed && !supportFragmentManager.isStateSaved) {
                             NovelTranslateDialog.newInstance(text)
                                 .show(supportFragmentManager, NovelTranslateDialog.TAG)
                         }

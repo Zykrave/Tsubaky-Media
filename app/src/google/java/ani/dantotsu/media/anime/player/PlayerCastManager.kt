@@ -160,6 +160,7 @@ class PlayerCastManager(
 
             CastContext.getSharedInstance(activity, castInitExecutor)
                 .addOnCompleteListener { task ->
+                    if (isReleased || activity.isFinishing || activity.isDestroyed) return@addOnCompleteListener
                     if (task.isSuccessful && task.result != null) {
                         castContext = task.result
                         try {
@@ -483,9 +484,18 @@ class PlayerCastManager(
         onSessionEndedListener?.invoke(remotePlaybackEngine, resumePosition, wasPlaying)
     }
 
+    @Volatile
+    private var isReleased = false
+
     override fun release() {
+        isReleased = true
+        pendingCastButtonSetup = null
         remotePlaybackEngine = null
         stopProgressTracking()
+        try {
+            castContext?.sessionManager?.currentCastSession?.remoteMediaClient
+                ?.removeProgressListener(remoteProgressListener)
+        } catch (_: Exception) {}
         try {
             castContext?.sessionManager?.removeSessionManagerListener(sessionManagerListener, CastSession::class.java)
         } catch (_: Exception) {}

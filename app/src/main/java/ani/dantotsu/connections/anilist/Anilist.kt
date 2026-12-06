@@ -545,15 +545,19 @@ object Anilist {
 
                 throw Exception(message)
             }
-            if (!response.text.startsWith("{")) {
-                anilistDisabledSignal = true
+            if (response.code !in 200..299 || !response.text.startsWith("{")) {
+                if (response.code >= 500 || !response.text.startsWith("{")) {
+                    anilistDisabledSignal = true
+                }
                 val downMsg = (currContext()?.getString(R.string.anilist_down) ?: "AniList is down") + " (error: ${response.code})"
                 lastError = downMsg
                 throw Exception(downMsg)
             }
 
             anilistDisabledSignal = false
-            if (!isMutation && cacheSpec != null && cacheKey != null) {
+            val hasGraphQlError = response.text.contains("\"errors\":[") ||
+                response.text.contains("\"data\":null")
+            if (!isMutation && !hasGraphQlError && cacheSpec != null && cacheKey != null) {
                 responseCache.put(cacheKey, response.text, cacheSpec)
             }
             return response.text

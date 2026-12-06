@@ -70,19 +70,17 @@ class AnilistMutations {
             }
         """.trimIndent()
 
-        val variables = """
-            {
-                ${timezone?.let { """"timezone":"$it"""" } ?: ""}
-                ${titleLanguage?.let { """"titleLanguage":"$it"""" } ?: ""}
-                ${staffNameLanguage?.let { """"staffNameLanguage":"$it"""" } ?: ""}
-                ${activityMergeTime?.let { """"activityMergeTime":$it""" } ?: ""}
-                ${airingNotifications?.let { """"airingNotifications":$it""" } ?: ""}
-                ${displayAdultContent?.let { """"displayAdultContent":$it""" } ?: ""}
-                ${restrictMessagesToFollowing?.let { """"restrictMessagesToFollowing":$it""" } ?: ""}
-                ${scoreFormat?.let { """"scoreFormat":"$it"""" } ?: ""}
-                ${rowOrder?.let { """"rowOrder":"$it"""" } ?: ""}
-            }
-        """.trimIndent().replace("\n", "").replace("""    """, "").replace(",}", "}")
+        val variables = kotlinx.serialization.json.buildJsonObject {
+            timezone?.let { put("timezone", kotlinx.serialization.json.JsonPrimitive(it)) }
+            titleLanguage?.let { put("titleLanguage", kotlinx.serialization.json.JsonPrimitive(it)) }
+            staffNameLanguage?.let { put("staffNameLanguage", kotlinx.serialization.json.JsonPrimitive(it)) }
+            activityMergeTime?.let { put("activityMergeTime", kotlinx.serialization.json.JsonPrimitive(it)) }
+            airingNotifications?.let { put("airingNotifications", kotlinx.serialization.json.JsonPrimitive(it)) }
+            displayAdultContent?.let { put("displayAdultContent", kotlinx.serialization.json.JsonPrimitive(it)) }
+            restrictMessagesToFollowing?.let { put("restrictMessagesToFollowing", kotlinx.serialization.json.JsonPrimitive(it)) }
+            scoreFormat?.let { put("scoreFormat", kotlinx.serialization.json.JsonPrimitive(it)) }
+            rowOrder?.let { put("rowOrder", kotlinx.serialization.json.JsonPrimitive(it)) }
+        }.toString()
 
         executeQuery<JsonObject>(query, variables)
         Anilist.responseCache.invalidateCategory(AnilistCacheCategory.USER_PROFILE)
@@ -178,7 +176,7 @@ class AnilistMutations {
         """.trimIndent().replace("\n", "").replace("""    """, "").replace(",}", "}")
 
         val result = executeQuery<JsonObject>(query, variables)
-        val ok = result?.get("errors") == null
+        val ok = result != null && result["errors"] == null
         if (ok) {
             Anilist.responseCache.invalidateCategory(AnilistCacheCategory.USER_PROFILE)
             Anilist.responseCache.invalidateCategory(AnilistCacheCategory.USER_LIST)
@@ -289,7 +287,7 @@ class AnilistMutations {
         return result != null && result["errors"] == null
     }
 
-    suspend fun deleteList(listId: Int) {
+    suspend fun deleteList(listId: Int): Boolean {
         val query = """
             mutation(${"$"}id: Int) {
                 DeleteMediaListEntry(id: ${"$"}id) {
@@ -298,13 +296,17 @@ class AnilistMutations {
             }
         """.trimIndent()
         val variables = """{"id":"$listId"}"""
-        executeQuery<JsonObject>(query, variables)
-        // Upstream 5ffa682b: deletions must drop stale home/stories/media/list caches.
-        Anilist.query.invalidateUserStatusCache()
-        Anilist.query.invalidateHomePageCache()
-        Anilist.responseCache.invalidateCategory(AnilistCacheCategory.MEDIA_DETAILS)
-        Anilist.responseCache.invalidateCategory(AnilistCacheCategory.USER_LIST)
-        Anilist.responseCache.invalidateCategory(AnilistCacheCategory.USER_PROFILE)
+        val result = executeQuery<JsonObject>(query, variables)
+        val ok = result != null && result["errors"] == null
+        if (ok) {
+            // Upstream 5ffa682b: deletions must drop stale home/stories/media/list caches.
+            Anilist.query.invalidateUserStatusCache()
+            Anilist.query.invalidateHomePageCache()
+            Anilist.responseCache.invalidateCategory(AnilistCacheCategory.MEDIA_DETAILS)
+            Anilist.responseCache.invalidateCategory(AnilistCacheCategory.USER_LIST)
+            Anilist.responseCache.invalidateCategory(AnilistCacheCategory.USER_PROFILE)
+        }
+        return ok
     }
 
     suspend fun rateReview(reviewId: Int, rating: String): Query.RateReviewResponse? {
@@ -725,8 +727,7 @@ class AnilistMutations {
             }
         """.trimIndent()
         val result = executeQuery<JsonObject>(query)
-        val errors = result?.get("errors")
-        return errors == null
+        return result != null && result["errors"] == null
     }
 
     suspend fun deleteActivity(activityId: Int): Boolean {
@@ -738,12 +739,12 @@ class AnilistMutations {
             }
         """.trimIndent()
         val result = executeQuery<JsonObject>(query)
-        val errors = result?.get("errors")
+        val ok = result != null && result["errors"] == null
         // Upstream 5ffa682b: successful deletions must drop the stories cache.
-        if (errors == null && result != null) {
+        if (ok) {
             Anilist.query.invalidateUserStatusCache()
         }
-        return errors == null
+        return ok
     }
 
     private fun String.stringSanitizer(): String {

@@ -380,10 +380,13 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                 makeDefault = PrefManager.getVal(PrefName.MakeDefault)
 
                 fun fail(resId: Int){
-                    ContextCompat.getMainExecutor(context ?: currContext() ?: return).execute {
-                        snackString(getString(resId))
-                        tryWith {
-                            dismissAllowingStateLoss()
+                    val ctx = context ?: currContext() ?: return
+                    ContextCompat.getMainExecutor(ctx).execute {
+                        snackString(ctx.getString(resId))
+                        if (isAdded) {
+                            tryWith {
+                                dismissAllowingStateLoss()
+                            }
                         }
                     }
                 }
@@ -529,17 +532,21 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                         else {
                             val downloadAddonManager: DownloadAddonManager = Injekt.get()
                             if (!downloadAddonManager.isAvailable()) {
-                                val context = context ?: currContext()
-                                context?.customAlertDialog()?.apply {
-                                    setTitle(R.string.download_addon_not_installed)
-                                    setMessage(R.string.would_you_like_to_install)
-                                    setPosButton(R.string.yes) {
-                                        context.startActivity(
-                                            SettingsGroupActivity.sources(context)
-                                        )
+                                val dialogCtx = context ?: currContext()
+                                if (dialogCtx != null) {
+                                    ContextCompat.getMainExecutor(dialogCtx).execute {
+                                        dialogCtx.customAlertDialog().apply {
+                                            setTitle(R.string.download_addon_not_installed)
+                                            setMessage(R.string.would_you_like_to_install)
+                                            setPosButton(R.string.yes) {
+                                                dialogCtx.startActivity(
+                                                    SettingsGroupActivity.sources(dialogCtx)
+                                                )
+                                            }
+                                            setNegButton(R.string.no) { }
+                                            show()
+                                        }
                                     }
-                                    setNegButton(R.string.no) { }
-                                    show()
                                 }
                                 return false
                             }
@@ -979,10 +986,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
             putExtra(Intent.EXTRA_RETURN_RESULT, true)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             putExtra("secure_uri", true)
-            val headersArray = arrayOf<String>()
-            video.file.headers.forEach {
-                headersArray.plus(arrayOf(it.key, it.value))
-            }
+            val headersArray = video.file.headers.flatMap { listOf(it.key, it.value) }.toTypedArray()
             putExtra("headers", headersArray)
         }
     }

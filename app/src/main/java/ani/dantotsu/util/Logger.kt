@@ -46,7 +46,7 @@ object Logger {
             file?.appendText(getDeviceAndAppInfo(context))
 
         } catch (e: Exception) {
-            Injekt.get<CrashlyticsInterface>().logException(e)
+            runCatching { Injekt.get<CrashlyticsInterface>().logException(e) }
             file = null
         }
     }
@@ -61,57 +61,67 @@ object Logger {
         }
         val trace = Thread.currentThread().stackTrace.getOrNull(3)
         loggerExecutor.execute {
-            // 0.5 composition keeps the established multi-line field-log
-            // format (log consumers parse it); lane improvements retained.
-            val className = trace?.className ?: "Unknown"
-            val methodName = trace?.methodName ?: "Unknown"
-            val lineNumber = trace?.lineNumber ?: 0
-            targetFile.appendText("date/time: ${Date()} | $className.$methodName($lineNumber)\n")
-            targetFile.appendText("message: $message\n-\n")
+            runCatching {
+                // 0.5 composition keeps the established multi-line field-log
+                // format (log consumers parse it); lane improvements retained.
+                val className = trace?.className ?: "Unknown"
+                val methodName = trace?.methodName ?: "Unknown"
+                val lineNumber = trace?.lineNumber ?: 0
+                targetFile.appendText("date/time: ${Date()} | $className.$methodName($lineNumber)\n")
+                targetFile.appendText("message: $message\n-\n")
+            }
         }
     }
 
     fun log(level: Int, message: String, tag: String = "Internal Logger") {
-        val trace = Thread.currentThread().stackTrace[3]
+        val trace = Thread.currentThread().stackTrace.getOrNull(3)
         loggerExecutor.execute {
-            if (file == null) Log.println(level, tag, message)
-            else {
-                val className = trace.className
-                val methodName = trace.methodName
-                val lineNumber = trace.lineNumber
-                file?.appendText("date/time: ${Date()} | $className.$methodName($lineNumber)\n")
-                file?.appendText("message: $message\n-\n")
+            runCatching {
+                if (file == null) Log.println(level, tag, message)
+                else {
+                    val className = trace?.className ?: "Unknown"
+                    val methodName = trace?.methodName ?: "Unknown"
+                    val lineNumber = trace?.lineNumber ?: 0
+                    file?.appendText("date/time: ${Date()} | $className.$methodName($lineNumber)\n")
+                    file?.appendText("message: $message\n-\n")
+                }
             }
         }
     }
 
     fun log(e: Exception) {
         loggerExecutor.execute {
-            if (file == null) e.printStackTrace() else {
-                file?.appendText("---------------------------Exception---------------------------\n")
-                file?.appendText("date/time: ${Date()} |  ${e.message}\n")
-                file?.appendText("trace: ${e.stackTraceToString()}\n")
+            runCatching {
+                if (file == null) e.printStackTrace() else {
+                    file?.appendText("---------------------------Exception---------------------------\n")
+                    file?.appendText("date/time: ${Date()} |  ${e.message}\n")
+                    file?.appendText("trace: ${e.stackTraceToString()}\n")
+                }
             }
         }
     }
 
     fun log(e: Throwable) {
         loggerExecutor.execute {
-            if (file == null) e.printStackTrace() else {
-                file?.appendText("---------------------------Exception---------------------------\n")
-                file?.appendText("date/time: ${Date()} |  ${e.message}\n")
-                file?.appendText("trace: ${e.stackTraceToString()}\n")
+            runCatching {
+                if (file == null) e.printStackTrace() else {
+                    file?.appendText("---------------------------Exception---------------------------\n")
+                    file?.appendText("date/time: ${Date()} |  ${e.message}\n")
+                    file?.appendText("trace: ${e.stackTraceToString()}\n")
+                }
             }
         }
     }
 
     fun uncaughtException(t: Thread, e: Throwable) {
         loggerExecutor.execute {
-            if (file == null) e.printStackTrace() else {
-                file?.appendText("---------------------------Uncaught Exception---------------------------\n")
-                file?.appendText("thread: ${t.name}\n")
-                file?.appendText("date/time: ${Date()} |  ${e.message}\n")
-                file?.appendText("trace: ${e.stackTraceToString()}\n")
+            runCatching {
+                if (file == null) e.printStackTrace() else {
+                    file?.appendText("---------------------------Uncaught Exception---------------------------\n")
+                    file?.appendText("thread: ${t.name}\n")
+                    file?.appendText("date/time: ${Date()} |  ${e.message}\n")
+                    file?.appendText("trace: ${e.stackTraceToString()}\n")
+                }
             }
         }
     }
