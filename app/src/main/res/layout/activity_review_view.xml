@@ -1,188 +1,317 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:scrollbars="none"
+    android:id="@+id/reviewRoot"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="?attr/colorSurface"
+    android:orientation="vertical">
 
+    <!-- 64dp M3 Small Top App Bar -->
     <LinearLayout
-        android:id="@+id/reviewContainer"
+        android:id="@+id/reviewAppBar"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurface"
         android:orientation="vertical">
 
         <LinearLayout
-            android:id="@+id/userContainer"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:layout_height="64dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
 
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/userAvatarContainer"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="start|center_vertical"
-                android:layout_margin="12dp"
-                android:backgroundTint="@color/transparent"
-                app:cardCornerRadius="64dp"
-                app:strokeColor="@color/transparent">
-
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/userAvatar"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
-                    android:layout_gravity="center"
-                    app:srcCompat="@drawable/ic_round_add_circle_24"
-                    tools:ignore="ContentDescription,ImageContrastCheck"
-                    tools:tint="@color/bg_black_50" />
-            </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/reviewBack"
+                style="@style/Widget.Editotsu.IconButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/back"
+                app:icon="@drawable/ic_round_arrow_back_ios_new_24"
+                app:iconTint="?attr/colorOnSurface" />
 
             <TextView
-                android:id="@+id/userName"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginEnd="4dp"
-                android:ellipsize="end"
-                android:fontFamily="@font/poppins_bold"
-                android:paddingTop="1dp"
-                android:paddingBottom="0dp"
-                android:singleLine="true"
-                android:text="Username"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="18sp"
-                tools:ignore="HardcodedText,RtlSymmetry" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginEnd="4dp"
-                android:fontFamily="@font/poppins_semi_bold"
-                android:text="•"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="18sp"
-                tools:ignore="HardcodedText,RtlSymmetry" />
-
-            <TextView
-                android:id="@+id/userTime"
+                android:id="@+id/reviewToolbarTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_marginEnd="6dp"
+                android:layout_marginStart="4dp"
                 android:layout_weight="1"
-                android:fontFamily="@font/poppins_semi_bold"
-                android:text="Time"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="14sp"
-                tools:ignore="HardcodedText,RtlSymmetry" />
+                android:accessibilityHeading="true"
+                android:ellipsize="end"
+                android:fontFamily="@font/poppins_bold"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/review"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="20sp"
+                tools:ignore="UnusedAttribute" />
 
-            <ImageView
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/reviewEdit"
+                style="@style/Widget.Editotsu.IconButton"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_gravity="center_vertical"
-                android:layout_marginEnd="2dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/edit"
-                android:padding="12dp"
-                android:src="@drawable/ic_round_edit_note_24"
+                android:tooltipText="@string/edit"
                 android:visibility="gone"
-                app:tint="?attr/colorOnSurfaceVariant" />
+                app:icon="@drawable/ic_round_edit_note_24"
+                app:iconTint="?attr/colorOnSurfaceVariant"
+                tools:ignore="UnusedAttribute"
+                tools:visibility="visible" />
 
-            <ImageView
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/reviewDelete"
+                style="@style/Widget.Editotsu.IconButton"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_gravity="center_vertical"
-                android:layout_marginEnd="4dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/delete"
-                android:padding="12dp"
-                android:src="@drawable/ic_round_delete_24"
+                android:tooltipText="@string/delete"
                 android:visibility="gone"
-                app:tint="?attr/colorOnSurfaceVariant" />
-        </LinearLayout>
-
-        <WebView
-            android:id="@+id/profileUserBio"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginTop="16dp"
-            android:layout_marginEnd="16dp"
-            android:ellipsize="end"
-            android:nestedScrollingEnabled="true"
-            android:padding="16dp"
-            android:textAlignment="textStart"
-            tools:text="@string/slogan" />
-
-        <LinearLayout
-            android:id="@+id/reviewContent"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginTop="32dp"
-            android:layout_marginBottom="32dp"
-            android:background="@drawable/surface_rounded_bg"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/downvote"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_marginEnd="4dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/comment_downvote"
-                    android:padding="6dp"
-                    android:scaleX="-1"
-                    android:scaleY="-1"
-                    android:src="@drawable/ic_thumbs" />
-
-                <TextView
-                    android:id="@+id/voteCount"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:layout_marginEnd="4dp"
-                    android:fontFamily="@font/poppins_semi_bold"
-                    android:text="0"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="18sp"
-                    tools:ignore="HardcodedText" />
-
-                <ImageView
-                    android:id="@+id/upvote"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_marginStart="4dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/comment_upvote"
-                    android:padding="6dp"
-                    android:src="@drawable/ic_thumbs" />
-
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/voteText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_margin="8dp"
-                android:fontFamily="@font/poppins_semi_bold"
-                android:text="@string/vote_out_of_total"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="14sp"
-                tools:ignore="HardcodedText" />
-
+                app:icon="@drawable/ic_round_delete_24"
+                app:iconTint="?attr/colorError"
+                tools:ignore="UnusedAttribute"
+                tools:visibility="visible" />
         </LinearLayout>
     </LinearLayout>
-</androidx.core.widget.NestedScrollView>
+
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/reviewScrollView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingBottom="24dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/reviewContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="8dp">
+
+            <!-- Author + Score header card -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/userContainer"
+                style="@style/Widget.Material3.CardView.Filled"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="12dp">
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/userAvatarContainer"
+                        style="@style/Widget.Material3.CardView.Filled"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerHighest"
+                        app:cardCornerRadius="24dp"
+                        app:cardElevation="0dp"
+                        app:strokeWidth="0dp">
+
+                        <com.google.android.material.imageview.ShapeableImageView
+                            android:id="@+id/userAvatar"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:scaleType="fitCenter"
+                            tools:ignore="ContentDescription"
+                            tools:srcCompat="@drawable/ic_round_person_24" />
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginEnd="10dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/userName"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:fontFamily="@font/poppins_bold"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="16sp"
+                            tools:text="Username" />
+
+                        <TextView
+                            android:id="@+id/userTime"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:fontFamily="@font/poppins"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="12sp"
+                            tools:text="2 days ago" />
+                    </LinearLayout>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/reviewScorePill"
+                        style="@style/Widget.Material3.CardView.Filled"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:cardBackgroundColor="?attr/colorSecondaryContainer"
+                        app:cardCornerRadius="12dp"
+                        app:cardElevation="0dp"
+                        app:strokeWidth="0dp">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="6dp">
+
+                            <ImageView
+                                android:layout_width="14dp"
+                                android:layout_height="14dp"
+                                android:layout_marginEnd="4dp"
+                                android:importantForAccessibility="no"
+                                app:srcCompat="@drawable/ic_round_star_24"
+                                app:tint="?attr/colorOnSecondaryContainer" />
+
+                            <TextView
+                                android:id="@+id/reviewScore"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="@font/poppins_bold"
+                                android:includeFontPadding="false"
+                                android:textColor="?attr/colorOnSecondaryContainer"
+                                android:textSize="13sp"
+                                tools:text="8.5" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Summary lead -->
+            <TextView
+                android:id="@+id/reviewSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:fontFamily="@font/poppins_semi_bold"
+                android:lineSpacingMultiplier="1.25"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="16sp"
+                android:visibility="gone"
+                tools:text="A sharp, emotionally resonant character study."
+                tools:visibility="visible" />
+
+            <!-- Native Markwon review body (replaces raw WebView) -->
+            <TextView
+                android:id="@+id/reviewBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:fontFamily="@font/poppins"
+                android:lineSpacingMultiplier="1.35"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorLink="?attr/colorPrimary"
+                android:textSize="15sp"
+                tools:text="@string/slogan" />
+
+            <!-- Helpful rating pill -->
+            <LinearLayout
+                android:id="@+id/reviewContent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:layout_marginBottom="8dp"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <com.google.android.material.card.MaterialCardView
+                    style="@style/Widget.Material3.CardView.Filled"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                    app:cardCornerRadius="28dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="0dp">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="4dp">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/downvote"
+                            style="@style/Widget.Editotsu.IconButton"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:contentDescription="@string/comment_downvote"
+                            android:rotation="180"
+                            android:tooltipText="@string/comment_downvote"
+                            app:icon="@drawable/ic_round_upvote_inactive_24"
+                            app:iconSize="22dp"
+                            app:iconTint="?attr/colorOnSurfaceVariant"
+                            tools:ignore="UnusedAttribute" />
+
+                        <TextView
+                            android:id="@+id/voteCount"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/poppins_bold"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:minWidth="36dp"
+                            android:paddingHorizontal="6dp"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="16sp"
+                            tools:text="42" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/upvote"
+                            style="@style/Widget.Editotsu.IconButton"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:contentDescription="@string/comment_upvote"
+                            android:tooltipText="@string/comment_upvote"
+                            app:icon="@drawable/ic_round_upvote_inactive_24"
+                            app:iconSize="22dp"
+                            app:iconTint="?attr/colorOnSurfaceVariant"
+                            tools:ignore="UnusedAttribute" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <TextView
+                    android:id="@+id/voteText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="@font/poppins"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp"
+                    tools:text="42 out of 50 users liked this review" />
+            </LinearLayout>
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</LinearLayout>

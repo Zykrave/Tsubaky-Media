@@ -4,15 +4,15 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.BottomSheetDialogFragment
-import ani.dantotsu.NoPaddingArrayAdapter
 import ani.dantotsu.R
 import ani.dantotsu.databinding.BottomSheetCurrentNovelReaderSettingsBinding
 import ani.dantotsu.settings.CurrentNovelReaderSettings
 import ani.dantotsu.settings.CurrentReaderSettings
 import ani.dantotsu.settings.saving.PrefManager
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipDrawable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -38,34 +38,48 @@ class NovelReaderSettingsDialogFragment : BottomSheetDialogFragment() {
         val activity = requireActivity() as NovelReaderActivity
         val settings = activity.defaultSettings
         binding.closeNovelReaderSheet.setOnClickListener { dismiss() }
+        fun makeFilterChip(label: String): Chip = Chip(requireContext()).apply {
+            id = View.generateViewId()
+            setChipDrawable(
+                ChipDrawable.createFromAttributes(
+                    requireContext(),
+                    null,
+                    0,
+                    R.style.Widget_Editotsu_Chip_Filter
+                )
+            )
+            text = label
+            isCheckable = true
+            isClickable = true
+            isFocusable = true
+        }
+
         val themeLabels = activity.themes.map { it.name }
-        binding.themeSelect.adapter =
-            NoPaddingArrayAdapter(activity, R.layout.item_dropdown, themeLabels)
-        var initialThemeSet = true
+        val themeIdToName = mutableMapOf<Int, String>()
+        binding.themeChipGroup.removeAllViews()
+        var selectedThemeChipId = View.NO_ID
+        themeLabels.forEach { name ->
+            val chip = makeFilterChip(name)
+            themeIdToName[chip.id] = name
+            if (name == settings.currentThemeName) selectedThemeChipId = chip.id
+            binding.themeChipGroup.addView(chip)
+        }
+        if (selectedThemeChipId != View.NO_ID) {
+            binding.themeChipGroup.check(selectedThemeChipId)
+        } else if (themeIdToName.isNotEmpty()) {
+            binding.themeChipGroup.check(themeIdToName.keys.first())
+        }
         var themeDebounceJob: Job? = null
-        binding.themeSelect.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(
-                parent: AdapterView<*>?,
-                view: View?,
-                position: Int,
-                id: Long
-            ) {
-                if (initialThemeSet) {
-                    initialThemeSet = false
-                    return
-                }
-                val newTheme = themeLabels[position]
-                if (newTheme != settings.currentThemeName) {
-                    settings.currentThemeName = newTheme
-                    themeDebounceJob?.cancel()
-                    themeDebounceJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
-                        delay(150)
-                        activity.applySettings()
-                    }
+        binding.themeChipGroup.setOnCheckedStateChangeListener { _, checkedIds ->
+            val newTheme = checkedIds.firstOrNull()?.let(themeIdToName::get) ?: return@setOnCheckedStateChangeListener
+            if (newTheme != settings.currentThemeName) {
+                settings.currentThemeName = newTheme
+                themeDebounceJob?.cancel()
+                themeDebounceJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
+                    delay(150)
+                    activity.applySettings()
                 }
             }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
         val fontLabels = listOf(
@@ -79,33 +93,33 @@ class NovelReaderSettingsDialogFragment : BottomSheetDialogFragment() {
             "AccessibleDfA",
             "IA Writer Duospace"
         )
-        binding.fontSelect.adapter =
-            NoPaddingArrayAdapter(activity, R.layout.item_dropdown, fontLabels)
         val currentFont = PrefManager.getCustomVal(ExtraNovelReaderPrefs.PREF_FONT_FAMILY, "Default")
-        val fontIndex = fontLabels.indexOf(currentFont).coerceAtLeast(0)
-        binding.fontSelect.setSelection(fontIndex, false)
-
+        val fontIdToName = mutableMapOf<Int, String>()
+        binding.fontChipGroup.removeAllViews()
+        var selectedFontChipId = View.NO_ID
+        fontLabels.forEach { name ->
+            val chip = makeFilterChip(name)
+            fontIdToName[chip.id] = name
+            if (name == currentFont) selectedFontChipId = chip.id
+            binding.fontChipGroup.addView(chip)
+        }
+        if (selectedFontChipId != View.NO_ID) {
+            binding.fontChipGroup.check(selectedFontChipId)
+        } else if (fontIdToName.isNotEmpty()) {
+            binding.fontChipGroup.check(fontIdToName.keys.first())
+        }
         var fontDebounceJob: Job? = null
-        binding.fontSelect.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(
-                parent: AdapterView<*>?,
-                view: View?,
-                position: Int,
-                id: Long
-            ) {
-                val newFont = fontLabels.getOrNull(position) ?: return
-                val savedFont = PrefManager.getCustomVal(ExtraNovelReaderPrefs.PREF_FONT_FAMILY, "Default")
-                if (newFont != savedFont) {
-                    PrefManager.setCustomVal(ExtraNovelReaderPrefs.PREF_FONT_FAMILY, newFont)
-                    fontDebounceJob?.cancel()
-                    fontDebounceJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
-                        delay(100)
-                        activity.applySettings()
-                    }
+        binding.fontChipGroup.setOnCheckedStateChangeListener { _, checkedIds ->
+            val newFont = checkedIds.firstOrNull()?.let(fontIdToName::get) ?: return@setOnCheckedStateChangeListener
+            val savedFont = PrefManager.getCustomVal(ExtraNovelReaderPrefs.PREF_FONT_FAMILY, "Default")
+            if (newFont != savedFont) {
+                PrefManager.setCustomVal(ExtraNovelReaderPrefs.PREF_FONT_FAMILY, newFont)
+                fontDebounceJob?.cancel()
+                fontDebounceJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
+                    delay(100)
+                    activity.applySettings()
                 }
             }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
         // Font Size

@@ -1,122 +1,130 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingHorizontal="20dp"
-    android:paddingTop="16dp"
     android:paddingBottom="24dp">
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:fontFamily="@font/poppins_bold"
-        android:text="@string/filter_activity"
-        android:textSize="18sp"
-        android:textColor="?android:attr/textColorPrimary" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:fontFamily="@font/poppins"
-        android:text="@string/filter_activity_subtitle"
-        android:textSize="13sp"
-        android:textColor="?android:attr/textColorSecondary" />
-
+    <!-- Standard drag handle -->
     <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:layout_marginVertical="16dp"
-        android:background="?android:attr/listDivider" />
+        android:layout_width="32dp"
+        android:layout_height="4dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="14dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/shape_choice_handle"
+        android:importantForAccessibility="no" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="12dp"
-        android:fontFamily="@font/poppins_semi_bold"
-        android:text="@string/filter_by_type"
-        android:textSize="14sp"
-        android:textColor="?android:attr/textColorPrimary" />
-
-    <ani.dantotsu.others.ExpressiveChipGroup
-        android:id="@+id/filterChipGroup"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:singleSelection="true"
-        app:selectionRequired="true"
-        app:chipSpacingHorizontal="8dp"
-        app:chipSpacingVertical="12dp">
+        android:orientation="vertical"
+        android:paddingHorizontal="20dp">
 
-        <com.google.android.material.chip.Chip
-            android:id="@+id/filterAll"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
+        <TextView
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/all" />
+            android:accessibilityHeading="true"
+            android:fontFamily="@font/poppins_bold"
+            android:text="@string/filter_activity"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="20sp"
+            tools:ignore="UnusedAttribute" />
 
-        <com.google.android.material.chip.Chip
-            android:id="@+id/filterText"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
+        <TextView
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/text" />
+            android:layout_marginTop="2dp"
+            android:fontFamily="@font/poppins"
+            android:text="@string/filter_activity_subtitle"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="13sp" />
 
-        <com.google.android.material.chip.Chip
-            android:id="@+id/filterAnimeProgress"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
+        <TextView
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/anime_progress" />
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="10dp"
+            android:fontFamily="@font/poppins_semi_bold"
+            android:text="@string/filter_by_type"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp" />
 
-        <com.google.android.material.chip.Chip
-            android:id="@+id/filterMangaProgress"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
+        <ani.dantotsu.others.ExpressiveChipGroup
+            android:id="@+id/filterChipGroup"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/manga_progress" />
+            app:chipSpacingHorizontal="8dp"
+            app:chipSpacingVertical="8dp"
+            app:selectionRequired="true"
+            app:singleSelection="true">
 
-        <com.google.android.material.chip.Chip
-            android:id="@+id/filterAllProgress"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
+            <com.google.android.material.chip.Chip
+                android:id="@+id/filterAll"
+                style="@style/Widget.Editotsu.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/all" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/filterText"
+                style="@style/Widget.Editotsu.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/text" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/filterAnimeProgress"
+                style="@style/Widget.Editotsu.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/anime_progress" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/filterMangaProgress"
+                style="@style/Widget.Editotsu.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/manga_progress" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/filterAllProgress"
+                style="@style/Widget.Editotsu.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/all_progress" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/filterMessages"
+                style="@style/Widget.Editotsu.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/messages" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/filterPinned"
+                style="@style/Widget.Editotsu.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/pinned" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/filterSubscribed"
+                style="@style/Widget.Editotsu.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/subscribed_activities" />
+        </ani.dantotsu.others.ExpressiveChipGroup>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/applyFiltersButton"
+            style="@style/Widget.Editotsu.Button"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/all_progress" />
-
-        <com.google.android.material.chip.Chip
-            android:id="@+id/filterMessages"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/messages" />
-
-        <com.google.android.material.chip.Chip
-            android:id="@+id/filterPinned"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/pinned" />
-
-        <com.google.android.material.chip.Chip
-            android:id="@+id/filterSubscribed"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/subscribed_activities" />
-
-    </ani.dantotsu.others.ExpressiveChipGroup>
-
-    <Button
-        android:id="@+id/applyFiltersButton"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginTop="24dp"
-        android:backgroundTint="?attr/colorPrimary"
-        android:fontFamily="@font/poppins_semi_bold"
-        android:text="@string/apply_filters"
-        android:textAllCaps="false"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp" />
-
+            android:layout_marginTop="20dp"
+            android:minHeight="48dp"
+            android:text="@string/apply_filters" />
+    </LinearLayout>
 </LinearLayout>

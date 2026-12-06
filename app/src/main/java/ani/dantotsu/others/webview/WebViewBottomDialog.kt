@@ -48,6 +48,7 @@ abstract class WebViewBottomDialog : BottomSheetDialogFragment() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         binding.webViewTitle.text = title
+        binding.webViewClose.setOnClickListener { dismiss() }
         binding.webView.settings.apply {
             javaScriptEnabled = true
             userAgentString = defaultHeaders["User-Agent"]

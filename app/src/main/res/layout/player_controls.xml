@@ -251,10 +251,10 @@
                 android:orientation="horizontal">
 
                 <com.google.android.material.card.MaterialCardView
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
-                    app:cardBackgroundColor="@android:color/transparent"
-                    app:cardCornerRadius="28dp"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    app:cardBackgroundColor="#4D000000"
+                    app:cardCornerRadius="32dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
@@ -265,7 +265,7 @@
                         android:layout_height="match_parent"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/player_cd_prev"
-                        android:padding="10dp"
+                        android:padding="12dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_round_skip_previous_24"
                         app:tint="#FFFFFF"
@@ -276,12 +276,12 @@
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/exo_fast_rewind_button_cont"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
-                    android:layout_marginStart="16dp"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_marginStart="20dp"
                     android:visibility="gone"
-                    app:cardBackgroundColor="@android:color/transparent"
-                    app:cardCornerRadius="28dp"
+                    app:cardBackgroundColor="#4D000000"
+                    app:cardCornerRadius="30dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
@@ -292,7 +292,7 @@
                         android:layout_height="match_parent"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/player_cd_rewind"
-                        android:padding="10dp"
+                        android:padding="12dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_round_fast_rewind_24"
                         app:tint="#FFFFFF"
@@ -301,13 +301,14 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <com.google.android.material.card.MaterialCardView
-                    android:layout_width="68dp"
-                    android:layout_height="68dp"
-                    android:layout_marginHorizontal="36dp"
-                    app:cardBackgroundColor="@android:color/transparent"
-                    app:cardCornerRadius="34dp"
+                    android:layout_width="80dp"
+                    android:layout_height="80dp"
+                    android:layout_marginHorizontal="48dp"
+                    app:cardBackgroundColor="#66000000"
+                    app:cardCornerRadius="40dp"
                     app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    app:strokeColor="#26FFFFFF"
+                    app:strokeWidth="1dp">
 
                     <ImageButton
                         android:id="@id/exo_play"
@@ -315,7 +316,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:background="?attr/selectableItemBackgroundBorderless"
-                        android:padding="10dp"
+                        android:padding="14dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/anim_play_to_pause"
                         app:tint="#FFFFFF"
@@ -325,12 +326,12 @@
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/exo_fast_forward_button_cont"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
-                    android:layout_marginEnd="16dp"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_marginEnd="20dp"
                     android:visibility="gone"
-                    app:cardBackgroundColor="@android:color/transparent"
-                    app:cardCornerRadius="28dp"
+                    app:cardBackgroundColor="#4D000000"
+                    app:cardCornerRadius="30dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
@@ -342,7 +343,7 @@
                         android:layout_gravity="center"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/player_cd_forward"
-                        android:padding="10dp"
+                        android:padding="12dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_round_fast_forward_24"
                         app:tint="#FFFFFF"
@@ -352,10 +353,10 @@
 
 
                 <com.google.android.material.card.MaterialCardView
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
-                    app:cardBackgroundColor="@android:color/transparent"
-                    app:cardCornerRadius="28dp"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    app:cardBackgroundColor="#4D000000"
+                    app:cardCornerRadius="32dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
@@ -365,7 +366,7 @@
                         android:layout_height="match_parent"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/player_cd_next"
-                        android:padding="10dp"
+                        android:padding="12dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_round_skip_next_24"
                         app:tint="#FFFFFF"

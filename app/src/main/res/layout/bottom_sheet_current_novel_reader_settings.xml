@@ -100,55 +100,58 @@
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="12dp">
 
-                    <LinearLayout
+                    <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:minHeight="48dp"
-                        android:orientation="horizontal">
+                        android:layout_marginBottom="6dp"
+                        android:fontFamily="@font/poppins_semi_bold"
+                        android:text="@string/theme"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp" />
 
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:fontFamily="@font/poppins_semi_bold"
-                            android:text="@string/theme"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
-
-                        <ani.dantotsu.SpinnerNoSwipe
-                            android:id="@+id/themeSelect"
-                            android:layout_width="170dp"
-                            android:layout_height="48dp"
-                            android:entries="@array/themes"
-                            android:popupBackground="@drawable/round_corner"
-                            tools:ignore="SpeakableTextPresentCheck" />
-                    </LinearLayout>
-
-                    <LinearLayout
+                    <HorizontalScrollView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:gravity="center_vertical"
-                        android:minHeight="48dp"
-                        android:orientation="horizontal">
+                        android:clipToPadding="false"
+                        android:overScrollMode="never"
+                        android:scrollbars="none">
 
-                        <TextView
-                            android:layout_width="0dp"
+                        <ani.dantotsu.others.ExpressiveChipGroup
+                            android:id="@+id/themeChipGroup"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:fontFamily="@font/poppins_semi_bold"
-                            android:text="@string/novel_font"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            app:chipSpacingHorizontal="8dp"
+                            app:selectionRequired="true"
+                            app:singleLine="true"
+                            app:singleSelection="true" />
+                    </HorizontalScrollView>
 
-                        <ani.dantotsu.SpinnerNoSwipe
-                            android:id="@+id/fontSelect"
-                            android:layout_width="170dp"
-                            android:layout_height="48dp"
-                            android:popupBackground="@drawable/round_corner"
-                            tools:ignore="SpeakableTextPresentCheck" />
-                    </LinearLayout>
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:layout_marginBottom="6dp"
+                        android:fontFamily="@font/poppins_semi_bold"
+                        android:text="@string/novel_font"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipToPadding="false"
+                        android:overScrollMode="never"
+                        android:scrollbars="none">
+
+                        <ani.dantotsu.others.ExpressiveChipGroup
+                            android:id="@+id/fontChipGroup"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            app:chipSpacingHorizontal="8dp"
+                            app:selectionRequired="true"
+                            app:singleLine="true"
+                            app:singleSelection="true" />
+                    </HorizontalScrollView>
 
                     <LinearLayout
                         android:layout_width="match_parent"

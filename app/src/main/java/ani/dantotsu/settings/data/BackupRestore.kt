@@ -178,7 +178,7 @@ object BackupRestore {
     ) {
         val dialogView = DialogUserAgentBinding.inflate(activity.layoutInflater)
         val box = dialogView.userAgentTextBox
-        box.hint = activity.getString(R.string.label_password)
+        dialogView.userAgentInputLayout.hint = activity.getString(R.string.label_password)
         box.setSingleLine()
         val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(

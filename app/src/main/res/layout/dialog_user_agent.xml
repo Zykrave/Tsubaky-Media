@@ -4,28 +4,40 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:paddingHorizontal="20dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="4dp">
 
     <TextView
         android:id="@+id/subtitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
         android:fontFamily="@font/poppins"
+        android:lineSpacingMultiplier="1.25"
         android:text="@string/exporting_requires_encryption"
-        android:textSize="18sp"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:textSize="13sp"
         android:visibility="gone" />
 
-    <com.google.android.material.textfield.TextInputEditText
-        android:id="@+id/userAgentTextBox"
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/userAgentInputLayout"
+        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
         android:hint="@string/user_agent"
-        android:imeOptions="actionDone"
-        app:boxCornerRadiusBottomEnd="8dp"
-        app:boxCornerRadiusBottomStart="8dp"
-        app:boxCornerRadiusTopEnd="8dp"
-        app:boxCornerRadiusTopStart="8dp"
-        app:hintAnimationEnabled="true" />
+        app:boxCornerRadiusBottomEnd="12dp"
+        app:boxCornerRadiusBottomStart="12dp"
+        app:boxCornerRadiusTopEnd="12dp"
+        app:boxCornerRadiusTopStart="12dp">
 
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/userAgentTextBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/poppins"
+            android:imeOptions="actionDone"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="14sp" />
+    </com.google.android.material.textfield.TextInputLayout>
 </LinearLayout>

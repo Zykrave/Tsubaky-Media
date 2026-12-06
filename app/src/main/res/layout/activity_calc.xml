@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg">
+    android:background="?attr/colorSurface">
 
     <LinearLayout
         android:id="@+id/mainContainer"
@@ -12,71 +12,77 @@
         android:layout_height="match_parent"
         android:layout_marginTop="64dp"
         android:layout_gravity="bottom|center_horizontal"
-        android:background="@color/bg"
+        android:background="?attr/colorSurface"
         android:orientation="vertical"
         tools:context=".MainActivity">
 
-        <LinearLayout
-            android:id="@+id/displayContainer"
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.Material3.CardView.Filled"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="8dp"
-            android:layout_marginBottom="32dp"
-            android:orientation="vertical">
+            android:layout_marginHorizontal="20dp"
+            android:layout_marginBottom="24dp"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
 
-            <TextView
-                android:id="@+id/display"
+            <LinearLayout
+                android:id="@+id/displayContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="32dp"
-                android:layout_marginEnd="32dp"
-                android:background="@drawable/rounded_top_corners"
-                android:gravity="end"
-                android:maxLines="1"
-                app:autoSizeMaxTextSize="48sp"
-                app:autoSizeMinTextSize="10sp"
-                app:autoSizeStepGranularity="2sp"
-                app:autoSizeTextType="uniform"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="48sp"
-                tools:ignore="ButtonStyle,HardcodedText" />
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="16dp">
 
-            <TextView
-                android:id="@+id/displayBinary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="32dp"
-                android:layout_marginTop="2dp"
-                android:layout_marginEnd="32dp"
-                android:background="?attr/colorSurfaceVariant"
-                android:gravity="end"
-                android:maxLines="2"
-                app:autoSizeMaxTextSize="48sp"
-                app:autoSizeMinTextSize="10sp"
-                app:autoSizeStepGranularity="2sp"
-                app:autoSizeTextType="uniform"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="28sp"
-                tools:ignore="ButtonStyle,HardcodedText" />
+                <TextView
+                    android:id="@+id/display"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/poppins_bold"
+                    android:gravity="end"
+                    android:maxLines="1"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="44sp"
+                    app:autoSizeMaxTextSize="44sp"
+                    app:autoSizeMinTextSize="14sp"
+                    app:autoSizeStepGranularity="2sp"
+                    app:autoSizeTextType="uniform"
+                    tools:ignore="ButtonStyle,HardcodedText" />
 
-            <TextView
-                android:id="@+id/displayHex"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="32dp"
-                android:layout_marginTop="2dp"
-                android:layout_marginEnd="32dp"
-                android:background="@drawable/rounded_bottom_corners"
-                android:gravity="end"
-                android:maxLines="2"
-                app:autoSizeMaxTextSize="48sp"
-                app:autoSizeMinTextSize="10sp"
-                app:autoSizeStepGranularity="2sp"
-                app:autoSizeTextType="uniform"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="28sp"
-                tools:ignore="ButtonStyle,HardcodedText" />
-        </LinearLayout>
+                <TextView
+                    android:id="@+id/displayBinary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="@font/poppins"
+                    android:gravity="end"
+                    android:maxLines="2"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="22sp"
+                    app:autoSizeMaxTextSize="24sp"
+                    app:autoSizeMinTextSize="10sp"
+                    app:autoSizeStepGranularity="2sp"
+                    app:autoSizeTextType="uniform"
+                    tools:ignore="ButtonStyle,HardcodedText" />
+
+                <TextView
+                    android:id="@+id/displayHex"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="@font/poppins"
+                    android:gravity="end"
+                    android:maxLines="2"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="22sp"
+                    app:autoSizeMaxTextSize="24sp"
+                    app:autoSizeMinTextSize="10sp"
+                    app:autoSizeStepGranularity="2sp"
+                    app:autoSizeTextType="uniform"
+                    tools:ignore="ButtonStyle,HardcodedText" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
         <FrameLayout
             android:id="@+id/fillerLayout"

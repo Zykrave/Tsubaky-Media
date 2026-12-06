@@ -1,17 +1,16 @@
 package ani.dantotsu.media
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
+import android.text.method.LinkMovementMethod
 import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import androidx.core.view.updateLayoutParams
+import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.R
+import ani.dantotsu.buildMarkwon
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.anilist.api.Query
 import ani.dantotsu.databinding.ActivityReviewViewBinding
@@ -25,7 +24,6 @@ import ani.dantotsu.profile.activity.ActivityItemBuilder
 import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.toast
-import ani.dantotsu.util.AniMarkdown
 import ani.dantotsu.util.customAlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,17 +38,31 @@ class ReviewViewActivity : AppCompatActivity() {
         ThemeManager(this).applyTheme()
         initActivity(this)
         binding = ActivityReviewViewBinding.inflate(layoutInflater)
-        binding.userContainer.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            topMargin = statusBarHeight
-        }
-        binding.reviewContent.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            bottomMargin += navBarHeight
-        }
+        binding.reviewAppBar.updatePadding(top = statusBarHeight)
+        binding.reviewScrollView.updatePadding(bottom = binding.reviewScrollView.paddingBottom + navBarHeight)
         setContentView(binding.root)
-        review = intent.getSerializableExtra("review") as Query.Review
+
+        binding.reviewBack.setOnClickListener {
+            onBackPressedDispatcher.onBackPressed()
+        }
+
+        @Suppress("DEPRECATION")
+        val loaded = intent.getSerializableExtra("review") as? Query.Review
+        if (loaded == null) {
+            finish()
+            return
+        }
+        review = loaded
+
         binding.userName.text = review.user?.name
         binding.userAvatar.loadImage(review.user?.avatar?.medium)
         binding.userTime.text = ActivityItemBuilder.getDateTime(review.createdAt)
+        binding.reviewScore.text = formatReviewScore(review.score)
+
+        val summaryText = review.summary.trim()
+        binding.reviewSummary.isVisible = summaryText.isNotEmpty()
+        binding.reviewSummary.text = summaryText
+
         val isOwnReview = review.user?.id == Anilist.userid
         if (isOwnReview) {
             binding.reviewEdit.visibility = View.VISIBLE
@@ -82,7 +94,7 @@ class ReviewViewActivity : AppCompatActivity() {
                                     toast("Review deleted")
                                     finish()
                                 } else {
-                                    toast("Failed to delete review")
+                                    toast(getString(R.string.delete_fail))
                                 }
                             }
                         }
@@ -109,45 +121,11 @@ class ReviewViewActivity : AppCompatActivity() {
                     .putExtra("userId", review.user?.id)
             )
         }
-        binding.profileUserBio.settings.loadWithOverviewMode = true
-        binding.profileUserBio.settings.useWideViewPort = true
-        binding.profileUserBio.setInitialScale(1)
-        val styledHtml = AniMarkdown.getFullAniHTML(
-            review.body,
-            ContextCompat.getColor(this, R.color.bg_opp)
-        )
-        binding.profileUserBio.loadDataWithBaseURL(
-            null,
-            styledHtml,
-            "text/html",
-            "utf-8",
-            null
-        )
-        binding.profileUserBio.setBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                android.R.color.transparent
-            )
-        )
-        binding.profileUserBio.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        binding.profileUserBio.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                binding.profileUserBio.setBackgroundColor(
-                    ContextCompat.getColor(
-                        this@ReviewViewActivity,
-                        android.R.color.transparent
-                    )
-                )
-            }
 
-            override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): Boolean {
-                return true
-            }
-        }
+        val markwon = buildMarkwon(this, userInputContent = false, anilist = true)
+        binding.reviewBody.movementMethod = LinkMovementMethod.getInstance()
+        markwon.setMarkdown(binding.reviewBody, review.body)
+
         userVote(review.userRating)
         enableVote()
         binding.voteCount.text = review.rating.toString()
@@ -159,22 +137,30 @@ class ReviewViewActivity : AppCompatActivity() {
     }
 
     private fun userVote(type: String) {
-        val selectedColor = getThemeColor(androidx.appcompat.R.attr.colorPrimary)
-        val unselectedColor = getThemeColor(androidx.appcompat.R.attr.colorControlNormal)
+        val selectedTint = ColorStateList.valueOf(getThemeColor(androidx.appcompat.R.attr.colorPrimary))
+        val unselectedTint = ColorStateList.valueOf(
+            getThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
+        )
         when (type) {
-            "NO_VOTE" -> {
-                binding.upvote.setColorFilter(unselectedColor)
-                binding.downvote.setColorFilter(unselectedColor)
-            }
-
             "UP_VOTE" -> {
-                binding.upvote.setColorFilter(selectedColor)
-                binding.downvote.setColorFilter(unselectedColor)
+                binding.upvote.setIconResource(R.drawable.ic_round_upvote_active_24)
+                binding.downvote.setIconResource(R.drawable.ic_round_upvote_inactive_24)
+                binding.upvote.iconTint = selectedTint
+                binding.downvote.iconTint = unselectedTint
             }
 
             "DOWN_VOTE" -> {
-                binding.upvote.setColorFilter(unselectedColor)
-                binding.downvote.setColorFilter(selectedColor)
+                binding.upvote.setIconResource(R.drawable.ic_round_upvote_inactive_24)
+                binding.downvote.setIconResource(R.drawable.ic_round_upvote_active_24)
+                binding.upvote.iconTint = unselectedTint
+                binding.downvote.iconTint = selectedTint
+            }
+
+            else -> {
+                binding.upvote.setIconResource(R.drawable.ic_round_upvote_inactive_24)
+                binding.downvote.setIconResource(R.drawable.ic_round_upvote_inactive_24)
+                binding.upvote.iconTint = unselectedTint
+                binding.downvote.iconTint = unselectedTint
             }
         }
     }
@@ -196,7 +182,6 @@ class ReviewViewActivity : AppCompatActivity() {
                         review.rating.toString(),
                         review.ratingAmount.toString()
                     )
-                    userVote(review.userRating)
                     enableVote()
                 }
             } else {
