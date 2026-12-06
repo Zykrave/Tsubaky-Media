@@ -1,18 +1,23 @@
 package ani.dantotsu.media
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.view.MotionEvent
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.view.isVisible
 import ani.dantotsu.R
 import ani.dantotsu.getThemeColor
 import ani.dantotsu.settings.rows.ChoiceOption
 import ani.dantotsu.settings.rows.ChoiceSheet
+import ani.dantotsu.util.customAlertDialog
 
 /**
  * Makes a source field open the app's choice sheet instead of its own drop-down. The field
@@ -138,5 +143,49 @@ internal object SourcePicker {
         if (languages.distinct().size == languages.size) return languages
         if (names.size == languages.size && names.distinct().size == names.size) return names
         return languages.indices.map { "${names.getOrNull(it) ?: languages[it]} ${it + 1}" }
+    }
+
+    /**
+     * Populates the language/variant dropdown under the source card for both anime and manga tabs.
+     */
+    fun bindLanguageDropdown(
+        context: Context,
+        languages: List<String>,
+        names: List<String>,
+        selectedIndex: Int,
+        field: AutoCompleteTextView?,
+        labelView: TextView?,
+        iconView: ImageView?,
+        container: View?,
+    ) {
+        val labels = variantLabels(languages, names)
+        val shown = selectedIndex.takeIf { it in labels.indices } ?: 0
+        field?.tag = shown
+        field?.setText(labels.getOrNull(shown) ?: "", false)
+        labelView?.setText(if (labels == languages) R.string.language else R.string.source_variant)
+        iconView?.setImageResource(
+            if (labels == languages) R.drawable.ic_round_translate_24 else R.drawable.ic_round_source_24
+        )
+        val adapter = ArrayAdapter(context, R.layout.item_dropdown, labels)
+        container?.isVisible = adapter.count > 1
+        field?.setAdapter(adapter)
+    }
+
+    /**
+     * Shared confirmation dialog for clearing locally stored episode/chapter progress.
+     */
+    fun confirmClearLocalProgress(
+        context: Context,
+        title: String,
+        message: String,
+        onConfirm: () -> Unit,
+    ) {
+        context.customAlertDialog().apply {
+            setTitle(title)
+            setMessage(message)
+            setPosButton(R.string.ok) { onConfirm() }
+            setNegButton(R.string.no)
+            show()
+        }
     }
 }

@@ -369,24 +369,7 @@ class AnimeWatchAdapter(
                     }
                 }
 
-                resetProgress.setOnClickListener {
-                    fragment.requireContext().customAlertDialog().apply {
-                        setTitle(" Delete Progress for all episodes of ${media.nameRomaji}")
-                        setMessage("This will delete all the locally stored progress for all episodes")
-                        setPosButton(R.string.ok) {
-                            val prefix = "${media.id}_"
-                            val regex = Regex("^${prefix}\\d+$")
-
-                            PrefManager.getAllCustomValsForMedia(prefix)
-                                .keys
-                                .filter { it.matches(regex) }
-                                .onEach { key -> PrefManager.removeCustomVal(key) }
-                            snackString("Deleted the progress of all Episodes for ${media.nameRomaji}")
-                        }
-                        setNegButton(R.string.no)
-                        show()
-                    }
-                }
+                resetProgress.setOnClickListener { confirmClearEpisodeProgress() }
 
                 resetProgressDef.text = getString(currContext()!!, R.string.clear_stored_episode)
 
@@ -413,23 +396,24 @@ class AnimeWatchAdapter(
 
         //clear progress
         binding.sourceTitle.setOnLongClickListener {
-            fragment.requireContext().customAlertDialog().apply {
-                setTitle(" Delete Progress for all episodes of ${media.nameRomaji}")
-                setMessage("This will delete all the locally stored progress for all episodes")
-                setPosButton(R.string.ok) {
-                    val prefix = "${media.id}_"
-                    val regex = Regex("^${prefix}\\d+$")
-
-                    PrefManager.getAllCustomValsForMedia(prefix)
-                        .keys
-                        .filter { it.matches(regex) }
-                        .onEach { key -> PrefManager.removeCustomVal(key) }
-                    snackString("Deleted the progress of all Episodes for ${media.nameRomaji}")
-                }
-                setNegButton(R.string.no)
-                show()
-            }
+            confirmClearEpisodeProgress()
             true
+        }
+    }
+
+    private fun confirmClearEpisodeProgress() {
+        ani.dantotsu.media.SourcePicker.confirmClearLocalProgress(
+            context = fragment.requireContext(),
+            title = "Delete progress for all episodes of ${media.nameRomaji}",
+            message = "This will delete all the locally stored progress for all episodes",
+        ) {
+            val prefix = "${media.id}_"
+            val regex = Regex("^${prefix}\\d+$")
+            PrefManager.getAllCustomValsForMedia(prefix)
+                .keys
+                .filter { it.matches(regex) }
+                .onEach { key -> PrefManager.removeCustomVal(key) }
+            snackString("Deleted the progress of all Episodes for ${media.nameRomaji}")
         }
     }
 
@@ -647,31 +631,18 @@ class AnimeWatchAdapter(
     private fun setLanguageList(lang: Int, source: Int) {
         val binding = _binding
         if (watchSources is AnimeSources) {
-            val parser = watchSources[source] as? DynamicAnimeParser
-            if (parser != null) {
-                (watchSources[source] as? DynamicAnimeParser)?.let { ext ->
-                    ext.sourceLanguage = lang
-                }
-                val langs = parser.extension.sources.map { LanguageMapper.getLanguageName(it.lang) }
-                val labels = ani.dantotsu.media.SourcePicker.variantLabels(
-                    langs, parser.extension.sources.map { it.name })
-                val shown = lang.takeIf { it in labels.indices } ?: 0
-                binding?.mediaSourceLanguage?.tag = shown
-                binding?.mediaSourceLanguage?.setText(labels.getOrNull(shown) ?: "", false)
-                binding?.mediaSourceLanguageLabel?.setText(
-                    if (labels == langs) R.string.language else R.string.source_variant
-                )
-                binding?.mediaSourceLanguageIcon?.setImageResource(
-                    if (labels == langs) R.drawable.ic_round_translate_24 else R.drawable.ic_round_source_24
-                )
-                val adapter = ArrayAdapter(fragment.requireContext(), R.layout.item_dropdown, labels)
-                val items = adapter.count
-
-                binding?.mediaSourceLanguageContainer?.visibility =
-                    if (items > 1) View.VISIBLE else View.GONE
-                binding?.mediaSourceLanguage?.setAdapter(adapter)
-
-            }
+            val parser = watchSources[source] as? DynamicAnimeParser ?: return
+            parser.sourceLanguage = lang
+            ani.dantotsu.media.SourcePicker.bindLanguageDropdown(
+                context = fragment.requireContext(),
+                languages = parser.extension.sources.map { LanguageMapper.getLanguageName(it.lang) },
+                names = parser.extension.sources.map { it.name },
+                selectedIndex = lang,
+                field = binding?.mediaSourceLanguage,
+                labelView = binding?.mediaSourceLanguageLabel,
+                iconView = binding?.mediaSourceLanguageIcon,
+                container = binding?.mediaSourceLanguageContainer,
+            )
         }
     }
 

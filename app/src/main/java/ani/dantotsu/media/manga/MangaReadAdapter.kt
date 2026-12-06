@@ -103,17 +103,7 @@ class MangaReadAdapter(
         val offline = !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
         //for removing saved progress
         binding.sourceTitle.setOnLongClickListener {
-            fragment.requireContext().customAlertDialog().apply {
-                setTitle(" Delete Progress for all chapters of ${media.nameRomaji}")
-                setMessage("This will delete all the locally stored progress for chapters")
-                setPosButton(R.string.ok) {
-                    clearCustomValsForMedia("${media.id}", "_Chapter")
-                    clearCustomValsForMedia("${media.id}", "_Vol")
-                    snackString("Deleted the progress of Chapters for ${media.nameRomaji}")
-                }
-                setNegButton(R.string.no)
-                show()
-            }
+            confirmClearChapterProgress()
             true
         }
 
@@ -306,21 +296,7 @@ class MangaReadAdapter(
                     }
                 }
                 }
-                resetProgress.setOnClickListener {
-                    fragment.requireContext().customAlertDialog().apply {
-                        setTitle(" Delete Progress for all chapters of ${media.nameRomaji}")
-                        setMessage("This will delete all the locally stored progress for chapters")
-                        setPosButton(R.string.ok) {
-// Usage
-                            clearCustomValsForMedia("${media.id}", "_Chapter")
-                            clearCustomValsForMedia("${media.id}", "_Vol")
-
-                            snackString("Deleted the progress of Chapters for ${media.nameRomaji}")
-                        }
-                        setNegButton(R.string.no)
-                        show()
-                    }
-                }
+                resetProgress.setOnClickListener { confirmClearChapterProgress() }
                 resetProgressDef.text = getString(currContext()!!, R.string.clear_stored_chapter)
 
                 fragment.requireContext().customAlertDialog().apply {
@@ -522,33 +498,33 @@ class MangaReadAdapter(
         }
     }
 
+    private fun confirmClearChapterProgress() {
+        ani.dantotsu.media.SourcePicker.confirmClearLocalProgress(
+            context = fragment.requireContext(),
+            title = "Delete progress for all chapters of ${media.nameRomaji}",
+            message = "This will delete all the locally stored progress for chapters",
+        ) {
+            clearCustomValsForMedia("${media.id}", "_Chapter")
+            clearCustomValsForMedia("${media.id}", "_Vol")
+            snackString("Deleted the progress of Chapters for ${media.nameRomaji}")
+        }
+    }
+
     private fun setLanguageList(lang: Int, source: Int) {
         val binding = _binding
         if (mangaReadSources is MangaSources) {
-            val parser = mangaReadSources[source] as? DynamicMangaParser
-            if (parser != null) {
-                (mangaReadSources[source] as? DynamicMangaParser)?.let { ext ->
-                    ext.sourceLanguage = lang
-                }
-                val langs = parser.extension.sources.map { LanguageMapper.getLanguageName(it.lang) }
-                val labels = ani.dantotsu.media.SourcePicker.variantLabels(
-                    langs, parser.extension.sources.map { it.name })
-                val shown = lang.takeIf { it in labels.indices } ?: 0
-                binding?.mediaSourceLanguage?.tag = shown
-                binding?.mediaSourceLanguage?.setText(labels.getOrNull(shown) ?: "", false)
-                binding?.mediaSourceLanguageLabel?.setText(
-                    if (labels == langs) R.string.language else R.string.source_variant
-                )
-                binding?.mediaSourceLanguageIcon?.setImageResource(
-                    if (labels == langs) R.drawable.ic_round_translate_24 else R.drawable.ic_round_source_24
-                )
-                val adapter = ArrayAdapter(fragment.requireContext(), R.layout.item_dropdown, labels)
-                val items = adapter.count
-                binding?.mediaSourceLanguageContainer?.isVisible = items > 1
-
-                binding?.mediaSourceLanguage?.setAdapter(adapter)
-
-            }
+            val parser = mangaReadSources[source] as? DynamicMangaParser ?: return
+            parser.sourceLanguage = lang
+            ani.dantotsu.media.SourcePicker.bindLanguageDropdown(
+                context = fragment.requireContext(),
+                languages = parser.extension.sources.map { LanguageMapper.getLanguageName(it.lang) },
+                names = parser.extension.sources.map { it.name },
+                selectedIndex = lang,
+                field = binding?.mediaSourceLanguage,
+                labelView = binding?.mediaSourceLanguageLabel,
+                iconView = binding?.mediaSourceLanguageIcon,
+                container = binding?.mediaSourceLanguageContainer,
+            )
         }
     }
 
