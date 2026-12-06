@@ -140,19 +140,14 @@ class MediaThemesFragment : Fragment(), ani.dantotsu.others.TabScrollable {
     }
 
     private fun openThemesQueue(media: Media, queue: List<ThemeTrack>, startIndex: Int) {
-        if (PrefManager.getVal<Boolean>(PrefName.AnimeThemesAudioOnly)) {
-            ThemeAudioSession.play(
-                context = requireContext(),
-                tracks = queue,
-                startIndex = startIndex,
-                title = media.userPreferredName,
-                sessionActivityIntent = Intent(requireContext(), MediaDetailsActivity::class.java)
-                    .putExtra("mediaId", media.id),
-            )
-        } else {
-            ThemeAudioSession.stop(requireContext())
-            PlayerActivity.openThemes(requireContext(), queue, startIndex, media.userPreferredName)
-        }
+        ThemeAudioSession.openQueue(
+            context = requireContext(),
+            tracks = queue,
+            startIndex = startIndex,
+            title = media.userPreferredName,
+            sessionActivityIntent = Intent(requireContext(), MediaDetailsActivity::class.java)
+                .putExtra("mediaId", media.id),
+        )
     }
 
     /** AniList's own opening/ending lines, each linked to a YouTube search. */

@@ -369,72 +369,18 @@ class ExpressiveNavPill @JvmOverloads constructor(
         displayedSlot = activeSlot
         val shift = 12f * resources.displayMetrics.density
         tabs.forEachIndexed { idx, tab ->
-            val selected = idx == activeSlot
-            tab.container.isSelected = selected
-            tab.icon.animate().cancel()
-            tab.label.animate().cancel()
-            if (!animate) {
-                tab.icon.alpha = if (selected) 0f else 1f
-                tab.icon.translationY = if (selected) -shift else 0f
-                tab.icon.scaleX = if (selected) 0.72f else 1f
-                tab.icon.scaleY = if (selected) 0.72f else 1f
-                tab.label.alpha = if (selected) 1f else 0f
-                tab.label.translationY = if (selected) 0f else shift
-                tab.label.scaleX = if (selected) 1f else 0.8f
-                tab.label.scaleY = if (selected) 1f else 0.8f
-                return@forEachIndexed
-            }
-            if (selected) {
-                tab.icon.animate()
-                    .alpha(0f)
-                    .translationY(-shift)
-                    .scaleX(0.72f)
-                    .scaleY(0.72f)
-                    .setDuration(140L)
-                    .start()
-                tab.label.translationY = shift
-                tab.label.scaleX = 0.82f
-                tab.label.scaleY = 0.82f
-                tab.label.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(240L)
-                    .setInterpolator(OvershootInterpolator(1.4f))
-                    .start()
-            } else {
-                tab.label.animate()
-                    .alpha(0f)
-                    .translationY(shift)
-                    .scaleX(0.8f)
-                    .scaleY(0.8f)
-                    .setDuration(130L)
-                    .start()
-                tab.icon.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(220L)
-                    .setInterpolator(OvershootInterpolator(1.2f))
-                    .start()
-            }
+            ExpressivePillHelper.applySlotState(
+                container = tab.container,
+                icon = tab.icon,
+                label = tab.label,
+                selected = idx == activeSlot,
+                shiftPx = shift,
+                animate = animate,
+            )
         }
     }
 
-    private fun popTap(target: View) {
-        if (!animatorsEnabled(context)) return
-        target.animate().cancel()
-        target.scaleX = 0.84f
-        target.scaleY = 0.84f
-        target.animate()
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(220L)
-            .setInterpolator(OvershootInterpolator(1.8f))
-            .start()
-    }
+    private fun popTap(target: View) = ExpressivePillHelper.popTap(target, startScale = 0.84f, durationMs = 220L)
 
     fun setOffline(offline: Boolean) {
         offlineMode = offline

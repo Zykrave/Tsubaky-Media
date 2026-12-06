@@ -131,19 +131,14 @@ class ThemesActivity : AppCompatActivity() {
     // ---- actions ----
 
     private fun openThemesQueue(queue: List<ThemeTrack>, startIndex: Int, title: String, radio: Boolean = false) {
-        if (PrefManager.getVal<Boolean>(PrefName.AnimeThemesAudioOnly)) {
-            ThemeAudioSession.play(
-                context = this,
-                tracks = queue,
-                startIndex = startIndex,
-                title = title,
-                radioMode = radio,
-                sessionActivityIntent = Intent(this, ThemesActivity::class.java),
-            )
-        } else {
-            ThemeAudioSession.stop(this)
-            PlayerActivity.openThemes(this, queue, startIndex, title, radio = radio)
-        }
+        ThemeAudioSession.openQueue(
+            context = this,
+            tracks = queue,
+            startIndex = startIndex,
+            title = title,
+            radioMode = radio,
+            sessionActivityIntent = Intent(this, ThemesActivity::class.java),
+        )
     }
 
     private fun playFavourites(shuffle: Boolean) {

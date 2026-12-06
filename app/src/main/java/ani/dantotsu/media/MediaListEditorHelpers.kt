@@ -7,10 +7,17 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import ani.dantotsu.R
+import ani.dantotsu.Refresh
 import ani.dantotsu.connections.anilist.api.FuzzyDate
 import ani.dantotsu.others.ExpressiveChipGroup
 import ani.dantotsu.others.useChoiceChips
+import ani.dantotsu.snackString
+import ani.dantotsu.util.customAlertDialog
 import com.google.android.material.chip.Chip
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormatSymbols
 
 internal const val DEFAULT_PROGRESS_MAX = 5000
@@ -92,4 +99,39 @@ internal fun focusEditableField(editText: EditText) {
     editText.setSelection(editText.text?.length ?: 0)
     val imm = editText.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     imm?.showSoftInput(editText, InputMethodManager.SHOW_IMPLICIT)
+}
+
+internal fun confirmDeleteMediaFromList(
+    context: Context,
+    scope: CoroutineScope,
+    media: Media?,
+    onDeleted: () -> Unit,
+) {
+    val target = media ?: return
+    context.customAlertDialog().apply {
+        setTitle(R.string.list_remove_title)
+        setMessage(context.getString(R.string.list_remove_message, target.userPreferredName))
+        setPosButton(R.string.remove) {
+            scope.launch {
+                target.deleteFromList(
+                    scope,
+                    onSuccess = {
+                        Refresh.all()
+                        snackString(context.getString(R.string.deleted_from_list))
+                        onDeleted()
+                    },
+                    onError = { e ->
+                        withContext(Dispatchers.Main) {
+                            snackString(context.getString(R.string.delete_fail_reason, e.message))
+                        }
+                    },
+                    onNotFound = {
+                        snackString(context.getString(R.string.no_list_id))
+                    },
+                )
+            }
+        }
+        setNegButton(R.string.cancel)
+        show()
+    }
 }

@@ -77,6 +77,26 @@ object ThemeAudioSession {
     private var progressJob: Job? = null
 
     /**
+     * Single entry point for Themes screens: plays via background audio when Audio-Only is enabled,
+     * otherwise stops any active audio session and opens fullscreen video [PlayerActivity].
+     */
+    fun openQueue(
+        context: Context,
+        tracks: List<ThemeTrack>,
+        startIndex: Int,
+        title: String,
+        radioMode: Boolean = false,
+        sessionActivityIntent: Intent? = null,
+    ) {
+        if (PrefManager.getVal<Boolean>(PrefName.AnimeThemesAudioOnly)) {
+            play(context, tracks, startIndex, title, radioMode, sessionActivityIntent)
+        } else {
+            stop(context)
+            PlayerActivity.openThemes(context, tracks, startIndex, title, radio = radioMode)
+        }
+    }
+
+    /**
      * Starts (or toggles if the exact same track is already active) background audio playback.
      * Must be called from the foreground so [AnimePlayerService] starts cleanly on Android 14+.
      */
