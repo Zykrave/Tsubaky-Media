@@ -189,6 +189,7 @@ class NovelReadAdapter(
         var style = fragment.style
 
         dialogBinding.apply {
+            metadataApiContainer.visibility = View.GONE
 
             mediaSourceTop.rotation = if (reversed) -90f else 90f
             sortText.text = if (reversed) "Down to up" else "Up to down"
@@ -232,29 +233,20 @@ class NovelReadAdapter(
             }
 
 
+            downloadNo.setText("0")
             if (fragment.media.format == "LOCAL") {
                 animeDownloadContainer.visibility = View.GONE
             } else {
                 animeDownloadContainer.visibility = View.VISIBLE
                 mediaDownloadTop.visibility = View.VISIBLE
                 mediaDownloadTop.setOnClickListener {
-                    fragment.requireContext().customAlertDialog().apply {
-                        setTitle("Multi Chapter Downloader")
-                        setMessage("Enter the number of chapters to download")
-                        val input = View.inflate(ani.dantotsu.currContext(), R.layout.dialog_layout, null)
-                        val editText = input.findViewById<android.widget.EditText>(R.id.downloadNo)
-                        setCustomView(input)
-                        setPosButton(R.string.ok) {
-                            val value = editText.text.toString().toIntOrNull()
-                            if (value != null && value > 0) {
-                                downloadNo.setText(value.toString(), android.widget.TextView.BufferType.EDITABLE)
-                                fragment.multiDownload(value)
-                            } else {
-                                ani.dantotsu.toast("Please enter a valid number")
-                            }
-                        }
-                        setNegButton(R.string.cancel)
-                        show()
+                    ani.dantotsu.media.SourcePicker.showCountPickerDialog(
+                        context = fragment.requireContext(),
+                        title = "Multi Chapter Downloader",
+                        message = "Enter the number of chapters to download",
+                        maxCount = 20,
+                    ) { picked ->
+                        downloadNo.setText(picked.toString(), android.widget.TextView.BufferType.EDITABLE)
                     }
                 }
             }
@@ -286,20 +278,18 @@ class NovelReadAdapter(
 
             resetProgressDef.text = "Clear stored chapter details"
             resetProgress.setOnClickListener {
-                fragment.requireContext().customAlertDialog().apply {
-                    setTitle("Delete Progress for all chapters of ${fragment.media.nameRomaji}")
-                    setMessage("This will delete all the locally stored progress for chapters")
-                    setPosButton(R.string.ok) {
-                        val prefix = "${fragment.media.id}_"
-                        val regex = Regex("^${prefix}\\d+$")
-                        PrefManager.getAllCustomValsForMedia(prefix)
-                            .keys
-                            .filter { it.matches(regex) }
-                            .onEach { key -> PrefManager.removeCustomVal(key) }
-                        ani.dantotsu.snackString("Deleted the progress of Chapters for ${fragment.media.nameRomaji}")
-                    }
-                    setNegButton(R.string.no)
-                    show()
+                ani.dantotsu.media.SourcePicker.confirmClearLocalProgress(
+                    context = fragment.requireContext(),
+                    title = "Delete Progress for all chapters of ${fragment.media.nameRomaji}",
+                    message = "This will delete all the locally stored progress for chapters",
+                ) {
+                    val prefix = "${fragment.media.id}_"
+                    val regex = Regex("^${prefix}\\d+$")
+                    PrefManager.getAllCustomValsForMedia(prefix)
+                        .keys
+                        .filter { it.matches(regex) }
+                        .onEach { key -> PrefManager.removeCustomVal(key) }
+                    ani.dantotsu.snackString("Deleted the progress of Chapters for ${fragment.media.nameRomaji}")
                 }
             }
         }
@@ -311,6 +301,10 @@ class NovelReadAdapter(
                 if (run) {
                     fragment.onLayoutChanged(style, reversed)
                 }
+                val count = dialogBinding.downloadNo.text.toString().toIntOrNull()
+                if (count != null && count > 0) {
+                    fragment.multiDownload(count)
+                }
             }
             setNegButton(R.string.cancel)
             show()
@@ -318,7 +312,7 @@ class NovelReadAdapter(
     }
 
     fun updateContinue(responses: List<ShowResponse>) {
-        if (progress == null) return
+        val binding = _binding ?: return
         val lastReadName = PrefManager.getCustomVal("${media.id}_last_read_volume", "")
         
         var continueNovel: ShowResponse? = null
@@ -328,7 +322,6 @@ class NovelReadAdapter(
             continueNovel = responses.first()
         }
 
-        val binding = ItemNovelHeaderBinding.bind(progress!!.parent as View)
         if (continueNovel != null) {
             binding.sourceContinue.visibility = View.VISIBLE
             binding.itemMediaImage.loadImage(media.banner ?: media.cover)

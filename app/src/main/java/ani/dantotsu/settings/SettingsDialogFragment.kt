@@ -34,6 +34,7 @@ import ani.dantotsu.incognitoNotification
 import ani.dantotsu.loadImage
 import ani.dantotsu.offline.LocalFragment
 import ani.dantotsu.openLinkInCustomTab
+import ani.dantotsu.others.SpringInterpolator
 import ani.dantotsu.profile.ProfileActivity
 import ani.dantotsu.profile.activity.FeedActivity
 import ani.dantotsu.profile.notification.NotificationActivity
@@ -332,13 +333,16 @@ class SettingsDialogFragment : BottomSheetDialogFragment() {
         val startBg = tile.card.cardBackgroundColor.defaultColor
         val startFg = tile.label.currentTextColor
         val blend = ArgbEvaluator()
+        val spring = SpringInterpolator(damping = 0.6f, stiffness = 800f)
         tileAnimators[tile.card] = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = TILE_ANIM_MS
+            duration = spring.durationMs
+            interpolator = spring
             addUpdateListener { anim ->
-                val f = anim.animatedFraction
-                tile.card.radius = startRadius + (targetRadius - startRadius) * f
-                tile.card.setCardBackgroundColor(blend.evaluate(f, startBg, targetBg) as Int)
-                val fg = blend.evaluate(f, startFg, targetFg) as Int
+                val f = anim.animatedValue as Float
+                val cf = f.coerceIn(0f, 1f)
+                tile.card.radius = (startRadius + (targetRadius - startRadius) * f).coerceAtLeast(0f)
+                tile.card.setCardBackgroundColor(blend.evaluate(cf, startBg, targetBg) as Int)
+                val fg = blend.evaluate(cf, startFg, targetFg) as Int
                 tile.icon.imageTintList = ColorStateList.valueOf(fg)
                 tile.label.setTextColor(fg)
             }
@@ -356,7 +360,7 @@ class SettingsDialogFragment : BottomSheetDialogFragment() {
     companion object {
         private const val TILE_OFF_CORNER_DP = 28f
         private const val TILE_ON_CORNER_DP = 16f
-        private const val TILE_ANIM_MS = 150L
+        private const val TILE_ANIM_MS = 240L
         private const val DISABLED_ALPHA = .38f
         private const val STATE_RESCUE = "shownRescue"
         private const val STATE_OFFLINE = "shownOffline"

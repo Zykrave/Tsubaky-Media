@@ -218,104 +218,37 @@ class MangaReadAdapter(
         binding.mediaTorrentButton.visibility = View.GONE
 
         binding.mediaNestedButton.setOnClickListener {
-            val dialogBinding = DialogLayoutBinding.inflate(fragment.layoutInflater)
-            var refresh = false
-            var run = false
-            var reversed = media.selected!!.recyclerReversed
-            var style =
-                media.selected!!.recyclerStyle ?: PrefManager.getVal(PrefName.MangaDefaultView)
-            dialogBinding.apply {
-                mediaSourceTop.rotation = if (reversed) -90f else 90f
-                sortText.text = if (reversed) "Down to up" else "Up to down"
-                mediaSourceTop.setOnClickListener {
-                    reversed = !reversed
-                    mediaSourceTop.rotation = if (reversed) -90f else 90f
-                    sortText.text = if (reversed) "Down to up" else "Up to down"
-                    run = true
-                }
-
-                // Grids: icon-only M3 segmented toggle (keeps icon when selected)
-                mediaSourceGrid.visibility = View.GONE
-                mediaSourceLayoutToggle.check(
-                    if (style == 1) R.id.mediaSourceCompact else R.id.mediaSourceList
-                )
-                layoutText.setText(if (style == 1) R.string.compact else R.string.list)
-                mediaSourceLayoutToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
-                    if (!isChecked) return@addOnButtonCheckedListener
-                    val nextStyle = if (checkedId == R.id.mediaSourceCompact) 1 else 0
-                    if (nextStyle != style) {
-                        style = nextStyle
-                        layoutText.setText(if (style == 1) R.string.compact else R.string.list)
-                        run = true
-                    }
-                }
-                mediaWebviewContainer.setOnClickListener {
-                    if (!WebViewUtil.supportsWebView(fragment.requireContext())) {
-                        toast(R.string.webview_not_installed)
-                    }
-                    // Start CookieCatcher activity
+            val ctx = fragment.requireContext()
+            ani.dantotsu.media.SourcePicker.showSourceOptionsDialog(
+                context = ctx,
+                inflater = fragment.layoutInflater,
+                initialStyle = media.selected!!.recyclerStyle ?: PrefManager.getVal(PrefName.MangaDefaultView),
+                initialReversed = media.selected!!.recyclerReversed,
+                supportsGrid = false,
+                isLocal = media.format == "LOCAL",
+                multiDownloadTitle = "Multi Chapter Downloader",
+                multiDownloadMessage = "Enter the number of chapters to download",
+                resetProgressLabel = getString(ctx, R.string.clear_stored_chapter),
+                webViewTarget = {
                     if (mangaReadSources.names.isNotEmpty() && source in 0 until mangaReadSources.names.size) {
                         val sourceAHH = mangaReadSources[source] as? DynamicMangaParser
                         val sourceHttp = sourceAHH?.extension?.sources?.firstOrNull() as? HttpSource
                         val url = sourceHttp?.baseUrl
                         url?.let {
-                            refresh = true
-                            val intent =
-                                Intent(fragment.requireContext(), CookieCatcher::class.java)
-                                    .putExtra("url", url)
-                            startActivity(fragment.requireContext(), intent, null)
-                        }
-                    }
-                }
-
-                // Multi download
-                //downloadNo.text = "0"
-                if (media.format == "LOCAL") {
-                    animeDownloadContainer.visibility = View.GONE
-                    mediaWebviewContainer.visibility = View.GONE
-                } else {
-                    mediaDownloadTop.visibility = View.VISIBLE
-                    mediaDownloadTop.setOnClickListener {
-                        fragment.requireContext().customAlertDialog().apply {
-                            setTitle("Multi Chapter Downloader")
-                        setMessage("Enter the number of chapters to download")
-                        val input = View.inflate(currContext(), R.layout.dialog_layout, null)
-                        val editText = input.findViewById<EditText>(R.id.downloadNo)
-                        setCustomView(input)
-                        setPosButton(R.string.ok) {
-                            val value = editText.text.toString().toIntOrNull()
-                            if (value != null && value > 0) {
-                                downloadNo.setText(value.toString(), TextView.BufferType.EDITABLE)
-                                fragment.multiDownload(value)
-                            } else {
-                                toast("Please enter a valid number")
+                            val headersMap = try {
+                                sourceHttp.headers.toMultimap().mapValues { it.value.getOrNull(0) ?: "" }
+                            } catch (_: Exception) {
+                                emptyMap()
                             }
+                            it to headersMap
                         }
-                        setNegButton(R.string.cancel)
-                        show()
-                    }
-                }
-                }
-                resetProgress.setOnClickListener { confirmClearChapterProgress() }
-                resetProgressDef.text = getString(currContext()!!, R.string.clear_stored_chapter)
-
-                fragment.requireContext().customAlertDialog().apply {
-                    setTitle("Options")
-                    setCustomView(root)
-                    setPosButton("OK") {
-                        if (run) fragment.onIconPressed(style, reversed)
-                        val value = downloadNo.text.toString().toIntOrNull()
-                        if (value != null && value > 0) {
-                            fragment.multiDownload(value)
-                        }
-                        if (refresh) fragment.loadChapters(source, true)
-                    }
-                    setNegButton("Cancel") {
-                        if (refresh) fragment.loadChapters(source, true)
-                    }
-                    show()
-                }
-            }
+                    } else null
+                },
+                onResetProgress = { confirmClearChapterProgress() },
+                onApplyLayout = { style, reversed -> fragment.onIconPressed(style, reversed) },
+                onMultiDownload = { count -> fragment.multiDownload(count) },
+                onRefresh = { fragment.loadChapters(source, true) },
+            )
         }
         // Chapter Handling
         handleChapters()

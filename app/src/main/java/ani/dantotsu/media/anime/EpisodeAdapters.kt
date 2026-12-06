@@ -154,67 +154,25 @@ class EpisodeAdapter(
                 val binding = holder.binding
                 enterAnim.play(fragment.requireContext(), holder.binding.root, position)
 
-                val thumb = thumbSource?.let {
-                    if (it.url.isNotEmpty()) {
-                        if (it.url.startsWith("content://") || it.url.startsWith("file://")) {
-                            it.url
-                        } else {
-                            GlideUrl(it.url) { it.headers }
-                        }
-                    } else null
-                }
-                Glide.with(binding.itemMediaImage).load(thumb ?: media.banner ?: media.cover).override(400, 0)
-                    .into(binding.itemMediaImage)
+                loadEpisodeThumbnail(binding.itemMediaImage, thumbSource)
                 binding.itemEpisodeNumber.text = ep.number
                 binding.itemEpisodeTitle.maxLines = if (ep.number in expandedTitles) 100 else 3
                 binding.itemEpisodeTitle.text = if (ep.number == title) "Episode $title" else title
 
-                if (ep.filler) {
-                    binding.itemEpisodeFiller.visibility = View.VISIBLE
-                    binding.itemEpisodeFillerView.visibility = View.VISIBLE
-                } else {
-                    binding.itemEpisodeFiller.visibility = View.GONE
-                    binding.itemEpisodeFillerView.visibility = View.GONE
-                }
-
-                if (ep.rating != null) {
-                    binding.itemEpisodeRating.visibility = View.VISIBLE
-                    binding.itemEpisodeRating.text = "★ ${ep.rating}"
-                } else {
-                    binding.itemEpisodeRating.visibility = View.GONE
-                }
-
-                if (ep.date != null) {
-                    binding.itemEpisodeDate.visibility = View.VISIBLE
-                    binding.itemEpisodeDate.text = ep.date
-                } else {
-                    binding.itemEpisodeDate.visibility = View.GONE
-                }
+                binding.itemEpisodeFiller.isVisible = ep.filler
+                binding.itemEpisodeFillerView.isVisible = ep.filler
+                bindRatingAndDate(binding.itemEpisodeRating, binding.itemEpisodeDate, ep)
 
                 binding.itemEpisodeDesc.isVisible = !desc.isNullOrBlank()
                 binding.itemEpisodeDesc.text = desc ?: ""
                 holder.bind(ep.number, ep.downloadProgress, desc)
 
-                val epNum = MediaNameAdapter.findEpisodeNumber(ep.number) ?: ep.number.toFloatOrNull() ?: 9999f
-                // a recycled row keeps the previous episode's long-press (and its number): clear it
-                binding.itemEpisodeCont.setOnLongClickListener(null)
-                if (media.userProgress != null) {
-                    if (epNum <= media.userProgress!!.toFloat()) {
-                        binding.itemEpisodeViewedCover.visibility = View.VISIBLE
-                        binding.itemEpisodeViewed.visibility = View.VISIBLE
-                    } else {
-                        binding.itemEpisodeViewedCover.visibility = View.GONE
-                        binding.itemEpisodeViewed.visibility = View.GONE
-                        binding.itemEpisodeCont.setOnLongClickListener { v ->
-                            confirmProgress(v, ep.number)
-                            true
-                        }
-                    }
-                } else {
-                    binding.itemEpisodeViewedCover.visibility = View.GONE
-                    binding.itemEpisodeViewed.visibility = View.GONE
-                }
-
+                bindViewedState(
+                    container = binding.itemEpisodeCont,
+                    viewedCover = binding.itemEpisodeViewedCover,
+                    viewedBadge = binding.itemEpisodeViewed,
+                    epNumber = ep.number,
+                )
                 handleProgress(
                     binding.itemMediaProgressCont,
                     binding.itemMediaProgress,
@@ -228,61 +186,20 @@ class EpisodeAdapter(
                 val binding = holder.binding
                 enterAnim.play(fragment.requireContext(), holder.binding.root, position)
 
-                val thumb = thumbSource?.let {
-                    if (it.url.isNotEmpty()) {
-                        if (it.url.startsWith("content://") || it.url.startsWith("file://")) {
-                            it.url
-                        } else {
-                            GlideUrl(it.url) { it.headers }
-                        }
-                    } else null
-                }
-                Glide.with(binding.itemMediaImage).load(thumb ?: media.banner ?: media.cover).override(400, 0)
-                    .into(binding.itemMediaImage)
-
+                loadEpisodeThumbnail(binding.itemMediaImage, thumbSource)
                 binding.itemEpisodeNumber.text = ep.number
                 binding.itemEpisodeTitle.text = title
 
-                if (ep.rating != null) {
-                    binding.itemEpisodeRating.visibility = View.VISIBLE
-                    binding.itemEpisodeRating.text = "★ ${ep.rating}"
-                } else {
-                    binding.itemEpisodeRating.visibility = View.GONE
-                }
+                binding.itemEpisodeFiller.isVisible = ep.filler
+                binding.itemEpisodeFillerView.isVisible = ep.filler
+                bindRatingAndDate(binding.itemEpisodeRating, binding.itemEpisodeDate, ep)
 
-                if (ep.date != null) {
-                    binding.itemEpisodeDate.visibility = View.VISIBLE
-                    binding.itemEpisodeDate.text = ep.date
-                } else {
-                    binding.itemEpisodeDate.visibility = View.GONE
-                }
-
-                if (ep.filler) {
-                    binding.itemEpisodeFiller.visibility = View.VISIBLE
-                    binding.itemEpisodeFillerView.visibility = View.VISIBLE
-                } else {
-                    binding.itemEpisodeFiller.visibility = View.GONE
-                    binding.itemEpisodeFillerView.visibility = View.GONE
-                }
-                val epNum = MediaNameAdapter.findEpisodeNumber(ep.number) ?: ep.number.toFloatOrNull() ?: 9999f
-                // a recycled row keeps the previous episode's long-press (and its number): clear it
-                binding.itemEpisodeCont.setOnLongClickListener(null)
-                if (media.userProgress != null) {
-                    if (epNum <= media.userProgress!!.toFloat()) {
-                        binding.itemEpisodeViewedCover.visibility = View.VISIBLE
-                        binding.itemEpisodeViewed.visibility = View.VISIBLE
-                    } else {
-                        binding.itemEpisodeViewedCover.visibility = View.GONE
-                        binding.itemEpisodeViewed.visibility = View.GONE
-                        binding.itemEpisodeCont.setOnLongClickListener { v ->
-                            confirmProgress(v, ep.number)
-                            true
-                        }
-                    }
-                } else {
-                    binding.itemEpisodeViewedCover.visibility = View.GONE
-                    binding.itemEpisodeViewed.visibility = View.GONE
-                }
+                bindViewedState(
+                    container = binding.itemEpisodeCont,
+                    viewedCover = binding.itemEpisodeViewedCover,
+                    viewedBadge = binding.itemEpisodeViewed,
+                    epNumber = ep.number,
+                )
                 handleProgress(
                     binding.itemMediaProgressCont,
                     binding.itemMediaProgress,
@@ -298,20 +215,12 @@ class EpisodeAdapter(
                 binding.itemEpisodeNumber.text = ep.number
                 binding.itemEpisodeFillerView.isVisible = ep.filler
                 binding.itemEpisodeFillerDot.isVisible = ep.filler
-                val epNum = MediaNameAdapter.findEpisodeNumber(ep.number) ?: ep.number.toFloatOrNull() ?: 9999f
-                // a recycled row keeps the previous episode's long-press (and its number): clear it
-                binding.itemEpisodeCont.setOnLongClickListener(null)
-                if (media.userProgress != null) {
-                    if (epNum <= media.userProgress!!.toFloat())
-                        binding.itemEpisodeViewedCover.visibility = View.VISIBLE
-                    else {
-                        binding.itemEpisodeViewedCover.visibility = View.GONE
-                        binding.itemEpisodeCont.setOnLongClickListener { v ->
-                            confirmProgress(v, ep.number)
-                            true
-                        }
-                    }
-                }
+                bindViewedState(
+                    container = binding.itemEpisodeCont,
+                    viewedCover = binding.itemEpisodeViewedCover,
+                    viewedBadge = null,
+                    epNumber = ep.number,
+                )
                 handleProgress(
                     binding.itemMediaProgressCont,
                     binding.itemMediaProgress,
@@ -320,6 +229,66 @@ class EpisodeAdapter(
                     ep.number
                 )
             }
+        }
+    }
+
+    private fun loadEpisodeThumbnail(imageView: android.widget.ImageView, thumbSource: ani.dantotsu.FileUrl?) {
+        val thumb = thumbSource?.let {
+            if (it.url.isNotEmpty()) {
+                if (it.url.startsWith("content://") || it.url.startsWith("file://")) {
+                    it.url
+                } else {
+                    GlideUrl(it.url) { it.headers }
+                }
+            } else null
+        }
+        Glide.with(imageView).load(thumb ?: media.banner ?: media.cover).override(400, 0).into(imageView)
+    }
+
+    private fun bindRatingAndDate(
+        ratingView: android.widget.TextView,
+        dateView: android.widget.TextView,
+        ep: Episode,
+    ) {
+        if (ep.rating != null) {
+            ratingView.visibility = View.VISIBLE
+            ratingView.text = "★ ${ep.rating}"
+        } else {
+            ratingView.visibility = View.GONE
+        }
+        if (ep.date != null) {
+            dateView.visibility = View.VISIBLE
+            dateView.text = ep.date
+        } else {
+            dateView.visibility = View.GONE
+        }
+    }
+
+    private fun bindViewedState(
+        container: View,
+        viewedCover: View,
+        viewedBadge: View?,
+        epNumber: String,
+    ) {
+        val epNum = MediaNameAdapter.findEpisodeNumber(epNumber) ?: epNumber.toFloatOrNull() ?: 9999f
+        // a recycled row keeps the previous episode's long-press (and its number): clear it
+        container.setOnLongClickListener(null)
+        val userProgress = media.userProgress
+        if (userProgress != null) {
+            if (epNum <= userProgress.toFloat()) {
+                viewedCover.visibility = View.VISIBLE
+                viewedBadge?.visibility = View.VISIBLE
+            } else {
+                viewedCover.visibility = View.GONE
+                viewedBadge?.visibility = View.GONE
+                container.setOnLongClickListener { v ->
+                    confirmProgress(v, epNumber)
+                    true
+                }
+            }
+        } else {
+            viewedCover.visibility = View.GONE
+            viewedBadge?.visibility = View.GONE
         }
     }
 

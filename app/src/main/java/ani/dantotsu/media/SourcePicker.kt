@@ -2,9 +2,11 @@ package ani.dantotsu.media
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.widget.ArrayAdapter
@@ -12,12 +14,17 @@ import android.widget.AutoCompleteTextView
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import ani.dantotsu.R
+import ani.dantotsu.databinding.DialogLayoutBinding
 import ani.dantotsu.getThemeColor
+import ani.dantotsu.others.webview.CookieCatcher
 import ani.dantotsu.settings.rows.ChoiceOption
 import ani.dantotsu.settings.rows.ChoiceSheet
+import ani.dantotsu.toast
 import ani.dantotsu.util.customAlertDialog
+import eu.kanade.tachiyomi.util.system.WebViewUtil
 
 /**
  * Makes a source field open the app's choice sheet instead of its own drop-down. The field
@@ -255,6 +262,163 @@ internal object SourcePicker {
             setPosButton(R.string.ok) { onPicked(input.value) }
             setNegButton(R.string.cancel)
             show()
+        }
+    }
+
+    /**
+     * Shared Source Options dialog for anime watch and manga read tabs:
+     * layout toggle (List / optional Grid / Compact), sort order, optional metadata API switcher,
+     * WebView CookieCatcher launcher, multi-download count picker, and local progress reset.
+     */
+    fun showSourceOptionsDialog(
+        context: Context,
+        inflater: LayoutInflater,
+        initialStyle: Int,
+        initialReversed: Boolean,
+        supportsGrid: Boolean,
+        isLocal: Boolean,
+        multiDownloadTitle: String,
+        multiDownloadMessage: String,
+        resetProgressLabel: String,
+        metadataApiLabel: (() -> String)? = null,
+        onToggleMetadataApi: (() -> String)? = null,
+        webViewTarget: () -> Pair<String, Map<String, String>>?,
+        onResetProgress: () -> Unit,
+        onApplyLayout: (style: Int, reversed: Boolean) -> Unit,
+        onMultiDownload: (count: Int) -> Unit,
+        onRefresh: () -> Unit,
+    ) {
+        val dialogBinding = DialogLayoutBinding.inflate(inflater)
+        var refresh = false
+        var run = false
+        var reversed = initialReversed
+        var style = initialStyle
+
+        dialogBinding.apply {
+            mediaSourceTop.rotation = if (reversed) -90f else 90f
+            sortText.text = if (reversed) "Down to up" else "Up to down"
+            mediaSourceTop.setOnClickListener {
+                reversed = !reversed
+                mediaSourceTop.rotation = if (reversed) -90f else 90f
+                sortText.text = if (reversed) "Down to up" else "Up to down"
+                run = true
+            }
+
+            if (metadataApiLabel != null && onToggleMetadataApi != null) {
+                metadataApiContainer.visibility = View.VISIBLE
+                metadataApiText.text = metadataApiLabel()
+                metadataApiTop.setOnClickListener {
+                    metadataApiText.text = onToggleMetadataApi()
+                    refresh = true
+                }
+            } else {
+                metadataApiContainer.visibility = View.GONE
+            }
+
+            if (supportsGrid) {
+                mediaSourceGrid.visibility = View.VISIBLE
+                mediaSourceLayoutToggle.check(
+                    when (style) {
+                        1 -> R.id.mediaSourceGrid
+                        2 -> R.id.mediaSourceCompact
+                        else -> R.id.mediaSourceList
+                    }
+                )
+                layoutText.setText(
+                    when (style) {
+                        1 -> R.string.grid
+                        2 -> R.string.compact
+                        else -> R.string.list
+                    }
+                )
+                mediaSourceLayoutToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
+                    if (!isChecked) return@addOnButtonCheckedListener
+                    val nextStyle = when (checkedId) {
+                        R.id.mediaSourceGrid -> 1
+                        R.id.mediaSourceCompact -> 2
+                        else -> 0
+                    }
+                    if (nextStyle != style) {
+                        style = nextStyle
+                        layoutText.setText(
+                            when (style) {
+                                1 -> R.string.grid
+                                2 -> R.string.compact
+                                else -> R.string.list
+                            }
+                        )
+                        run = true
+                    }
+                }
+            } else {
+                mediaSourceGrid.visibility = View.GONE
+                mediaSourceLayoutToggle.check(
+                    if (style == 1) R.id.mediaSourceCompact else R.id.mediaSourceList
+                )
+                layoutText.setText(if (style == 1) R.string.compact else R.string.list)
+                mediaSourceLayoutToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
+                    if (!isChecked) return@addOnButtonCheckedListener
+                    val nextStyle = if (checkedId == R.id.mediaSourceCompact) 1 else 0
+                    if (nextStyle != style) {
+                        style = nextStyle
+                        layoutText.setText(if (style == 1) R.string.compact else R.string.list)
+                        run = true
+                    }
+                }
+            }
+
+            mediaWebviewContainer.setOnClickListener {
+                if (!WebViewUtil.supportsWebView(context)) {
+                    toast(R.string.webview_not_installed)
+                }
+                webViewTarget()?.let { (url, headers) ->
+                    refresh = true
+                    val intent = Intent(context, CookieCatcher::class.java)
+                        .putExtra("url", url)
+                    if (headers.isNotEmpty()) {
+                        intent.putExtra("headers", HashMap(headers))
+                    }
+                    ContextCompat.startActivity(context, intent, null)
+                }
+            }
+
+            downloadNo.setText("0")
+            if (isLocal) {
+                animeDownloadContainer.visibility = View.GONE
+                mediaWebviewContainer.visibility = View.GONE
+            } else {
+                mediaDownloadTop.visibility = View.VISIBLE
+                mediaDownloadTop.setOnClickListener {
+                    showCountPickerDialog(
+                        context = context,
+                        title = multiDownloadTitle,
+                        message = multiDownloadMessage,
+                        maxCount = 20,
+                    ) { picked ->
+                        downloadNo.setText(picked.toString(), TextView.BufferType.EDITABLE)
+                    }
+                }
+            }
+
+            resetProgress.setOnClickListener { onResetProgress() }
+            resetProgressDef.text = resetProgressLabel
+
+            context.customAlertDialog().apply {
+                setTitle("Options")
+                setCustomView(dialogBinding.root)
+                setPosButton("OK") {
+                    if (run) onApplyLayout(style, reversed)
+                    val count = downloadNo.text.toString().toIntOrNull()
+                    if (count != null && count > 0) {
+                        onMultiDownload(count)
+                    }
+                    if (refresh) onRefresh()
+                }
+                setNegButton("Cancel") {
+                    if (refresh) onRefresh()
+                }
+                show()
+            }
         }
     }
 }

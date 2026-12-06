@@ -254,142 +254,45 @@ class AnimeWatchAdapter(
 
         // Nested Button
         binding.mediaNestedButton.setOnClickListener {
-            val dialogBinding = DialogLayoutBinding.inflate(fragment.layoutInflater)
-            dialogBinding.apply {
-                var refresh = false
-                var run = false
-                var reversed = media.selected!!.recyclerReversed
-                var style =
-                    media.selected!!.recyclerStyle ?: PrefManager.getVal(PrefName.AnimeDefaultView)
-
-                mediaSourceTop.rotation = if (reversed) -90f else 90f
-                sortText.text = if (reversed) "Down to up" else "Up to down"
-                mediaSourceTop.setOnClickListener {
-                    reversed = !reversed
-                    mediaSourceTop.rotation = if (reversed) -90f else 90f
-                    sortText.text = if (reversed) "Down to up" else "Up to down"
-                    run = true
-                }
-
-                var metadataApi = PrefManager.getVal<Int>(PrefName.EpisodeMetadataSource) // 0 or 1
-                metadataApiText.text = if (metadataApi == 0) "Kitsu" else "AniZip"
-                metadataApiTop.setOnClickListener {
+            val ctx = fragment.requireContext()
+            var metadataApi = PrefManager.getVal<Int>(PrefName.EpisodeMetadataSource)
+            ani.dantotsu.media.SourcePicker.showSourceOptionsDialog(
+                context = ctx,
+                inflater = fragment.layoutInflater,
+                initialStyle = media.selected!!.recyclerStyle ?: PrefManager.getVal(PrefName.AnimeDefaultView),
+                initialReversed = media.selected!!.recyclerReversed,
+                supportsGrid = true,
+                isLocal = media.format == "LOCAL",
+                multiDownloadTitle = "Multi Episode Downloader",
+                multiDownloadMessage = "Enter the number of episodes to download",
+                resetProgressLabel = getString(ctx, R.string.clear_stored_episode),
+                metadataApiLabel = { if (metadataApi == 0) "Kitsu" else "AniZip" },
+                onToggleMetadataApi = {
                     metadataApi = if (metadataApi == 0) 1 else 0
-                    metadataApiText.text = if (metadataApi == 0) "Kitsu" else "AniZip"
                     PrefManager.setVal(PrefName.EpisodeMetadataSource, metadataApi)
-                    
-                    if (metadataApi == 0) {
-                        fragment.loadKitsuEpisodesAsync()
-                    }
-                    refresh = true
-                }
-                
-                // Grids: icon-only M3 segmented toggle (keeps icon when selected)
-                mediaSourceLayoutToggle.check(
-                    when (style) {
-                        1 -> R.id.mediaSourceGrid
-                        2 -> R.id.mediaSourceCompact
-                        else -> R.id.mediaSourceList
-                    }
-                )
-                layoutText.setText(
-                    when (style) {
-                        1 -> R.string.grid
-                        2 -> R.string.compact
-                        else -> R.string.list
-                    }
-                )
-                mediaSourceLayoutToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
-                    if (!isChecked) return@addOnButtonCheckedListener
-                    val nextStyle = when (checkedId) {
-                        R.id.mediaSourceGrid -> 1
-                        R.id.mediaSourceCompact -> 2
-                        else -> 0
-                    }
-                    if (nextStyle != style) {
-                        style = nextStyle
-                        layoutText.setText(
-                            when (style) {
-                                1 -> R.string.grid
-                                2 -> R.string.compact
-                                else -> R.string.list
-                            }
-                        )
-                        run = true
-                    }
-                }
-                mediaWebviewContainer.setOnClickListener {
-                    if (!WebViewUtil.supportsWebView(fragment.requireContext())) {
-                        toast(R.string.webview_not_installed)
-                    }
-                    // Start CookieCatcher activity
+                    if (metadataApi == 0) fragment.loadKitsuEpisodesAsync()
+                    if (metadataApi == 0) "Kitsu" else "AniZip"
+                },
+                webViewTarget = {
                     if (watchSources.names.isNotEmpty() && source in 0 until watchSources.names.size) {
                         val sourceAHH = watchSources[source] as? DynamicAnimeParser
-                        val sourceHttp =
-                            sourceAHH?.extension?.sources?.firstOrNull() as? AnimeHttpSource
+                        val sourceHttp = sourceAHH?.extension?.sources?.firstOrNull() as? AnimeHttpSource
                         val url = sourceHttp?.baseUrl
                         url?.let {
-                            refresh = true
                             val headersMap = try {
-                                sourceHttp.headers.toMultimap()
-                                    .mapValues { it.value.getOrNull(0) ?: "" }
-                            } catch (e: Exception) {
+                                sourceHttp.headers.toMultimap().mapValues { it.value.getOrNull(0) ?: "" }
+                            } catch (_: Exception) {
                                 emptyMap()
                             }
-                            val intent =
-                                Intent(fragment.requireContext(), CookieCatcher::class.java)
-                                    .putExtra("url", url)
-                                    .putExtra("headers", headersMap as HashMap<String, String>)
-                            startActivity(fragment.requireContext(), intent, null)
+                            it to headersMap
                         }
-                    }
-                }
-
-                //implement Multi download
-                downloadNo.setText("0")
-                if (media.format == "LOCAL") {
-                    animeDownloadContainer.visibility = View.GONE
-                    mediaWebviewContainer.visibility = View.GONE
-                }
-                mediaDownloadTop.setOnClickListener {
-                    // Alert dialog asking for the number of Episodes to download
-                    fragment.requireContext().customAlertDialog().apply {
-                        setTitle("Multi Episode Downloader")
-                        setMessage("Enter the number of episodes to download")
-                        val input = NumberPicker(currContext())
-                        input.minValue = 1
-                        input.maxValue = 20
-                        input.value = 1
-                        setCustomView(input)
-                        setPosButton(R.string.ok) {
-                            downloadNo.setText("${input.value}")
-                        }
-                        setNegButton(R.string.cancel)
-                        show()
-                    }
-                }
-
-                resetProgress.setOnClickListener { confirmClearEpisodeProgress() }
-
-                resetProgressDef.text = getString(currContext()!!, R.string.clear_stored_episode)
-
-                //animeDownloadContainer.visibility = View.GONE
-                fragment.requireContext().customAlertDialog().apply {
-                    setTitle("Options")
-                    setCustomView(dialogBinding.root)
-                    setPosButton("OK") {
-                        if (run) fragment.onIconPressed(style, reversed)
-                        if (downloadNo.text.toString() != "0") {
-                            fragment.multiDownload(n = downloadNo.text.toString().toInt())
-                        }
-                        if (refresh) fragment.loadEpisodes(source, true)
-                    }
-                    setNegButton("Cancel") {
-                        if (refresh) fragment.loadEpisodes(source, true)
-                    }
-                    show()
-                }
-            }
+                    } else null
+                },
+                onResetProgress = { confirmClearEpisodeProgress() },
+                onApplyLayout = { style, reversed -> fragment.onIconPressed(style, reversed) },
+                onMultiDownload = { count -> fragment.multiDownload(n = count) },
+                onRefresh = { fragment.loadEpisodes(source, true) },
+            )
         }
         // Episode Handling
         handleEpisodes()

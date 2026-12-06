@@ -4,14 +4,13 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.util.AttributeSet
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
+import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.NestedScrollingChild
 import androidx.core.view.NestedScrollingChild3
 import androidx.core.view.NestedScrollingChildHelper
@@ -19,6 +18,9 @@ import androidx.core.view.NestedScrollingParent3
 import androidx.core.view.NestedScrollingParentHelper
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import ani.dantotsu.getThemeColor
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.loadingindicator.LoadingIndicator
@@ -43,7 +45,6 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
     private val childHelper = NestedScrollingChildHelper(this)
     private val parentConsumed = IntArray(2)
     private val decelerate = DecelerateInterpolator()
-    private val overshoot = OvershootInterpolator(2.2f)
 
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -117,7 +118,7 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
     private var startedAtTop = true
     private var popBonus = 0f
 
-    private var settleAnimator: ValueAnimator? = null
+    private var settleAnimator: SpringAnimation? = null
     private var popAnimator: ValueAnimator? = null
 
     // Fallback direct-touch tracking only for non-NestedScrollingChild views (e.g. GridView).
@@ -180,7 +181,7 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
 
         val nextArmed = nextArmedState(armed, rawPullPx, triggerRawPx)
         if (nextArmed && !armed) {
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            performHapticFeedback(HapticFeedbackConstantsCompat.GESTURE_THRESHOLD_ACTIVATE)
             playArmPop()
         }
         armed = nextArmed
@@ -189,11 +190,15 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
 
     private fun playArmPop() {
         popAnimator?.cancel()
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            popBonus = 0f
+            return
+        }
         popAnimator = ValueAnimator.ofFloat(0f, 0.16f, 0f).apply {
             duration = POP_MS
-            interpolator = overshoot
+            interpolator = decelerate
             addUpdateListener { anim ->
-                popBonus = anim.animatedValue as Float
+                popBonus = (anim.animatedValue as Float).coerceAtLeast(0f)
                 if (rawPullPx > 0f && badge.visibility == VISIBLE) {
                     val s = badgeScale(pullProgress(rawPullPx, triggerRawPx)) + popBonus
                     badge.scaleX = s
@@ -212,17 +217,26 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
         val startScale = if (badge.visibility == VISIBLE) badge.scaleX else MIN_SCALE
         val startAlpha = badge.alpha
         badge.visibility = VISIBLE
-        settleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = SETTLE_MS
-            interpolator = decelerate
-            addUpdateListener { anim ->
-                val f = anim.animatedFraction
-                currentDropPx = startDrop + (holdDropPx - startDrop) * f
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            currentDropPx = holdDropPx
+            badge.translationY = topInsetPx + currentDropPx - badgeSizePx * 0.5f
+            badge.scaleX = 1f
+            badge.scaleY = 1f
+            badge.alpha = 1f
+            return
+        }
+        settleAnimator = SpringAnimation(FloatValueHolder(0f)).apply {
+            spring = SpringForce(1f)
+                .setStiffness(SpringForce.STIFFNESS_MEDIUM)
+                .setDampingRatio(SpringForce.DAMPING_RATIO_LOW_BOUNCY)
+            minimumVisibleChange = 0.002f
+            addUpdateListener { _, value, _ ->
+                currentDropPx = (startDrop + (holdDropPx - startDrop) * value).coerceAtLeast(0f)
                 badge.translationY = topInsetPx + currentDropPx - badgeSizePx * 0.5f
-                val s = startScale + (1f - startScale) * f
+                val s = (startScale + (1f - startScale) * value).coerceAtLeast(MIN_SCALE)
                 badge.scaleX = s
                 badge.scaleY = s
-                badge.alpha = startAlpha + (1f - startAlpha) * f
+                badge.alpha = (startAlpha + (1f - startAlpha) * value).coerceIn(0f, 1f)
             }
             start()
         }
@@ -235,22 +249,26 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
         val startDrop = currentDropPx
         val startScale = badge.scaleX
         val startAlpha = badge.alpha
-        if (startDrop <= 0.5f && startAlpha <= 0.01f) {
+        if ((startDrop <= 0.5f && startAlpha <= 0.01f) || !ValueAnimator.areAnimatorsEnabled()) {
             applyBadgeState(0f, 0f)
             return
         }
-        settleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = SETTLE_MS
-            interpolator = decelerate
-            addUpdateListener { anim ->
-                val f = anim.animatedFraction
+        settleAnimator = SpringAnimation(FloatValueHolder(0f)).apply {
+            spring = SpringForce(1f)
+                .setStiffness(SpringForce.STIFFNESS_MEDIUM)
+                .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY)
+            minimumVisibleChange = 0.002f
+            addUpdateListener { _, value, _ ->
+                val f = value.coerceIn(0f, 1f)
                 currentDropPx = startDrop * (1f - f)
                 badge.translationY = topInsetPx + currentDropPx - badgeSizePx * 0.5f
                 val s = startScale + (MIN_SCALE - startScale) * f
                 badge.scaleX = s
                 badge.scaleY = s
                 badge.alpha = startAlpha * (1f - f)
-                if (f >= 1f) {
+            }
+            addEndListener { _, canceled, _, _ ->
+                if (!canceled) {
                     applyBadgeState(0f, 0f)
                 }
             }
