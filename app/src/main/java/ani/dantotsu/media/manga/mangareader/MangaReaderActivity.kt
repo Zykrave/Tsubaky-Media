@@ -165,7 +165,7 @@ class MangaReaderActivity : AppCompatActivity() {
 
     override fun onAttachedToWindow() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !PrefManager.getVal<Boolean>(PrefName.ShowSystemBars)) {
-            val displayCutout = window.decorView.rootWindowInsets.displayCutout
+            val displayCutout = window.decorView.rootWindowInsets?.displayCutout
             if (displayCutout != null) {
                 if (displayCutout.boundingRects.size > 0) {
                     notchHeight = min(
@@ -414,11 +414,12 @@ class MangaReaderActivity : AppCompatActivity() {
             }
         }
         //check that index is not out of bounds (crash fix)
-        if (media.selected!!.sourceIndex >= model.mangaReadSources!!.names.size) {
+        val sourceNames = model.mangaReadSources?.names.orEmpty()
+        if (media.selected!!.sourceIndex >= sourceNames.size) {
             media.selected!!.sourceIndex = 0
         }
         binding.mangaReaderSource.text =
-            model.mangaReadSources!!.names[media.selected!!.sourceIndex]
+            sourceNames.getOrNull(media.selected!!.sourceIndex).orEmpty()
 
         binding.mangaReaderTitle.text = media.userPreferredName
 
@@ -669,8 +670,10 @@ class MangaReaderActivity : AppCompatActivity() {
         if (downloadsManager.queryDownload(media.mainName(), nextChapter.number, MediaType.MANGA)) return
         val isAlreadyQueued = MangaServiceDataSingleton.downloadQueue.any {
             it.title == media.mainName() && (it.chapter == nextChapter.number || it.chapter == nextChapter.title)
-        } || MangaServiceDataSingleton.currentTasks.any {
-            it.title == media.mainName() && (it.chapter == nextChapter.number || it.chapter == nextChapter.title)
+        } || synchronized(MangaServiceDataSingleton.currentTasks) {
+            MangaServiceDataSingleton.currentTasks.any {
+                it.title == media.mainName() && (it.chapter == nextChapter.number || it.chapter == nextChapter.title)
+            }
         }
         if (isAlreadyQueued) return
 
@@ -1744,7 +1747,11 @@ class MangaReaderActivity : AppCompatActivity() {
         val afterNextChapter = nextChapterOf(chaptersArr.indexOf(chapterKey))
 
         if (targetChapter.images().isNotEmpty()) {
-            imageAdapter?.appendChapter(targetChapter, afterNextChapter)
+            binding.mangaReaderRecycler.post {
+                if (!isFinishing && !isDestroyed) {
+                    imageAdapter?.appendChapter(targetChapter, afterNextChapter)
+                }
+            }
             return
         }
 
@@ -1794,7 +1801,11 @@ class MangaReaderActivity : AppCompatActivity() {
         }
 
         if (targetChapter.images().isNotEmpty()) {
-            applyPrepend()
+            binding.mangaReaderRecycler.post {
+                if (!isFinishing && !isDestroyed) {
+                    applyPrepend()
+                }
+            }
             return
         }
 
@@ -1868,7 +1879,11 @@ class MangaReaderActivity : AppCompatActivity() {
 
             if (totalPages > 1) {
                 binding.mangaReaderSlider.visibility = View.VISIBLE
-                binding.mangaReaderSlider.valueTo = maxChapterPage.toFloat()
+                val newValueTo = maxChapterPage.toFloat()
+                if (binding.mangaReaderSlider.value > newValueTo) {
+                    binding.mangaReaderSlider.value = newValueTo
+                }
+                binding.mangaReaderSlider.valueTo = newValueTo
             } else {
                 binding.mangaReaderSlider.visibility = View.GONE
             }

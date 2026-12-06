@@ -118,14 +118,15 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        val scope = lifecycleScope
+        val scope = viewLifecycleOwner.lifecycleScope
         // a view rebuilt over already-loaded data (tab return, rotation, recreate) must not replay
         // the entrance animations
         val playIntro = !model.loaded
         Logger.log("HomeFragment")
         fun load() {
             Logger.log("Loading HomeFragment")
-            if (activity != null && _binding != null) lifecycleScope.launch(Dispatchers.Main) {
+            if (activity != null && _binding != null) scope.launch(Dispatchers.Main) {
+                if (!isAdded || _binding == null) return@launch
                 val rescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
                 val displayName = if (rescueMode && MAL.token != null) {
                     MAL.username ?: Anilist.username

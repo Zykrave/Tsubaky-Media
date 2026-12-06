@@ -126,6 +126,9 @@ class ExtensionsActivity : AppCompatActivity() {
             val previousPage = lastDisplayedPage
 
             val typeChanged = pagerAdapter.setType(type)
+            if (typeChanged) {
+                installedStates.clear()
+            }
             currentType = type
 
             if (page != previousPage) {

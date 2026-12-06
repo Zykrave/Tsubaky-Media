@@ -425,7 +425,9 @@ class NovelReaderActivity : AppCompatActivity() {
                     this@NovelReaderActivity, chapterName, html, identifierKey = chapter.url
                 )
                 val uri = intent.data!!
-                openPublication(uri)
+                withContext(Dispatchers.Main) {
+                    if (!isFinishing && !isDestroyed) openPublication(uri)
+                }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     snackString("Failed to load chapter: ${e.message}")
@@ -464,6 +466,7 @@ class NovelReaderActivity : AppCompatActivity() {
                 }
 
                 withContext(Dispatchers.Main) {
+                    if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved) return@withContext
                     onPublicationLoaded(pub)
                 }
             } catch (e: Exception) {

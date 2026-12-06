@@ -737,14 +737,23 @@ class DownloadQueueActivity : AppCompatActivity() {
                         putExtra(MangaDownloaderService.EXTRA_TITLE, title)
                     }
                     ContextCompat.startForegroundService(this@DownloadQueueActivity, intent)
+                    folderSizeCache.remove(DownloadsSummary.mediaCacheKey(type, title))
+                    updateDeviceStorage()
+                    measureAllDownloadedMedia()
+                    startUpdating()
                 } else {
                     val downloadsManager = Injekt.get<DownloadsManager>()
-                    downloadsManager.removeMedia(title, type)
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        downloadsManager.removeMedia(title, type)
+                        withContext(Dispatchers.Main) {
+                            if (isFinishing || isDestroyed) return@withContext
+                            folderSizeCache.remove(DownloadsSummary.mediaCacheKey(type, title))
+                            updateDeviceStorage()
+                            measureAllDownloadedMedia()
+                            startUpdating()
+                        }
+                    }
                 }
-                folderSizeCache.remove(DownloadsSummary.mediaCacheKey(type, title))
-                updateDeviceStorage()
-                measureAllDownloadedMedia()
-                startUpdating()
             }
             setNegButton(R.string.no)
             show()
