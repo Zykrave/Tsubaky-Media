@@ -304,7 +304,7 @@ class ExpressiveTabPill @JvmOverloads constructor(
             tab.container.jumpDrawablesToCurrentState()
         }
         indicatorSpring?.cancel()
-        ExpressivePillHelper.animateScrubIndicator(indicator, scrubbing = true, activeScaleX = 1.10f)
+        ExpressivePillHelper.animateScrubIndicator(indicator, scrubbing = true, activeScaleX = 1.10f, vertical = vertical)
         updateScrub(pos)
     }
 
@@ -349,16 +349,21 @@ class ExpressiveTabPill @JvmOverloads constructor(
         if (commit && changed) onTabSelected?.invoke(finalIdx)
     }
 
+    override fun onDetachedFromWindow() {
+        indicatorSpring?.cancel()
+        super.onDetachedFromWindow()
+    }
+
     private fun slotCenter(index: Int): Float {
         val v = tabs[index].container
-        return if (vertical) (v.top + v.bottom) * 0.5f else (v.left + v.right) * 0.5f
+        return if (vertical) row.top + (v.top + v.bottom) * 0.5f else row.left + (v.left + v.right) * 0.5f
     }
 
     private fun moveIndicatorToSlot(index: Int, animate: Boolean) {
         val targetView = tabs.getOrNull(index)?.container ?: return
         indicatorSpring?.cancel()
         if (vertical) {
-            val targetY = (targetView.top - indicator.top).toFloat()
+            val targetY = (row.top + targetView.top - indicator.top).toFloat()
             if (!animate) {
                 indicator.translationY = targetY
                 return
@@ -369,7 +374,7 @@ class ExpressiveTabPill @JvmOverloads constructor(
                 start()
             }
         } else {
-            val targetX = (targetView.left - indicator.left).toFloat()
+            val targetX = (row.left + targetView.left - indicator.left).toFloat()
             if (!animate) {
                 indicator.translationX = targetX
                 return

@@ -337,9 +337,19 @@ class TorrentServerManager(private val context: Context) {
             // request_queue_time stays at libtorrent's default (3 s). 1 s (WebTorrent's value)
             // was tried in 4a50318f but never benched cleanly; deep queues are what
             // anacrolix/torrent (TorrServer, 2x our throughput) uses too.
-            settings.setInteger(org.libtorrent4j.swig.settings_pack.int_types.request_timeout.swigValue(), 10)
-            settings.setInteger(org.libtorrent4j.swig.settings_pack.int_types.peer_connect_timeout.swigValue(), 7)
-            settings.setInteger(org.libtorrent4j.swig.settings_pack.int_types.piece_timeout.swigValue(), 5)
+            // Interactive streaming latency tuning (Stremio-class cold startup & seek recovery):
+            // prefer TCP over uTP congestion throttling, allow endgame parallel block requests
+            // on the playhead piece, and tighten dead-peer/stall timeouts.
+            settings.setInteger(
+                org.libtorrent4j.swig.settings_pack.int_types.mixed_mode_algorithm.swigValue(),
+                org.libtorrent4j.swig.settings_pack.bandwidth_mixed_algo_t.prefer_tcp.swigValue()
+            )
+            settings.setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.strict_end_game_mode.swigValue(), false)
+            settings.setInteger(org.libtorrent4j.swig.settings_pack.int_types.request_timeout.swigValue(), 6)
+            settings.setInteger(org.libtorrent4j.swig.settings_pack.int_types.peer_connect_timeout.swigValue(), 3)
+            settings.setInteger(org.libtorrent4j.swig.settings_pack.int_types.handshake_timeout.swigValue(), 5)
+            settings.setInteger(org.libtorrent4j.swig.settings_pack.int_types.piece_timeout.swigValue(), 3)
+            settings.setInteger(org.libtorrent4j.swig.settings_pack.int_types.utp_connect_timeout.swigValue(), 2000)
             // Window-only streaming makes the torrent "finished" whenever the window is
             // complete; by default libtorrent then drops every seed. Keep them.
             settings.setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.close_redundant_connections.swigValue(), false)
@@ -853,13 +863,6 @@ class TorrentServerManager(private val context: Context) {
                         handle = sessionManager.find(sha1)
                     }
 
-                    handle?.let { initial ->
-                        TORRENT_DEFAULT_TRACKERS.forEach { trk ->
-                            try { initial.addTracker(AnnounceEntry(trk)) } catch (_: Exception) {}
-                        }
-                        try { initial.forceReannounce() } catch (_: Exception) {}
-                    }
-
                     // Metadata wait (<=20 s) INSIDE the lifecycle section by design: a concurrent
                     // same-hash removal must not invalidate the handle being established.
                     var waitTime = 0
@@ -879,7 +882,9 @@ class TorrentServerManager(private val context: Context) {
                     // Only for handles created here: re-adding a torrent that is streaming
                     // (next-episode prebuffer) must not reset the live window.
                     val fresh = handle
-                    if (createdHere && fresh != null && fresh.torrentFile() != null) {
+                    if (createdHere && fresh != null && fresh.torrentFile() != null &&
+                        infoHash !in (httpServer?.busyHashes() ?: emptySet())
+                    ) {
                         ignoreAllPieces(fresh, getHandleLock(infoHash))
                     }
                 }
@@ -923,12 +928,15 @@ class TorrentServerManager(private val context: Context) {
                         } catch (_: Throwable) {}
                     }
                 }
-                TORRENT_DEFAULT_TRACKERS.forEach { trk ->
-                    try { liveHandle.addTracker(AnnounceEntry(trk)) } catch (_: Exception) {}
+                if (resolvedTorrentInfo != null) {
+                    TORRENT_DEFAULT_TRACKERS.forEach { trk ->
+                        try { liveHandle.addTracker(AnnounceEntry(trk)) } catch (_: Exception) {}
+                    }
                 }
-                try { liveHandle.forceReannounce() } catch (_: Exception) {}
+                if (liveHandle.status().numPeers() == 0) {
+                    try { liveHandle.forceReannounce() } catch (_: Exception) {}
+                }
 
-                saveSessionState()
                 val finalInfoHash = liveHandle.infoHash().toHex()
                 val name = liveHandle.getName() ?: title
                 val size = liveHandle.torrentFile()?.totalSize() ?: 0L
@@ -941,6 +949,7 @@ class TorrentServerManager(private val context: Context) {
                 val quota = PrefManager.getVal<Long>(PrefName.TorrentRetainedCacheQuota)
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
+                        saveSessionState()
                         TorrentCacheManager.getInstance(context).evictIfNeeded(quota)
                     } catch (e: Exception) {
                         Logger.log("TorrentServerManager: Cache eviction error: ${e.message}")

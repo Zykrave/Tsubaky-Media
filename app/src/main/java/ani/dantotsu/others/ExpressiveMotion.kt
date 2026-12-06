@@ -139,16 +139,18 @@ private fun popHeart(
 ) {
     (view.getTag(R.id.expressive_heart_anim) as? HeartAnimHandle)?.cancel()
     view.setTag(R.id.expressive_heart_anim, null)
+    if (animate) {
+        ViewCompat.performHapticFeedback(
+            view,
+            if (fav) HapticFeedbackConstantsCompat.CONFIRM else HapticFeedbackConstantsCompat.CLOCK_TICK,
+        )
+    }
     if (!animate || !animatorsEnabled(view.context) || !view.isLaidOut || !view.isShown) {
         view.scaleX = 1f
         view.scaleY = 1f
         tint(ColorStateList.valueOf(target))
         return
     }
-    ViewCompat.performHapticFeedback(
-        view,
-        if (fav) HapticFeedbackConstantsCompat.CONFIRM else HapticFeedbackConstantsCompat.CLOCK_TICK,
-    )
     val fromTint = from?.defaultColor ?: target
     val blend = ArgbEvaluator()
     val fade = ValueAnimator.ofFloat(0f, 1f).apply {

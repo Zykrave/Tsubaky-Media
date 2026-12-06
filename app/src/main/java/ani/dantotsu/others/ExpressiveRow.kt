@@ -239,10 +239,23 @@ class ExpressiveSegmentGroup @JvmOverloads constructor(
         button.iconTint = content
     }
 
+    private val fadeListener = OnButtonCheckedListener { _, id, checked ->
+        findViewById<MaterialButton>(id)?.let { fade(it, checked) }
+    }
+
     init {
-        addOnButtonCheckedListener { _, id, checked ->
-            findViewById<MaterialButton>(id)?.let { fade(it, checked) }
-        }
+        super.addOnButtonCheckedListener(fadeListener)
+    }
+
+    override fun clearOnButtonCheckedListeners() {
+        super.clearOnButtonCheckedListeners()
+        super.addOnButtonCheckedListener(fadeListener)
+    }
+
+    override fun onDetachedFromWindow() {
+        fades.values.forEach { it.cancel() }
+        fades.clear()
+        super.onDetachedFromWindow()
     }
 
     private fun fade(button: MaterialButton, checked: Boolean) {

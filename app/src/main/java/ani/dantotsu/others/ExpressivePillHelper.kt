@@ -50,6 +50,7 @@ internal object ExpressivePillHelper {
         scrubbing: Boolean,
         activeScaleX: Float = 1.12f,
         animate: Boolean = animatorsEnabled(indicator.context),
+        vertical: Boolean = false,
     ) {
         if (!animate) {
             if (!scrubbing) {
@@ -60,9 +61,11 @@ internal object ExpressivePillHelper {
         }
         indicator.animate().cancel()
         if (scrubbing) {
+            val sx = if (vertical) 1.08f else activeScaleX
+            val sy = if (vertical) activeScaleX else 1.08f
             indicator.animate()
-                .scaleX(activeScaleX)
-                .scaleY(1.08f)
+                .scaleX(sx)
+                .scaleY(sy)
                 .setDuration(140L)
                 .setInterpolator(OvershootInterpolator(1.3f))
                 .start()
@@ -143,6 +146,9 @@ internal object ExpressivePillHelper {
     fun popTap(target: View, startScale: Float = 0.85f, durationMs: Long = 210L) {
         if (!animatorsEnabled(target.context)) return
         target.animate().cancel()
+        // If re-tapped mid-morph, settle alpha/translation so cancelling the animator never leaves a ghost label.
+        target.alpha = 1f
+        target.translationY = 0f
         target.scaleX = startScale
         target.scaleY = startScale
         target.animate()

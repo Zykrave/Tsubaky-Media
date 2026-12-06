@@ -397,10 +397,13 @@ class MpvPlaybackEngine(
             try {
                 val duration = mpvClient.getPropertyDouble("duration") ?: return@post
                 val target = duration * percent / 100.0
+                val uncachedTorrentUri = uncachedTorrentSeekUri(op, target)
                 seekIssuedAtMs = android.os.SystemClock.elapsedRealtime()
                 ani.dantotsu.util.Logger.log("MPVSTEP 51 bench seek to ${"%.1f".format(target)}s of ${"%.1f".format(duration)}s")
                 mpvClient.command("seek", target.toString(), "absolute+keyframes")
-                releaseTorrentReadIfUncached(op, target)
+                if (uncachedTorrentUri != null) {
+                    ani.dantotsu.torrent.TorrentSeekSignal.uncachedSeek(uncachedTorrentUri)
+                }
             } catch (e: Exception) {
                 ani.dantotsu.util.Logger.log("MpvPlaybackEngine: bench seek failed: ${e.message}")
             }
@@ -619,9 +622,12 @@ class MpvPlaybackEngine(
             } else {
                 val sec = TimeConverter.msToSeconds(positionMs)
                 try {
+                    val uncachedTorrentUri = uncachedTorrentSeekUri(op, positionMs / 1000.0)
                     seekIssuedAtMs = android.os.SystemClock.elapsedRealtime().coerceAtLeast(1L)
                     mpvClient.command("seek", sec.toString(), "absolute+keyframes")
-                    releaseTorrentReadIfUncached(op, positionMs / 1000.0)
+                    if (uncachedTorrentUri != null) {
+                        ani.dantotsu.torrent.TorrentSeekSignal.uncachedSeek(uncachedTorrentUri)
+                    }
                 } catch (e: Exception) {
                     ani.dantotsu.util.Logger.log("MpvPlaybackEngine: seekTo command failed: ${e.message}")
                 }
@@ -651,9 +657,12 @@ class MpvPlaybackEngine(
                 ani.dantotsu.util.Logger.log("MpvPlaybackEngine: seekRelative offsetMs=$offsetMs -> ${sec}s")
                 try {
                     val fromSec = mpvClient.getPropertyDouble("time-pos")
+                    val uncachedTorrentUri = fromSec?.let { uncachedTorrentSeekUri(op, it + offsetMs / 1000.0) }
                     seekIssuedAtMs = android.os.SystemClock.elapsedRealtime().coerceAtLeast(1L)
                     mpvClient.command("seek", sec.toString(), "relative+keyframes")
-                    if (fromSec != null) releaseTorrentReadIfUncached(op, fromSec + offsetMs / 1000.0)
+                    if (uncachedTorrentUri != null) {
+                        ani.dantotsu.torrent.TorrentSeekSignal.uncachedSeek(uncachedTorrentUri)
+                    }
                 } catch (e: Exception) {
                     ani.dantotsu.util.Logger.log("MpvPlaybackEngine: seekRelative command failed: ${e.message}")
                 }
@@ -666,24 +675,26 @@ class MpvPlaybackEngine(
      * read-ahead request that waits for a missing piece (see TorrentSeekSignal).
      * Unknown cache state does nothing; a seek inside the cache never cuts the read.
      */
-    private fun releaseTorrentReadIfUncached(op: LoadOperation?, targetSec: Double) {
-        val request = op?.request ?: return
-        if (request.sourceClass != PlaybackSourceClass.TORRENT_LOCALHOST) return
+    private fun uncachedTorrentSeekUri(op: LoadOperation?, targetSec: Double): String? {
+        val request = op?.request ?: return null
+        if (request.sourceClass != PlaybackSourceClass.TORRENT_LOCALHOST) return null
         val ranges = try {
-            val state = mpvClient.getPropertyNode("demuxer-cache-state")?.asMap() ?: return
-            val list = state["seekable-ranges"]?.asArray() ?: return
+            val state = mpvClient.getPropertyNode("demuxer-cache-state")?.asMap() ?: return null
+            val list = state["seekable-ranges"]?.asArray() ?: return null
             list.map { node ->
-                val range = node.asMap() ?: return
-                val start = range["start"]?.let { it.asDouble() ?: it.asInt()?.toDouble() } ?: return
-                val end = range["end"]?.let { it.asDouble() ?: it.asInt()?.toDouble() } ?: return
+                val range = node.asMap() ?: return null
+                val start = range["start"]?.let { it.asDouble() ?: it.asInt()?.toDouble() } ?: return null
+                val end = range["end"]?.let { it.asDouble() ?: it.asInt()?.toDouble() } ?: return null
                 start to end
             }
         } catch (_: Exception) {
-            return
+            return null
         }
-        if (ani.dantotsu.torrent.TorrentSeekSignal.needsNewRead(targetSec, ranges)) {
+        return if (ani.dantotsu.torrent.TorrentSeekSignal.needsNewRead(targetSec, ranges)) {
             ani.dantotsu.util.Logger.log("MpvPlaybackEngine: torrent seek to ${"%.1f".format(targetSec)}s outside cache $ranges; releasing relay read")
-            ani.dantotsu.torrent.TorrentSeekSignal.uncachedSeek(request.uri)
+            request.uri
+        } else {
+            null
         }
     }
 

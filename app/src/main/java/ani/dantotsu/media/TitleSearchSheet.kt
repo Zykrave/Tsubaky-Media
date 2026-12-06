@@ -148,9 +148,11 @@ abstract class TitleSearchSheet : BottomSheetDialogFragment() {
 
             init {
                 b.root.setOnTouchListener { _, event ->
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> press.animateToFinalPosition(1f)
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> press.animateToFinalPosition(0f)
+                    if (ani.dantotsu.others.animatorsEnabled(b.root.context)) {
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> press.animateToFinalPosition(1f)
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> press.animateToFinalPosition(0f)
+                        }
                     }
                     false
                 }
@@ -161,7 +163,15 @@ abstract class TitleSearchSheet : BottomSheetDialogFragment() {
                 }
             }
 
+            fun cancelSpring() {
+                press.cancel()
+            }
+
             private fun detach(f: Float) {
+                if (_binding == null) {
+                    press.cancel()
+                    return
+                }
                 val at = bindingAdapterPosition
                 if (at == RecyclerView.NO_POSITION) return
                 corners(at, b.root, f, f)
@@ -169,13 +179,18 @@ abstract class TitleSearchSheet : BottomSheetDialogFragment() {
                 neighbour(at + 1)?.let { corners(at + 1, it, f, 0f) }
             }
 
-            private fun neighbour(at: Int) = binding.titleSearchList.findViewHolderForAdapterPosition(at)?.itemView
+            private fun neighbour(at: Int) = _binding?.titleSearchList?.findViewHolderForAdapterPosition(at)?.itemView
 
             private fun corners(at: Int, view: View, top: Float, bottom: Float) =
                 SettingsCards.detach(view, at == 0, at == itemCount - 1, top, bottom)
         }
 
         override fun getItemCount() = results.size
+
+        override fun onViewRecycled(holder: Holder) {
+            holder.cancelSpring()
+            super.onViewRecycled(holder)
+        }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
             Holder(ItemTitleResultBinding.inflate(LayoutInflater.from(parent.context), parent, false))

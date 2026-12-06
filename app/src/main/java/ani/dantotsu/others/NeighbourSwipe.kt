@@ -85,9 +85,16 @@ class NeighbourSwipe(private val onSwiped: (position: Int) -> Unit) :
         val p = holder.bindingAdapterPosition
         val count = rv.adapter?.itemCount ?: return
         if (p == RecyclerView.NO_POSITION) return
+        (holder.itemView.getTag(R.id.expressive_heart_anim) as? SpringAnimation)?.cancel()
         fun view(i: Int) = rv.findViewHolderForAdapterPosition(i)?.itemView
         val above = view(p - 1)
         val below = view(p + 1)
+        if (!animatorsEnabled(holder.itemView.context)) {
+            SettingsCards.detach(holder.itemView, p == 0, p == count - 1, to, to)
+            above?.let { SettingsCards.detach(it, p - 1 == 0, last = false, topF = 0f, bottomF = to) }
+            below?.let { SettingsCards.detach(it, first = false, last = p + 1 == count - 1, topF = to, bottomF = 0f) }
+            return
+        }
         val property = object : FloatPropertyCompat<View>("detach") {
             var f = 1f - to
             override fun getValue(v: View) = f
@@ -101,11 +108,17 @@ class NeighbourSwipe(private val onSwiped: (position: Int) -> Unit) :
         SpringAnimation(holder.itemView, property, to).apply {
             spring = SpringForce(to).setDampingRatio(DAMPING).setStiffness(STIFFNESS)
             minimumVisibleChange = 0.01f
+            holder.itemView.setTag(R.id.expressive_heart_anim, this)
             start()
         }
     }
 
     private fun spring(view: View, to: Float) {
+        (view.getTag(R.id.chip_row_spring) as? SpringAnimation)?.cancel()
+        if (!animatorsEnabled(view.context)) {
+            view.translationX = to
+            return
+        }
         SpringAnimation(view, SpringAnimation.TRANSLATION_X, to).apply {
             spring = SpringForce(to).setDampingRatio(DAMPING).setStiffness(STIFFNESS)
             view.setTag(R.id.chip_row_spring, this)

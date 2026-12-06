@@ -277,7 +277,8 @@ class TorrentHttpServer(
                 }
             }
             if (!sideRead) activePlanners[streamKey] = planner
-            fun applyWindow(playhead: Int, headFirst: Boolean = false) {
+            val appliedPriorities = HashMap<Int, Priority>()
+            fun applyWindow(playhead: Int, headFirst: Boolean = false, forceReassert: Boolean = false) {
                 if (sideRead) {
                     applySideWindow(playhead)
                     return
@@ -287,8 +288,27 @@ class TorrentHttpServer(
                 try {
                     synchronized(lock) {
                         if (!handle.isValid) return
-                        plan.demote.forEach { handle.piecePriority(it, Priority.IGNORE) }
-                        plan.raise.forEach { (piece, _) -> handle.piecePriority(piece, Priority.TOP_PRIORITY) }
+                        plan.demote.forEach { piece ->
+                            if (forceReassert || appliedPriorities.remove(piece) != null) {
+                                handle.piecePriority(piece, Priority.IGNORE)
+                            }
+                        }
+                        plan.raise.forEachIndexed { idx, (piece, _) ->
+                            if (handle.havePiece(piece)) {
+                                appliedPriorities.remove(piece)
+                                return@forEachIndexed
+                            }
+                            val targetPrio = when {
+                                idx < 3 || piece in protectedTail -> Priority.TOP_PRIORITY
+                                idx < StreamWindowPlanner.CRITICAL_PIECES -> Priority.SIX
+                                headFirst -> Priority.LOW
+                                else -> Priority.DEFAULT
+                            }
+                            if (forceReassert || appliedPriorities[piece] != targetPrio) {
+                                handle.piecePriority(piece, targetPrio)
+                                appliedPriorities[piece] = targetPrio
+                            }
+                        }
                     }
                 } catch (_: Exception) {}
                 deadlineRegistry?.focusPieceWindow(
@@ -296,7 +316,10 @@ class TorrentHttpServer(
                     planner.windowPieces, totalPieces, protectedTail
                 )
                 plan.deadlined(protectedTail).forEach { (piece, deadline) ->
-                    deadlineRegistry?.registerDeadline(piece, clientSessionId, deadline.toLong())
+                    val alreadyHave = synchronized(lock) { handle.isValid && handle.havePiece(piece) }
+                    if (!alreadyHave) {
+                        deadlineRegistry?.registerDeadline(piece, clientSessionId, deadline.toLong())
+                    }
                 }
             }
             // Head-first: until the read has its first piece, only that piece, the next two
@@ -352,7 +375,7 @@ class TorrentHttpServer(
                         // Re-assert the window while waiting: a prioritizeFiles call for another
                         // file of this torrent resets every piece priority, and this piece would
                         // otherwise sit at IGNORE until the stall give-up.
-                        if (waitedMs % REASSERT_MS == 0L) applyWindow(p, headFirst = p == firstPiece && !firstPieceIn)
+                        if (waitedMs % REASSERT_MS == 0L) applyWindow(p, headFirst = p == firstPiece && !firstPieceIn, forceReassert = true)
                         if (reannounceLimiter.shouldReannounce(fileKey, waitedMs, System.currentTimeMillis())) {
                             try { synchronized(lock) { if (handle.isValid) handle.forceReannounce() } } catch (_: Exception) {}
                         }
@@ -506,14 +529,9 @@ class TorrentHttpServer(
      */
     fun releaseBlockedRead(hash: String, fileIndex: Int) {
         val key = Pair(hash.uppercase(), fileIndex)
-        val socket = blockedOwners[key] ?: return
-        Thread({
-            try { Thread.sleep(100) } catch (_: InterruptedException) {}
-            if (blockedOwners.remove(key, socket)) {
-                Logger.log("TorrentHttpServer: released a blocked read for a seek")
-                try { socket.close() } catch (_: Exception) {}
-            }
-        }, "TorrentHttpServer-SeekRelease").apply { isDaemon = true }.start()
+        val socket = blockedOwners.remove(key) ?: return
+        Logger.log("TorrentHttpServer: released a blocked read for a seek")
+        try { socket.close() } catch (_: Exception) {}
     }
 
     /** Torrents with a request being served right now (player stream or download). */

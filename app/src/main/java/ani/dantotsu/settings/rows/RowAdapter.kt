@@ -263,6 +263,12 @@ class RowAdapter(
                     val next = snap(prev + by, kind.from, kind.to, kind.step)
                     kind.set(host, next)
                     val direction = if (next != prev) (if (by > 0f) 1 else -1) else 0
+                    if (direction != 0) {
+                        androidx.core.view.ViewCompat.performHapticFeedback(
+                            b.rowValue,
+                            androidx.core.view.HapticFeedbackConstantsCompat.CLOCK_TICK,
+                        )
+                    }
                     show(direction)
                 }
                 repeatOnHold(b.rowMinus) { step(-kind.step) }
@@ -303,6 +309,10 @@ class RowAdapter(
                     if (!isChecked) return@addOnButtonCheckedListener
                     val index = group.findViewById<View>(checkedId)?.tag as? Int ?: return@addOnButtonCheckedListener
                     if (index != kind.get()) {
+                        androidx.core.view.ViewCompat.performHapticFeedback(
+                            group,
+                            androidx.core.view.HapticFeedbackConstantsCompat.CLOCK_TICK,
+                        )
                         kind.set(host, index)
                         setSummary(b, context, row)
                     }
