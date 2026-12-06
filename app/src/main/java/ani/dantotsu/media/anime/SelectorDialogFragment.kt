@@ -553,7 +553,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                             val subtitles = extractor.subtitles
                             val subtitlesToDownload: MutableList<Pair<String, String>> = mutableListOf()
                             subtitles.forEach {
-                                if(it.language in selectedSubtitles || selectedSubtitles.isEmpty()){
+                                if (it.language in selectedSubtitles) {
                                     subtitlesToDownload.add(Pair(it.file.url, it.language))
                                 }
                             }
@@ -561,7 +561,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                             val audioTracks = extractor.audioTracks
                             val audioTracksToDownload: MutableList<Pair<String, String>> = mutableListOf()
                             audioTracks.forEach {
-                                if(it.lang in selectedAudioTracks || selectedAudioTracks.isEmpty()){
+                                if (it.lang in selectedAudioTracks) {
                                     audioTracksToDownload.add(Pair(it.url, it.lang))
                                 }
                             }
@@ -2178,7 +2178,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                             it.forEachIndexed { index, isChecked ->
                                 val audioName = extractor.audioTracks[index].lang
                                 if (isChecked) {
-                                    selectedAudioTracks.add(audioName)
+                                    if (!selectedAudioTracks.contains(audioName)) selectedAudioTracks.add(audioName)
                                 } else {
                                     selectedAudioTracks.remove(audioName)
                                 }

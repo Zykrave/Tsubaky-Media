@@ -649,6 +649,8 @@ class DynamicMangaParser(extension: MangaExtension.Installed) : MangaParser() {
         return try {
             val res = try {
                 source.getSearchManga(1, query, source.getFilterList())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 if (source is CatalogueSource) {
                     source.fetchSearchManga(1, query, source.getFilterList()).awaitSingle()
@@ -664,6 +666,8 @@ class DynamicMangaParser(extension: MangaExtension.Installed) : MangaParser() {
                 snackString("Failed to bypass Cloudflare")
             }
             emptyList()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.log("General exception in search: $e")
             emptyList()

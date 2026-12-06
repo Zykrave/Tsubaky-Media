@@ -743,10 +743,15 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener, ani.danto
         }
     }
 
+    override fun onDestroyView() {
+        runCatching { requireContext().unregisterReceiver(downloadStatusReceiver) }
+        super.onDestroyView()
+        _binding = null
+    }
+
     override fun onDestroy() {
         model.mangaReadSources?.flushText()
         super.onDestroy()
-        requireContext().unregisterReceiver(downloadStatusReceiver)
     }
 
     private var state: Parcelable? = null

@@ -182,13 +182,13 @@ abstract class AnimeParser : BaseParser() {
     override fun saveShowResponse(mediaId: Int, response: ShowResponse?, selected: Boolean) {
         if (response != null) {
             checkIfVariablesAreEmpty()
-            setUserText(
-                "${
-                    if (selected) currContext()!!.getString(R.string.source_selected) else currContext()!!.getString(
-                        R.string.found
-                    )
-                }: ${response.name}"
-            )
+            val ctx = currContext()
+            val label = if (selected) {
+                ctx?.getString(R.string.source_selected) ?: "Selected"
+            } else {
+                ctx?.getString(R.string.found) ?: "Found"
+            }
+            setUserText("$label: ${response.name}")
             val dub = if (isDubAvailableSeparately()) "_${if (selectDub) "dub" else "sub"}" else ""
             PrefManager.setCustomVal("${saveName}${dub}_$mediaId", response)
         }

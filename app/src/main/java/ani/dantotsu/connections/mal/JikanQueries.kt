@@ -56,6 +56,8 @@ class JikanQueries {
                         return parsed
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Try next fallback URL in chain
             }

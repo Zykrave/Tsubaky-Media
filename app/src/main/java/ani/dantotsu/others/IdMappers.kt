@@ -130,7 +130,7 @@ data class AnimeId(
     val malId: Int?
         get() = when (val el = malIdElement) {
             is JsonPrimitive -> el.intOrNull
-            is JsonArray -> el.firstOrNull()?.jsonPrimitive?.intOrNull
+            is JsonArray -> (el.firstOrNull() as? JsonPrimitive)?.intOrNull
             else -> null
         }
     /**
@@ -147,7 +147,7 @@ data class AnimeId(
     val imdbId: String?
         get() = when (val el = imdbIdElement) {
             is JsonPrimitive -> el.contentOrNull
-            is JsonArray -> el.firstOrNull()?.jsonPrimitive?.contentOrNull
+            is JsonArray -> (el.firstOrNull() as? JsonPrimitive)?.contentOrNull
             else -> null
         }
 }

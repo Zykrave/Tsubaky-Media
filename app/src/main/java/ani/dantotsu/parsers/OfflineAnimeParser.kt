@@ -38,15 +38,16 @@ class OfflineAnimeParser : AnimeParser() {
         val episodes = mutableListOf<Episode>()
         if (directory?.exists() == true) {
             directory.listFiles().forEach {
+                val name = it.name ?: return@forEach
                 //put the title and episdode number in the extra data
                 val extraData = mutableMapOf<String, String>()
                 extraData["title"] = animeLink
-                extraData["episode"] = it.name!!
+                extraData["episode"] = name
                 if (it.isDirectory) {
                     val episode = Episode(
-                        it.name!!,
-                        getTaskName(animeLink, it.name!!),
-                        it.name,
+                        name,
+                        getTaskName(animeLink, name),
+                        name,
                         null,
                         null,
                         extra = extraData,

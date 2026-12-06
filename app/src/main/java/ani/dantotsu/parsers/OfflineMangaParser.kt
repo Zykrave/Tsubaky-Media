@@ -30,16 +30,16 @@ class OfflineMangaParser : MangaParser() {
         //get all of the folder names and add them to the list
         val chapters = mutableListOf<MangaChapter>()
         if (directory?.exists() == true) {
-            var fileNames = directory.listFiles().filter { it.isDirectory }.map { it.name }
-            fileNames.forEach {
+            val fileNames = directory.listFiles().filter { it.isDirectory }.mapNotNull { it.name }
+            fileNames.forEach { name ->
                 val scanlator = downloadManager.mangaDownloadedTypes.find { items ->
                     items.titleName == mangaLink &&
-                            items.chapterName == it
+                            items.chapterName == name
                 }?.scanlator?.trim()?.takeIf { it.isNotBlank() } ?: "Unknown"
                 val chapter = MangaChapter(
-                    it!!,
-                    "$mangaLink/$it",
-                    it,
+                    name,
+                    "$mangaLink/$name",
+                    name,
                     null,
                     scanlator,
                     SChapter.create()

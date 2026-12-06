@@ -91,26 +91,34 @@ class LocalFragment : Fragment(), OfflineAnimeSearchListener, ani.dantotsu.other
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
-            requireContext().contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-            val docFile = androidx.documentfile.provider.DocumentFile.fromTreeUri(requireContext(), uri)
-            var localDir = docFile?.findFile("local")
-            if (localDir == null) {
-                localDir = docFile?.createDirectory("local")
+            val ctx = context ?: return@registerForActivityResult
+            val appCtx = ctx.applicationContext
+            runCatching {
+                appCtx.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
             }
-            localDir?.findFile("anime") ?: localDir?.createDirectory("anime")
-            localDir?.findFile("manga") ?: localDir?.createDirectory("manga")
-            localDir?.findFile("novel") ?: localDir?.createDirectory("novel")
-            localDir?.findFile(".nomedia") ?: localDir?.createFile("", ".nomedia")
+            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                val docFile = androidx.documentfile.provider.DocumentFile.fromTreeUri(appCtx, uri)
+                var localDir = docFile?.findFile("local")
+                if (localDir == null) {
+                    localDir = docFile?.createDirectory("local")
+                }
+                localDir?.findFile("anime") ?: localDir?.createDirectory("anime")
+                localDir?.findFile("manga") ?: localDir?.createDirectory("manga")
+                localDir?.findFile("novel") ?: localDir?.createDirectory("novel")
+                localDir?.findFile(".nomedia") ?: localDir?.createFile("", ".nomedia")
 
-            PrefManager.setVal(PrefName.LocalDir, uri.toString())
-            animeDownloadsCache = null
-            mangaDownloadsCache = null
-            novelDownloadsCache = null
-            snackString("Master 'local' folder selected/created! Place anime, manga, and novels in their respective subfolders and refresh.")
-            scanLocal()
+                PrefManager.setVal(PrefName.LocalDir, uri.toString())
+                animeDownloadsCache = null
+                mangaDownloadsCache = null
+                novelDownloadsCache = null
+                withContext(Dispatchers.Main) {
+                    snackString("Master 'local' folder selected/created! Place anime, manga, and novels in their respective subfolders and refresh.")
+                    if (isAdded) scanLocal()
+                }
+            }
         }
     }
 

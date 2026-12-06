@@ -217,7 +217,8 @@ class NovelReadFragment : Fragment(),
         if (media.format == "LOCAL" || media.format == "LOCAL_NOVEL" || novel.link.startsWith("content://") || novel.link.startsWith("file://")) return true
 
         val downloadsManager = Injekt.get<DownloadsManager>()
-        val isIndexed = downloadsManager.novelDownloadedTypes.any {
+        // Keep downloadedCheck strictly in-memory so onBindViewHolder never runs SAF Binder I/O on Main.
+        return downloadsManager.novelDownloadedTypes.any {
             (it.titleName.equals(media.mainName(), ignoreCase = true) ||
              it.titleName.equals(media.name, ignoreCase = true) ||
              it.titleName.equals(media.nameRomaji, ignoreCase = true) ||
@@ -225,16 +226,6 @@ class NovelReadFragment : Fragment(),
             (it.chapterName.equals(novel.name, ignoreCase = true) ||
              it.chapterName.equals(novel.name.findValidName(), ignoreCase = true))
         }
-        if (isIndexed) return true
-
-        val titleToSearch = novel.extra?.get("title") ?: media.mainName()
-        val dir = DownloadsManager.findSubDirectory(
-            context ?: currContext()!!,
-            MediaType.NOVEL,
-            titleToSearch,
-            novel.name
-        )
-        return dir != null && (dir.findFile("0.epub") != null || dir.listFiles().any { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true })
     }
 
     override fun deleteDownload(novel: ShowResponse) {
@@ -486,14 +477,14 @@ class NovelReadFragment : Fragment(),
                     isRefreshing = false
                     return@setOnRefreshListener
                 }
-                lifecycleScope.launch(Dispatchers.IO) {
+                viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                     val offline = !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
                     if (offline && media.format != "LOCAL") {
-                        media.selected!!.sourceIndex = model.novelSources.list.lastIndex
+                        media.selected?.sourceIndex = model.novelSources.list.lastIndex.coerceAtLeast(0)
                     }
                     model.loadNovelChapters(media, source, invalidate = true)
                     withContext(Dispatchers.Main) {
-                        binding.mediaSourceSwipeRefresh.isRefreshing = false
+                        _binding?.mediaSourceSwipeRefresh?.isRefreshing = false
                     }
                 }
             }
@@ -552,9 +543,12 @@ class NovelReadFragment : Fragment(),
                             model.loadNovelChapters(media, source)
                         }
                     } else {
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            search(searchQuery, source, auto = sel?.server == null || isLocal)
-                        }, 100)
+                        viewLifecycleOwner.lifecycleScope.launch {
+                            kotlinx.coroutines.delay(100)
+                            if (isAdded && _binding != null) {
+                                search(searchQuery, source, auto = sel?.server == null || isLocal)
+                            }
+                        }
                     }
                 }
             }
@@ -675,9 +669,14 @@ class NovelReadFragment : Fragment(),
         return _binding?.root
     }
 
+    override fun onDestroyView() {
+        runCatching { requireContext().unregisterReceiver(downloadStatusReceiver) }
+        super.onDestroyView()
+        _binding = null
+    }
+
     override fun onDestroy() {
         model.mangaReadSources?.flushText()
-        requireContext().unregisterReceiver(downloadStatusReceiver)
         super.onDestroy()
     }
 

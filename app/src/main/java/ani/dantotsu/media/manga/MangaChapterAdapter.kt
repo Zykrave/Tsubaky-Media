@@ -195,7 +195,15 @@ class MangaChapterAdapter(
     inner class ChapterListViewHolder(val binding: ItemChapterListBinding) :
         RecyclerView.ViewHolder(binding.root) {
         private val activeCoroutines = mutableSetOf<String>()
+        private var pendingDeleteIconRunnable: Runnable? = null
+
+        fun cancelPendingIconSwap() {
+            pendingDeleteIconRunnable?.let { binding.itemDownload.removeCallbacks(it) }
+            pendingDeleteIconRunnable = null
+        }
+
         fun bind(chapterNumber: String, progress: String?) {
+            cancelPendingIconSwap()
             if (progress != null) {
                 binding.itemChapterTitle.visibility = View.VISIBLE
                 binding.itemChapterTitle.text = "$progress"
@@ -221,10 +229,14 @@ class MangaChapterAdapter(
                 // Show checkmark
                 binding.itemDownload.setImageResource(R.drawable.ic_circle_check)
                 binding.itemDownload.contentDescription = binding.root.context.getString(R.string.delete)
-                binding.itemDownload.postDelayed({
-                    binding.itemDownload.setImageResource(R.drawable.ic_round_delete_24)
-                    binding.itemDownload.rotation = 0f
-                }, 1000)
+                val swap = Runnable {
+                    if (downloadedChapters.contains(chapterNumber)) {
+                        binding.itemDownload.setImageResource(R.drawable.ic_round_delete_24)
+                        binding.itemDownload.rotation = 0f
+                    }
+                }
+                pendingDeleteIconRunnable = swap
+                binding.itemDownload.postDelayed(swap, 1000)
             } else {
                 // Show download icon
                 binding.itemDownload.setImageResource(R.drawable.ic_download_24)
@@ -399,6 +411,13 @@ class MangaChapterAdapter(
                 }
             }
         }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder is ChapterListViewHolder) {
+            holder.cancelPendingIconSwap()
+        }
+        super.onViewRecycled(holder)
     }
 
     val layoutType: Int get() = type

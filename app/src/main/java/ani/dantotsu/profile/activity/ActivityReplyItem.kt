@@ -99,7 +99,9 @@ class ActivityReplyItem(
                         withContext(Dispatchers.Main) {
                             if (res) {
                                 snackString(R.string.reply_deleted)
-                                parentAdapter.remove(this@ActivityReplyItem)
+                                if (parentAdapter.getAdapterPosition(this@ActivityReplyItem) != -1) {
+                                    parentAdapter.remove(this@ActivityReplyItem)
+                                }
                             } else {
                                 snackString(R.string.reply_delete_failed)
                             }

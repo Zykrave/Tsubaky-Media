@@ -977,12 +977,11 @@ class AnilistQueries {
                     removedMedia.add(media)
                 }
             }
-            @Suppress("UNCHECKED_CAST")
-            val list = PrefManager.getNullableCustomVal(
+            val list = (PrefManager.getNullableCustomVal(
                 "continue${type}List",
                 listOf<Int>(),
                 List::class.java
-            ) as List<Int>
+            ) as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toInt() }
             if (list.isNotEmpty()) {
                 list.reversed().forEach { id ->
                     subMap[id]?.let { returnArray.add(it) }
@@ -1208,7 +1207,7 @@ class AnilistQueries {
             "continueMangaList",
             "continueMangaPlannedList"
         ).flatMap {
-            PrefManager.getNullableCustomVal(it, listOf<Int>(), List::class.java) as List<*>
+            (PrefManager.getNullableCustomVal(it, listOf<Int>(), List::class.java) as? List<*>).orEmpty()
         }
 
         val hiddenList = removedMedia.distinctBy { it.id }
@@ -1631,15 +1630,15 @@ class AnilistQueries {
         hd: Boolean = false,
         adultOnly: Boolean = false
     ): AniMangaSearchResults? {
-        val variables = """{"type":"$type","isAdult":$isAdult
-            ${if (adultOnly) ""","isAdult":true""" else ""}
+        val effectiveAdult = if (adultOnly) true else isAdult
+        val variables = """{"type":"$type","isAdult":$effectiveAdult
             ${if (onList != null) ""","onList":$onList""" else ""}
             ${if (page != null) ""","page":"$page"""" else ""}
             ${if (id != null) ""","id":"$id"""" else ""}
             ${if (type == "ANIME" && seasonYear != null) ""","seasonYear":"$seasonYear"""" else ""}
             ${if (type == "MANGA" && startYear != null) ""","yearGreater":${startYear}0000,"yearLesser":${startYear + 1}0000""" else ""}
             ${if (season != null) ""","season":"$season"""" else ""}
-            ${if (search != null) ""","search":"$search"""" else ""}
+            ${if (search != null) ""","search":"${escapeGraphqlString(search)}"""" else ""}
             ${if (source != null) ""","source":"$source"""" else ""}
             ${if (sort != null) ""","sort":"$sort"""" else ""}
             ${if (status != null) ""","status":"$status"""" else ""}
@@ -1730,13 +1729,28 @@ class AnilistQueries {
         return null
     }
 
+    private fun escapeGraphqlString(value: String): String =
+        buildString(value.length + 8) {
+            for (ch in value) {
+                when (ch) {
+                    '\\' -> append("\\\\")
+                    '"' -> append("\\\"")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> append(ch)
+                }
+            }
+        }
+
     suspend fun searchCharacters(page: Int, search: String?): CharacterSearchResults? {
         if (search.isNullOrBlank()) return null
+        val escapedSearch = escapeGraphqlString(search)
         val query = """
            {
              Page(page: $page, perPage: $ITEMS_PER_PAGE) {
                $standardPageInformation
-               characters(search: "$search") {
+               characters(search: "$escapedSearch") {
                   ${characterInformation(false)}
                }
              }
@@ -1778,11 +1792,12 @@ class AnilistQueries {
 
     suspend fun searchStudios(page: Int, search: String?): StudioSearchResults? {
         if (search.isNullOrBlank()) return null
+        val escapedSearch = escapeGraphqlString(search)
         val query = """
            {
              Page(page: $page, perPage: $ITEMS_PER_PAGE) {
                $standardPageInformation
-               studios(search: "$search") {
+               studios(search: "$escapedSearch") {
                   ${studioInformation(1, 1)}
                }
              }
@@ -1819,11 +1834,12 @@ class AnilistQueries {
 
     suspend fun searchStaff(page: Int, search: String?): StaffSearchResults? {
         if (search.isNullOrBlank()) return null
+        val escapedSearch = escapeGraphqlString(search)
         val query = """
            {
              Page(page: $page, perPage: $ITEMS_PER_PAGE) {
                $standardPageInformation
-               staff(search: "$search") {
+               staff(search: "$escapedSearch") {
                   ${staffInformation(1, 1)}
                }
              }
@@ -1860,11 +1876,13 @@ class AnilistQueries {
     }
 
     suspend fun searchUsers(page: Int, search: String?): UserSearchResults? {
+        if (search.isNullOrBlank()) return null
+        val escapedSearch = escapeGraphqlString(search)
         val query = """
            {
              Page(page: $page, perPage: $ITEMS_PER_PAGE) {
                $standardPageInformation
-               users(search: "$search") {
+               users(search: "$escapedSearch") {
                   ${userInformation()}
                }
              }
@@ -2435,8 +2453,9 @@ Page(page:$page,perPage:50) {
     }
 
     private suspend fun getUserId(username: String): Int? {
+        val escapedUsername = escapeGraphqlString(username)
         return executeQuery<Query.User>(
-            """{User(name:"$username"){id}}""",
+            """{User(name:"$escapedUsername"){id}}""",
             force = true
         )?.data?.user?.id
     }

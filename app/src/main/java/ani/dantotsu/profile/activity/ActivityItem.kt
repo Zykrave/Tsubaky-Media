@@ -123,7 +123,9 @@ class ActivityItem(
                         withContext(Dispatchers.Main) {
                             if (res) {
                                 snackString(R.string.activity_deleted)
-                                parentAdapter.remove(this@ActivityItem)
+                                if (parentAdapter.getAdapterPosition(this@ActivityItem) != -1) {
+                                    parentAdapter.remove(this@ActivityItem)
+                                }
                                 onDeleted(activity.id)
                             } else {
                                 snackString(R.string.activity_delete_failed)

@@ -138,10 +138,11 @@ abstract class MangaReadSources : BaseSources() {
 
 abstract class NovelReadSources : BaseSources() {
     override operator fun get(i: Int): NovelParser? {
-        return if (list.isNotEmpty()) {
-            (list.getOrNull(i) ?: list[0]).get.value as NovelParser
+        val snapshot = list
+        return if (snapshot.isNotEmpty()) {
+            (snapshot.getOrNull(i) ?: snapshot[0]).get.value as? NovelParser ?: EmptyNovelParser()
         } else {
-            return EmptyNovelParser()
+            EmptyNovelParser()
         }
     }
 

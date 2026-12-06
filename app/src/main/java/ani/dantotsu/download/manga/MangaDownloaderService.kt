@@ -497,7 +497,9 @@ class MangaDownloaderService : Service() {
                     )
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
+                } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
                     Logger.log("MangaDownloaderService: unexpected chapter delete error: ${e.message}")
                     MangaChapterDeleteResult.Failed(
                         "unexpected chapter delete error: ${e.javaClass.simpleName}"
@@ -551,7 +553,9 @@ class MangaDownloaderService : Service() {
                     )
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
+                } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
                     Logger.log("MangaDownloaderService: unexpected title delete error: ${e.message}")
                     MangaChapterDeleteResult.Failed(
                         "unexpected title delete error: ${e.javaClass.simpleName}"
@@ -585,7 +589,9 @@ class MangaDownloaderService : Service() {
                     )
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
+                } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
                     Logger.log("MangaDownloaderService: unexpected purge error: ${e.message}")
                     MangaChapterDeleteResult.Failed(
                         "unexpected purge error: ${e.javaClass.simpleName}"
@@ -803,8 +809,8 @@ class MangaDownloaderService : Service() {
                 }
                 outputDir.deleteRecursively(this@MangaDownloaderService, true)
 
-                var farthest = 0
-                var downloadedBytes = 0L
+                val farthest = java.util.concurrent.atomic.AtomicInteger(0)
+                val downloadedBytes = java.util.concurrent.atomic.AtomicLong(0L)
                 for ((index, image) in task.imageData.withIndex()) {
                     if (deferredMap.size >= task.simultaneousDownloads) {
                         deferredMap.values.awaitAll()
@@ -835,22 +841,22 @@ class MangaDownloaderService : Service() {
                         }
 
                         val writtenBytes = saveToDisk("${index.ofLength(3)}.jpg", outputDir, bitmap)
-                        downloadedBytes += writtenBytes
-                        farthest++
+                        val totalBytesNow = downloadedBytes.addAndGet(writtenBytes)
+                        val completedPages = farthest.incrementAndGet()
 
-                        builder.setProgress(task.imageData.size, farthest, false)
+                        builder.setProgress(task.imageData.size, completedPages, false)
 
                         val estimatedTotalBytes = SizeFormatter.estimateTotalBytesByFraction(
-                            downloadedBytes,
-                            farthest,
+                            totalBytesNow,
+                            completedPages,
                             task.imageData.size
                         )
-                        val progressPercent = farthest * 100 / task.imageData.size
+                        val progressPercent = completedPages * 100 / task.imageData.size
                         MangaServiceDataSingleton.progress["${task.title}_${task.chapter}"] = progressPercent
                         broadcastDownloadProgress(
                             task.uniqueName,
                             progressPercent,
-                            downloadedBytes,
+                            totalBytesNow,
                             estimatedTotalBytes
                         )
                         if (notifi) {
@@ -943,6 +949,8 @@ class MangaDownloaderService : Service() {
                     }
                 )
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.log("Exception while downloading file: ${e.message}")
             snackString("Exception while downloading file: ${e.message}")
@@ -1042,7 +1050,9 @@ class MangaDownloaderService : Service() {
                     }
                 }
                 return@withContext file.uri.toString()
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
                 e.printStackTrace()
                 withContext(Dispatchers.Main) {
                     Toast.makeText(
