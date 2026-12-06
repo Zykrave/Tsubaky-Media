@@ -348,6 +348,7 @@ class AnimePageAdapter : RecyclerView.Adapter<AnimePageAdapter.AnimePageViewHold
         val rescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
         val avatarUrl = if (rescueMode) MAL.avatar else Anilist.avatar
         if (avatarUrl != null && ready.value == true) {
+            trendingBinding.userAvatar.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             trendingBinding.userAvatar.loadImage(avatarUrl)
             trendingBinding.userAvatar.imageTintList = null
             ani.dantotsu.bottomBarOrNull?.refreshAccount()

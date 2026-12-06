@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Pure JVM tests for [AnilistRateLimiter], header parsing, pacing, 429 retry bounds,
@@ -295,5 +296,56 @@ class AnilistRateLimiterTest {
         job.cancel()
         job.join()
         assertTrue(caughtCancel)
+    }
+
+    @Test
+    fun `countdown seconds and next tick delay step cleanly every second`() {
+        val target = 1_060_000L
+        assertEquals(60L, rateLimitCountdownSeconds(target, 1_000_000L))
+        assertEquals(1_000L, rateLimitNextTickDelayMs(target, 1_000_000L))
+
+        // Mid-second: 59.35s left still displays 60s, and next tick lands cleanly at 59.00s (350ms later)
+        assertEquals(60L, rateLimitCountdownSeconds(target, 1_000_650L))
+        assertEquals(350L, rateLimitNextTickDelayMs(target, 1_000_650L))
+
+        assertEquals(59L, rateLimitCountdownSeconds(target, 1_001_000L))
+        assertEquals(1_000L, rateLimitNextTickDelayMs(target, 1_001_000L))
+
+        assertEquals(1L, rateLimitCountdownSeconds(target, 1_059_500L))
+        assertEquals(500L, rateLimitNextTickDelayMs(target, 1_059_500L))
+
+        assertEquals(0L, rateLimitCountdownSeconds(target, 1_060_000L))
+        assertEquals(0L, rateLimitNextTickDelayMs(target, 1_060_000L))
+        assertEquals(0L, rateLimitCountdownSeconds(target, 1_065_000L))
+    }
+
+    @Test
+    fun `cancelling last waiter after retryAt clears waiting banner state`() = runBlocking {
+        val now = AtomicLong(1_000_000L)
+        val enteredSleep = CompletableDeferred<Unit>()
+        val limiter = AnilistRateLimiter(
+            nowMs = { now.get() },
+            sleeper = {
+                enteredSleep.complete(Unit)
+                delay(60_000L)
+            },
+        )
+        limiter.externalBlockedUntilMs = 1_010_000L
+
+        val job = launch {
+            try {
+                limiter.execute(isMutation = false) {
+                    AnilistHttpResponse(code = 200, text = "{}")
+                }
+            } catch (_: CancellationException) {
+                // expected
+            }
+        }
+        enteredSleep.await()
+        assertTrue(limiter.state.value.waiting)
+        now.set(1_010_000L)
+        job.cancel()
+        job.join()
+        assertFalse(limiter.state.value.waiting)
     }
 }

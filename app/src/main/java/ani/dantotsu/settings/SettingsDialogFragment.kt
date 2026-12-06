@@ -246,8 +246,13 @@ class SettingsDialogFragment : BottomSheetDialogFragment() {
         binding.settingsLogout.isVisible = signedIn
         binding.settingsUsername.text = if (rescue) MAL.username ?: "MAL User" else Anilist.username
         val avatar = (if (rescue) MAL.avatar else Anilist.avatar).takeIf { signedIn }
-        if (avatar.isNullOrEmpty()) binding.settingsUserAvatar.setImageResource(R.drawable.ic_round_person_24)
-        else binding.settingsUserAvatar.loadImage(avatar)
+        if (avatar.isNullOrEmpty()) {
+            binding.settingsUserAvatar.scaleType = android.widget.ImageView.ScaleType.CENTER
+            binding.settingsUserAvatar.setImageResource(R.drawable.ic_round_person_24)
+        } else {
+            binding.settingsUserAvatar.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            binding.settingsUserAvatar.loadImage(avatar)
+        }
     }
 
     private fun open(intent: Intent) {

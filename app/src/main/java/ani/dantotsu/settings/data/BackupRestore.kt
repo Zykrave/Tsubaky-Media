@@ -17,8 +17,10 @@ import ani.dantotsu.settings.saving.internal.PreferenceKeystore
 import ani.dantotsu.settings.saving.internal.PreferencePackager
 import ani.dantotsu.settings.saving.internal.wrapBackupEnvelope
 import ani.dantotsu.toast
+import ani.dantotsu.util.AlertDialogBuilder
 import ani.dantotsu.util.Logger
 import ani.dantotsu.util.customAlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * One backup and restore path for every screen that offers it.
@@ -178,7 +180,7 @@ object BackupRestore {
         val box = dialogView.userAgentTextBox
         box.hint = activity.getString(R.string.label_password)
         box.setSingleLine()
-        val dialog = AlertDialog.Builder(activity, R.style.MyPopup)
+        val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(
                 activity.getString(if (confirming) R.string.backup_password_confirm else R.string.enter_password)
             )
@@ -215,7 +217,11 @@ object BackupRestore {
         dialogView.subtitle.text = activity.getString(
             if (exporting) R.string.backup_password_hint else R.string.enter_password_to_decrypt_file
         )
+        AlertDialogBuilder.prepareExpressiveWindow(activity, dialog)
+        dialog.setOnShowListener {
+            AlertDialogBuilder.styleExpressiveDialog(activity, dialog, hasCustomView = true)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submit() }
+        }
         dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submit() }
     }
 }

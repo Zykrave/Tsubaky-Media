@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
@@ -18,6 +19,20 @@ data class AnilistRateLimitState(
     val retryAtEpochMs: Long = 0L,
     val exhausted: Boolean = false,
 )
+
+/** Whole seconds left until [retryAtEpochMs], rounded up so 0.1s..1.0s reads as 1s and <= 0 reads as 0. */
+fun rateLimitCountdownSeconds(retryAtEpochMs: Long, nowMs: Long): Long {
+    val diff = retryAtEpochMs - nowMs
+    return if (diff > 0L) (diff + 999L) / 1000L else 0L
+}
+
+/** Delay in milliseconds until the displayed second in [rateLimitCountdownSeconds] drops by 1. */
+fun rateLimitNextTickDelayMs(retryAtEpochMs: Long, nowMs: Long): Long {
+    val diff = retryAtEpochMs - nowMs
+    if (diff <= 0L) return 0L
+    val remainder = diff % 1000L
+    return if (remainder == 0L) 1_000L else remainder
+}
 
 /** Minimal HTTP response envelope passed through [AnilistRateLimiter]. */
 data class AnilistHttpResponse(
@@ -159,6 +174,7 @@ class AnilistRateLimiter(
 ) {
     private val semaphore = Semaphore(maxConcurrency.coerceAtLeast(1))
     private val stateMutex = Mutex()
+    private val activeWaiters = AtomicInteger(0)
 
     private val _state = MutableStateFlow(AnilistRateLimitState())
     val state: StateFlow<AnilistRateLimitState> = _state.asStateFlow()
@@ -240,7 +256,14 @@ class AnilistRateLimiter(
                     retryAtEpochMs = blockedUntil,
                     exhausted = false,
                 )
-                sleeper(waitMs)
+                activeWaiters.incrementAndGet()
+                try {
+                    sleeper(waitMs)
+                } finally {
+                    if (activeWaiters.decrementAndGet() == 0 && _state.value.waiting && nowMs() >= _state.value.retryAtEpochMs) {
+                        _state.value = AnilistRateLimitState()
+                    }
+                }
                 totalWaitedMs += waitMs
                 continue
             }
@@ -364,7 +387,14 @@ class AnilistRateLimiter(
                         exhausted = false,
                     )
                 }
-                sleeper(longPacingSleepMs)
+                activeWaiters.incrementAndGet()
+                try {
+                    sleeper(longPacingSleepMs)
+                } finally {
+                    if (activeWaiters.decrementAndGet() == 0 && _state.value.waiting && nowMs() >= _state.value.retryAtEpochMs) {
+                        _state.value = AnilistRateLimitState()
+                    }
+                }
                 totalWaitedMs += longPacingSleepMs
                 // If we waited for a 0-remaining window reset, clear stale remaining so we can dispatch.
                 val resetTarget = resetAtMs

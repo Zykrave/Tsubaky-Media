@@ -62,6 +62,9 @@ import ani.dantotsu.util.customAlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -799,22 +802,34 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         // Quiet inline status while AniList rate-limits or retries in the background.
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                Anilist.rateLimitState.collect { state ->
-                    val b = _binding ?: return@collect
+                Anilist.rateLimitState.collectLatest { state ->
+                    val b = _binding ?: return@collectLatest
                     val inRescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
                     val showBanner = !inRescueMode && (state.waiting || state.exhausted)
                     b.homeRateLimitBanner.isVisible = showBanner
-                    if (showBanner) {
-                        val remainingSec = ((state.retryAtEpochMs - System.currentTimeMillis() + 999L) / 1000L).coerceAtLeast(0L)
-                        b.homeRateLimitProgress.isVisible = state.waiting
-                        b.homeRateLimitText.text = when {
-                            state.waiting && remainingSec > 0L ->
-                                getString(R.string.anilist_rate_limit_waiting, remainingSec)
-                            state.waiting ->
-                                getString(R.string.anilist_rate_limit_waiting_short)
-                            else ->
-                                getString(R.string.anilist_rate_limit_exhausted)
+                    if (!showBanner) return@collectLatest
+                    b.homeRateLimitProgress.isVisible = state.waiting
+                    if (!state.waiting) {
+                        b.homeRateLimitText.text = getString(R.string.anilist_rate_limit_exhausted)
+                        return@collectLatest
+                    }
+                    while (isActive) {
+                        val now = System.currentTimeMillis()
+                        val remainingSec = ani.dantotsu.connections.anilist.rateLimitCountdownSeconds(
+                            state.retryAtEpochMs,
+                            now,
+                        )
+                        b.homeRateLimitText.text = if (remainingSec > 0L) {
+                            getString(R.string.anilist_rate_limit_waiting, remainingSec)
+                        } else {
+                            getString(R.string.anilist_rate_limit_waiting_short)
                         }
+                        if (remainingSec <= 0L) break
+                        val tickMs = ani.dantotsu.connections.anilist.rateLimitNextTickDelayMs(
+                            state.retryAtEpochMs,
+                            now,
+                        ).coerceAtLeast(50L)
+                        delay(tickMs)
                     }
                 }
             }
