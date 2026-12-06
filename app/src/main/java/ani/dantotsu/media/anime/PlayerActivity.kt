@@ -403,6 +403,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ani.dantotsu.animethemes.ThemeAudioSession.stop(this)
         themeMode = intent.getBooleanExtra(EXTRA_THEME_MODE, false)
 
         if (!initialized && !themeMode) {

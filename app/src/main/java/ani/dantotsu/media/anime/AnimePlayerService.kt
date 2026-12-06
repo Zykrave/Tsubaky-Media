@@ -11,6 +11,7 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import ani.dantotsu.R
+import ani.dantotsu.animethemes.ThemeAudioSession
 
 @OptIn(UnstableApi::class)
 class AnimePlayerService : MediaSessionService() {
@@ -43,7 +44,21 @@ class AnimePlayerService : MediaSessionService() {
                 addSession(session)
             }
         }
-        return super.onStartCommand(intent, flags, startId)
+        super.onStartCommand(intent, flags, startId)
+        return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = activeSession?.player
+        if (player == null || !player.playWhenReady || player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        ThemeAudioSession.onServiceDestroyed()
+        super.onDestroy()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {

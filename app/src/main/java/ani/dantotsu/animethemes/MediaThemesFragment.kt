@@ -9,6 +9,8 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
@@ -58,6 +60,22 @@ class MediaThemesFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         val activity = requireActivity() as MediaDetailsActivity
         val anchor = activity.binding.mediaBottomBarContainer ?: activity.binding.commentMessageContainer
         binding.themesScroll.setBaseline(anchor, includeSystemNavBar = anchor != activity.binding.mediaBottomBarContainer)
+        val extraMiniPad = (84 * resources.displayMetrics.density).toInt()
+        anchor.post {
+            val b = _binding ?: return@post
+            val barSpace = (anchor.height.takeIf { it > 0 } ?: (72 * resources.displayMetrics.density).toInt()) +
+                (8 * resources.displayMetrics.density).toInt()
+            b.themeMiniBar.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                bottomMargin = barSpace
+            }
+        }
+        ThemeMiniPlayerBar.bind(viewLifecycleOwner, binding.themeMiniBar) { visible ->
+            val b = _binding ?: return@bind
+            val currentBottom = b.themesScroll.paddingBottom
+            b.themesScroll.updatePadding(
+                bottom = if (visible) currentBottom + extraMiniPad else (currentBottom - extraMiniPad).coerceAtLeast(0),
+            )
+        }
         model.scrolledToTop.observe(viewLifecycleOwner) { if (it) binding.themesScroll.scrollTo(0, 0) }
         model.getMedia().observe(viewLifecycleOwner) { media ->
             if (media?.anime != null && shownFor != media.id) {
@@ -110,19 +128,32 @@ class MediaThemesFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                 binding.themesContent, choices, shielded,
                 onPlay = { tapped, shown ->
                     val queue = ThemeQueue.playQueue(shown, tapped, shielded)
-                    PlayerActivity.openThemes(
-                        requireContext(), queue,
-                        queue.indexOfFirst { it.themeId == tapped.themeId }.coerceAtLeast(0),
-                        media.userPreferredName,
-                    )
+                    val startIdx = queue.indexOfFirst { it.themeId == tapped.themeId }.coerceAtLeast(0)
+                    openThemesQueue(media, queue, startIdx)
                 },
-                onPlayAll = { queue -> PlayerActivity.openThemes(requireContext(), queue, 0, media.userPreferredName) },
+                onPlayAll = { queue -> openThemesQueue(media, queue, 0) },
                 onSettings = { startActivity(Intent(requireContext(), PlayerSettingsActivity::class.java)) },
                 downloads = controls,
             )
         list = themes
         binding.themesContent.addView(themes.root)
         controls.refresh(themes.shownTracks())
+    }
+
+    private fun openThemesQueue(media: Media, queue: List<ThemeTrack>, startIndex: Int) {
+        if (PrefManager.getVal<Boolean>(PrefName.AnimeThemesAudioOnly)) {
+            ThemeAudioSession.play(
+                context = requireContext(),
+                tracks = queue,
+                startIndex = startIndex,
+                title = media.userPreferredName,
+                sessionActivityIntent = Intent(requireContext(), MediaDetailsActivity::class.java)
+                    .putExtra("mediaId", media.id),
+            )
+        } else {
+            ThemeAudioSession.stop(requireContext())
+            PlayerActivity.openThemes(requireContext(), queue, startIndex, media.userPreferredName)
+        }
     }
 
     /** AniList's own opening/ending lines, each linked to a YouTube search. */

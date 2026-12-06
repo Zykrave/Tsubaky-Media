@@ -1,11 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Themes screen (anime home top bar): shuffle and play actions, OP/ED filter, favourite themes. -->
-<androidx.recyclerview.widget.RecyclerView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/themesList"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:clipToPadding="false"
-    android:paddingBottom="16dp"
-    tools:context=".animethemes.ThemesActivity"
-    tools:listitem="@layout/item_theme_favourite" />
+    tools:context=".animethemes.ThemesActivity">
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/themesList"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingBottom="16dp"
+        tools:listitem="@layout/item_theme_favourite" />
+
+    <include
+        android:id="@+id/themeMiniBar"
+        layout="@layout/view_theme_mini_player"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom" />
+</FrameLayout>

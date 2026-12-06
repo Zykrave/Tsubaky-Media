@@ -1,5 +1,7 @@
 package ani.dantotsu.animethemes
 
+import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
@@ -11,8 +13,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.children
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
+import androidx.core.widget.ImageViewCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.R
@@ -48,6 +54,8 @@ class ThemesActivity : AppCompatActivity() {
     private lateinit var controls: ThemeDownloadControls
     private val adapter = Adapter()
     private var favourites: List<FavouriteTheme> = emptyList()
+    private var audioState: ThemeAudioState = ThemeAudioState()
+    private var baseBottomPadding = 0
     private var status: String? = null
     private var shuffleLoading = false
     private var shuffleJob: Job? = null
@@ -62,9 +70,30 @@ class ThemesActivity : AppCompatActivity() {
         setContentView(binding.root)
         initActivity(this)
         controls = ThemeDownloadControls(this) { adapter.notifyDataSetChanged() }
-        binding.themesList.updatePadding(top = statusBarHeight, bottom = navBarHeight + binding.themesList.paddingBottom)
+        baseBottomPadding = navBarHeight + binding.themesList.paddingBottom
+        binding.themesList.updatePadding(top = statusBarHeight, bottom = baseBottomPadding)
         binding.themesList.layoutManager = LinearLayoutManager(this)
         binding.themesList.adapter = adapter
+        val extraMiniPad = (84 * resources.displayMetrics.density).toInt()
+        binding.themeMiniBar.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            bottomMargin = navBarHeight + (8 * resources.displayMetrics.density).toInt()
+        }
+        ThemeMiniPlayerBar.bind(this, binding.themeMiniBar) { visible ->
+            binding.themesList.updatePadding(
+                bottom = baseBottomPadding + if (visible) extraMiniPad else 0,
+            )
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ThemeAudioSession.state.collect { st ->
+                    val changed = audioState.track != st.track || audioState.playing != st.playing || audioState.active != st.active
+                    audioState = st
+                    if (changed && visibleFavourites.isNotEmpty()) {
+                        adapter.notifyItemRangeChanged(1, visibleFavourites.size)
+                    }
+                }
+            }
+        }
         lifecycleScope.launch {
             ThemeFavourites.flow.collect { list ->
                 favourites = list.orEmpty()
@@ -101,12 +130,28 @@ class ThemesActivity : AppCompatActivity() {
 
     // ---- actions ----
 
+    private fun openThemesQueue(queue: List<ThemeTrack>, startIndex: Int, title: String, radio: Boolean = false) {
+        if (PrefManager.getVal<Boolean>(PrefName.AnimeThemesAudioOnly)) {
+            ThemeAudioSession.play(
+                context = this,
+                tracks = queue,
+                startIndex = startIndex,
+                title = title,
+                radioMode = radio,
+                sessionActivityIntent = Intent(this, ThemesActivity::class.java),
+            )
+        } else {
+            ThemeAudioSession.stop(this)
+            PlayerActivity.openThemes(this, queue, startIndex, title, radio = radio)
+        }
+    }
+
     private fun playFavourites(shuffle: Boolean) {
         ThemeRadioSession.stop()
         val queue = ThemeRadio.favouritesQueue(favourites, kinds, shuffle, Random(System.nanoTime()))
         if (queue.isEmpty()) return setStatus(emptyFavouritesMessage())
         setStatus(null)
-        PlayerActivity.openThemes(this, queue, 0, getString(R.string.themes_favourites))
+        openThemesQueue(queue, 0, getString(R.string.themes_favourites))
     }
 
     private fun shuffleCompleted() {
@@ -128,7 +173,7 @@ class ThemesActivity : AppCompatActivity() {
             val first = ThemeRadioSession.next()
             if (first == null) return@launch setStatus(getString(R.string.themes_none_found))
             setStatus(null)
-            PlayerActivity.openThemes(this@ThemesActivity, listOf(first), 0, first.showTitle, radio = true)
+            openThemesQueue(listOf(first), 0, first.showTitle, radio = true)
         }
     }
 
@@ -301,11 +346,30 @@ class ThemesActivity : AppCompatActivity() {
             b.favHeart.setOnClickListener { ThemeFavourites.remove(t.themeId) }
             b.root.contentDescription = listOf(b.favTag.text, b.favSong.text, b.favMeta.text, b.favSaved.text.takeIf { b.favSaved.isVisible })
                 .filterNotNull().joinToString(", ")
+            val isActive = audioState.matches(t)
+            b.favPlay.setImageResource(
+                if (isActive && audioState.playing) R.drawable.ic_round_pause_24
+                else R.drawable.ic_round_play_arrow_24,
+            )
+            ImageViewCompat.setImageTintList(
+                b.favPlay,
+                ColorStateList.valueOf(
+                    MaterialColors.getColor(
+                        b.favPlay,
+                        if (isActive) androidx.appcompat.R.attr.colorPrimary
+                        else com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    ),
+                ),
+            )
             b.favPlay.setOnClickListener { b.root.performClick() }
             b.root.setOnClickListener {
                 ThemeRadioSession.stop()
                 val queue = ThemeRadio.favouritesQueue(favourites, kinds, false, Random.Default)
-                PlayerActivity.openThemes(this@ThemesActivity, queue, queue.indexOfFirst { it.themeId == t.themeId }.coerceAtLeast(0), getString(R.string.themes_favourites))
+                openThemesQueue(
+                    queue,
+                    queue.indexOfFirst { it.themeId == t.themeId }.coerceAtLeast(0),
+                    getString(R.string.themes_favourites),
+                )
             }
             b.root.setOnLongClickListener { controls.showMenu(b.favDownload, t, fav.mediaId); true }
             ThemeRowShape.apply(b.root, i == 0, i == shown.lastIndex)

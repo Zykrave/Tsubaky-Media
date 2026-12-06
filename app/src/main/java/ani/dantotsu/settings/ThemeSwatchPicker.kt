@@ -147,7 +147,8 @@ object ThemeSwatchPicker {
                     useCustomTheme = PrefManager.getVal(PrefName.UseCustomTheme),
                     presetName = PrefManager.getVal(PrefName.Theme),
                 )
-                saveScroll(lm, list)
+                val itemView = clickedView.parent as? View ?: clickedView
+                saveScroll(lm, list, revealEdgeChild = itemView)
                 if (option == Option.Custom && current == Option.Custom) {
                     onPickColor(host)
                     return@SwatchAdapter
@@ -182,13 +183,42 @@ object ThemeSwatchPicker {
         }
     }
 
-    private fun saveScroll(lm: LinearLayoutManager, list: RecyclerView) {
+    private fun saveScroll(lm: LinearLayoutManager, list: RecyclerView, revealEdgeChild: View? = null) {
         val first = lm.findFirstVisibleItemPosition()
         if (first != RecyclerView.NO_POSITION) {
             savedScrollPosition = first
             val child = lm.findViewByPosition(first)
-            savedScrollOffset = (child?.left ?: 0) - list.paddingStart
+            var offset = (child?.left ?: 0) - list.paddingStart
+            if (revealEdgeChild != null && list.width > 0) {
+                val edgePad = (12 * list.resources.displayMetrics.density).toInt()
+                val visibleLeft = list.paddingStart
+                val visibleRight = list.width - list.paddingEnd
+                val dx = edgeScrollDelta(
+                    childLeft = revealEdgeChild.left,
+                    childRight = revealEdgeChild.right,
+                    visibleLeft = visibleLeft,
+                    visibleRight = visibleRight,
+                    edgePadding = edgePad,
+                )
+                if (dx != 0) {
+                    list.smoothScrollBy(dx, 0)
+                    offset -= dx
+                }
+            }
+            savedScrollOffset = offset
         }
+    }
+
+    internal fun edgeScrollDelta(
+        childLeft: Int,
+        childRight: Int,
+        visibleLeft: Int,
+        visibleRight: Int,
+        edgePadding: Int,
+    ): Int = when {
+        childLeft < visibleLeft + edgePadding -> childLeft - (visibleLeft + edgePadding)
+        childRight > visibleRight - edgePadding -> childRight - (visibleRight - edgePadding)
+        else -> 0
     }
 
     /** Builds a live 24dp circular swatch view for the Color picker row's trailing slot. */
@@ -262,6 +292,7 @@ object ThemeSwatchPicker {
         private var items: List<Option> = emptyList()
         private var previews: List<PalettePreview> = emptyList()
         private var active: Option = Option.Preset(ThemeManager.Companion.Theme.OCEAN)
+        private var lastPreviewKey: Triple<Boolean, Int, Int>? = null
 
         fun update(
             context: Context,
@@ -270,10 +301,24 @@ object ThemeSwatchPicker {
             useOLED: Boolean,
             customColor: Int,
         ) {
+            val nightMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            val previewKey = Triple(useOLED, customColor, nightMode)
+            val itemsChanged = this.items != items
+            val previewsChanged = itemsChanged || lastPreviewKey != previewKey
+            val oldActive = this.active
+
             this.items = items
             this.active = active
-            this.previews = items.map { resolvePreview(context, it, useOLED, customColor) }
-            notifyDataSetChanged()
+            if (previewsChanged) {
+                this.previews = items.map { resolvePreview(context, it, useOLED, customColor) }
+                this.lastPreviewKey = previewKey
+                notifyDataSetChanged()
+            } else if (oldActive != active) {
+                val oldIdx = items.indexOf(oldActive)
+                val newIdx = items.indexOf(active)
+                if (oldIdx >= 0) notifyItemChanged(oldIdx)
+                if (newIdx >= 0) notifyItemChanged(newIdx)
+            }
         }
 
         override fun getItemCount(): Int = items.size
