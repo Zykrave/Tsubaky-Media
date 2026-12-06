@@ -30,20 +30,14 @@ class SubtitleDownloader {
                             .url(url)
                             .build()
 
-                        val response = networkHelper.client.newCall(request).execute()
-
-                        // Check if response is successful
-                        if (response.isSuccessful) {
-                            val responseBody = response.peekBody(8192).string()
-
-
-                            val subtitleType = getType(responseBody)
-
-                            response.close()
-                            subtitleType
-                        } else {
-                            response.close()
-                            SubtitleType.UNKNOWN
+                        networkHelper.client.newCall(request).execute().use { response ->
+                            // Check if response is successful
+                            if (response.isSuccessful) {
+                                val responseBody = response.peekBody(8192).string()
+                                getType(responseBody)
+                            } else {
+                                SubtitleType.UNKNOWN
+                            }
                         }
                     } else {
                         val uri = url.toUri()

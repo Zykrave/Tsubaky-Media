@@ -857,7 +857,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (intent.type == null) return
             val jsonString =
-                contentResolver.openInputStream(uri)?.readBytes()
+                contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw Exception("Error reading file")
             val name =
                 DocumentFile.fromSingleUri(this, uri)?.name ?: "settings"

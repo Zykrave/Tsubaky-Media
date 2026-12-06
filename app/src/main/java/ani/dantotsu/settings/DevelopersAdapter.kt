@@ -15,7 +15,7 @@ class DevelopersAdapter(private val developers: Array<Developer>) :
         RecyclerView.ViewHolder(binding.root) {
         init {
             itemView.setOnClickListener {
-                openLinkInBrowser(developers[bindingAdapterPosition].url)
+                developers.getOrNull(bindingAdapterPosition)?.let { openLinkInBrowser(it.url) }
             }
         }
     }

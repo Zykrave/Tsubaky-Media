@@ -178,7 +178,7 @@ class MangaReadAdapter(
                 fragment.onSourceChange(media.selected!!.sourceIndex).apply {
                     binding.mediaSourceTitle.text = showUserText
                     showUserTextListener =
-                        { MainScope().launch { binding.mediaSourceTitle.text = it } }
+                        { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
                     setLanguageList(i, source)
                 }
                 subscribeButton(false)

@@ -200,7 +200,7 @@ class AnimeWatchAdapter(
                 fragment.onSourceChange(media.selected!!.sourceIndex).apply {
                     binding.mediaSourceTitle.text = showUserText
                     showUserTextListener =
-                        { MainScope().launch { binding.mediaSourceTitle.text = it } }
+                        { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
                     changing = true
                     binding.animeSourceDubbed.isChecked = selectDub
                     changing = false

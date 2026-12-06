@@ -79,12 +79,16 @@ class LnReaderExtensionManager(private val context: Context) {
         (defaultRepoUrls + extraRepoUrls).distinct().forEach { repoUrl ->
             try {
                 val safeRepo = safeUrlString(repoUrl)
-                val response = http.newCall(Request.Builder().url(safeRepo).build()).execute()
-                val body = response.body.string()
+                val body = http.newCall(Request.Builder().url(safeRepo).build()).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    response.body.string()
+                } ?: return@forEach
                 val items = json.decodeFromString<List<LnReaderPluginItem>>(body)
                 items.forEach { item ->
                     if (seen.add(item.id)) all.add(item)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.log("LnReaderExtensionManager: failed to fetch repo $repoUrl: ${e.message}")
             }

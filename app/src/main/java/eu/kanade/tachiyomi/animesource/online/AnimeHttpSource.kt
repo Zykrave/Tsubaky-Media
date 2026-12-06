@@ -556,13 +556,14 @@ abstract class AnimeHttpSource : AnimeCatalogueSource {
         video: Video,
         tries: Int,
     ): Long {
+        val videoUrl = video.videoUrl ?: return -1L
         val headers = Headers.Builder().addAll(video.headers ?: headers).add("Range", "bytes=0-1").build()
-        val request = GET(video.videoUrl!!, headers)
-        val response = client.newCall(request).execute()
+        val request = GET(videoUrl, headers)
+        val contentRange = client.newCall(request).execute().use { it.header("Content-Range") }
         // parse the response headers to get the size of the video, in particular the content-range header
-        val contentRange = response.header("Content-Range")
-        if (contentRange != null) {
-            return contentRange.split("/")[1].toLong()
+        val totalSize = contentRange?.substringAfter('/', "")?.toLongOrNull()
+        if (totalSize != null) {
+            return totalSize
         }
         if (tries > 0) {
             return getVideoSize(video, tries - 1)

@@ -28,7 +28,7 @@ class LoginFragment : Fragment() {
             if (uri != null) {
                 try {
                     val jsonString =
-                        act.contentResolver.openInputStream(uri)?.readBytes()
+                        act.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: throw Exception("Error reading file")
                     val name =
                         DocumentFile.fromSingleUri(act, uri)?.name ?: "settings"
