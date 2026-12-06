@@ -742,7 +742,7 @@ class AnilistQueries {
     }
 
     private fun watchNextCompletedSourceQuery(): String {
-        return """ MediaListCollection( userId: ${Anilist.userid}, type: ANIME, status: COMPLETED, sort: UPDATED_TIME_DESC ) { lists { entries { updatedAt completedAt { year month day } media { id title { english romaji userPreferred } relations { edges { relationType(version: 2) node { id type status(version: 2) isAdult } } } } } } } """.trimIndent()
+        return """ MediaListCollection( userId: ${Anilist.userid}, type: ANIME, status: COMPLETED, sort: UPDATED_TIME_DESC ) { lists { entries { updatedAt completedAt { year month day } media { id title { english romaji userPreferred } relations { edges { relationType(version: 3) node { id type status(version: 2) isAdult } } } } } } } """.trimIndent()
     }
 
     private fun watchNextAllListSourceQuery(): String {
@@ -750,7 +750,7 @@ class AnilistQueries {
     }
 
     private fun watchNextPlannedSourceQuery(): String {
-        return """ MediaListCollection( userId: ${Anilist.userid}, type: ANIME, status: PLANNING, sort: UPDATED_TIME_DESC ) { lists { entries { progress private score(format: POINT_100) status updatedAt media { id idMal type isAdult status(version: 2) chapters episodes nextAiringEpisode { episode timeUntilAiring } meanScore isFavourite format bannerImage coverImage { large } title { english romaji userPreferred } relations { edges { relationType(version: 2) node { id type } } } } } } } """.trimIndent()
+        return """ MediaListCollection( userId: ${Anilist.userid}, type: ANIME, status: PLANNING, sort: UPDATED_TIME_DESC ) { lists { entries { progress private score(format: POINT_100) status updatedAt media { id idMal type isAdult status(version: 2) chapters episodes nextAiringEpisode { episode timeUntilAiring } meanScore isFavourite format bannerImage coverImage { large } title { english romaji userPreferred } relations { edges { relationType(version: 3) node { id type } } } } } } } """.trimIndent()
     }
 
     private val batchSize = 50
@@ -820,15 +820,75 @@ class AnilistQueries {
         Anilist.responseCache.invalidateCategory(AnilistCacheCategory.BANNERS)
     }
 
-    private fun continueMediaQuery(type: String, status: String): String =
-        mediaListQuery(type, "status: $status")
+    private fun unifiedHomeAnimeListQuery(userId: Int?, includeRelations: Boolean): String {
+        val relationsBlock = if (includeRelations) {
+            " relations { edges { relationType(version: 3) node { id type status(version: 2) isAdult } } }"
+        } else {
+            ""
+        }
+        val completedAtBlock = if (includeRelations) " completedAt { year month day }" else ""
+        val statusArg = if (includeRelations) "" else " status_in: [CURRENT, REPEATING, PLANNING],"
+        return """ MediaListCollection(userId: $userId, type: ANIME,$statusArg sort: UPDATED_TIME) { lists { entries { progress private score(format: POINT_100) status updatedAt$completedAtBlock media { id idMal type isAdult status(version: 2) chapters episodes nextAiringEpisode { episode timeUntilAiring } meanScore isFavourite format bannerImage coverImage { large } title { english romaji userPreferred }$relationsBlock } } } } """.trimIndent()
+    }
+
+    private fun unifiedHomeMangaListQuery(userId: Int?): String =
+        mediaListQuery("MANGA", "status_in: [CURRENT, REPEATING, PLANNING]", userId)
+
+    /**
+     * Builds the aliased GraphQL fragments for Home while keeping total aliases minimal under
+     * AniList's per-alias rate limiting (2026-11-23) and 8-alias-per-field cap (2026-12-06).
+     */
+    internal fun buildHomePageQueries(toShow: List<Boolean>, userId: Int? = Anilist.userid): List<String> {
+        val showContinueAnime = toShow.getOrNull(HomeLayoutDefaults.CONTINUE_WATCHING) == true
+        val showWatchNext = toShow.getOrNull(HomeLayoutDefaults.WATCH_NEXT) == true
+        val showPlannedAnime = toShow.getOrNull(HomeLayoutDefaults.PLANNED_ANIME) == true
+        val showContinueManga = toShow.getOrNull(HomeLayoutDefaults.CONTINUE_READING) == true
+        val showPlannedManga = toShow.getOrNull(HomeLayoutDefaults.PLANNED_MANGA) == true
+
+        val queries = mutableListOf<String>()
+        val collapseAnime = showWatchNext || (showContinueAnime && showPlannedAnime)
+        if (collapseAnime) {
+            queries.add("""animeList: ${unifiedHomeAnimeListQuery(userId, includeRelations = showWatchNext)}""")
+        } else {
+            if (showContinueAnime) {
+                queries.add("""currentAnime: ${continueOrRepeatingQuery("ANIME", userId)}""")
+            }
+            if (showPlannedAnime) {
+                queries.add("""plannedAnimeList: ${continueMediaQuery("ANIME", "PLANNING", userId)}""")
+            }
+        }
+        if (toShow.getOrNull(HomeLayoutDefaults.FAV_ANIME) == true) {
+            queries.add("""favoriteAnime: ${favMediaQuery(true, 1)}""")
+        }
+        if (showContinueManga && showPlannedManga) {
+            queries.add("""mangaList: ${unifiedHomeMangaListQuery(userId)}""")
+        } else {
+            if (showContinueManga) {
+                queries.add("""currentManga: ${continueOrRepeatingQuery("MANGA", userId)}""")
+            }
+            if (showPlannedManga) {
+                queries.add("""plannedManga: ${continueMediaQuery("MANGA", "PLANNING", userId)}""")
+            }
+        }
+        if (toShow.getOrNull(HomeLayoutDefaults.FAV_MANGA) == true) {
+            queries.add("""favoriteManga: ${favMediaQuery(false, 1)}""")
+        }
+        if (toShow.getOrNull(HomeLayoutDefaults.RECOMMENDED) == true) {
+            queries.add("""recommendationQuery: ${recommendationQuery("RATING_DESC", 1, 50)}""")
+            queries.add("""recommendationQueryNew: ${recommendationQuery("ID_DESC", 1, 50)}""")
+        }
+        return queries
+    }
+
+    private fun continueMediaQuery(type: String, status: String, userId: Int? = Anilist.userid): String =
+        mediaListQuery(type, "status: $status", userId)
 
     /**
      * Watching and rewatching in one aliased query: AniList counts every alias against
      * the rate limit, so the continue rows cost one each instead of two.
      */
-    private fun continueOrRepeatingQuery(type: String): String =
-        mediaListQuery(type, "status_in: [CURRENT, REPEATING]")
+    private fun continueOrRepeatingQuery(type: String, userId: Int? = Anilist.userid): String =
+        mediaListQuery(type, "status_in: [CURRENT, REPEATING]", userId)
 
     /** One status out of a merged list query, in the order the separate query gave. */
     private fun ani.dantotsu.connections.anilist.api.MediaListCollection?.entriesWithStatus(
@@ -838,8 +898,8 @@ class AnilistQueries {
         ?.filter { it.status == status }
         ?.reversed()
 
-    private fun mediaListQuery(type: String, statusFilter: String): String {
-        return """ MediaListCollection(userId: ${Anilist.userid}, type: $type, $statusFilter , sort: UPDATED_TIME ) { lists { entries { progress private score(format:POINT_100) status updatedAt media { id idMal type isAdult status chapters episodes nextAiringEpisode {episode timeUntilAiring} meanScore isFavourite format bannerImage coverImage{large} title { english romaji userPreferred } } } } } """
+    private fun mediaListQuery(type: String, statusFilter: String, userId: Int? = Anilist.userid): String {
+        return """ MediaListCollection(userId: $userId, type: $type, $statusFilter , sort: UPDATED_TIME ) { lists { entries { progress private score(format:POINT_100) status updatedAt media { id idMal type isAdult status chapters episodes nextAiringEpisode {episode timeUntilAiring} meanScore isFavourite format bannerImage coverImage{large} title { english romaji userPreferred } } } } } """
     }
 
     suspend fun initHomePage(): Map<String, ArrayList<Media>> {
@@ -853,61 +913,13 @@ class AnilistQueries {
             PrefManager.getVal(PrefName.HomeLayout)
         )
 
-        val queries = mutableListOf<String>()
-        if (toShow.getOrNull(HomeLayoutDefaults.CONTINUE_WATCHING) == true) {
-            queries.add("""currentAnime: ${continueOrRepeatingQuery("ANIME")}""")
-        }
-        if (toShow.getOrNull(HomeLayoutDefaults.FAV_ANIME) == true) {
-            queries.add("""favoriteAnime: ${favMediaQuery(true, 1)}""")
-        }
-        if (toShow.getOrNull(HomeLayoutDefaults.WATCH_NEXT) == true) {
-            queries.add("""plannedAnime: ${watchNextPlannedSourceQuery()}""")
-            queries.add("""watchNextCompletedQuery: ${watchNextCompletedSourceQuery()}""")
-            queries.add("""watchNextAllListQuery: ${watchNextAllListSourceQuery()}""")
-        }
-        if (toShow.getOrNull(HomeLayoutDefaults.PLANNED_ANIME) == true) {
-            queries.add("""plannedAnimeList: ${continueMediaQuery("ANIME", "PLANNING")}""")
-        }
-        if (toShow.getOrNull(HomeLayoutDefaults.CONTINUE_READING) == true) {
-            queries.add("""currentManga: ${continueOrRepeatingQuery("MANGA")}""")
-        }
-        if (toShow.getOrNull(HomeLayoutDefaults.FAV_MANGA) == true) {
-            queries.add(
-                """favoriteManga: ${
-                    favMediaQuery(
-                        false,
-                        1
-                    )
-                }"""
-            )
-        }
-        if (toShow.getOrNull(HomeLayoutDefaults.PLANNED_MANGA) == true) {
-            queries.add(
-                """plannedManga: ${
-                    continueMediaQuery(
-                        "MANGA",
-                        "PLANNING"
-                    )
-                }"""
-            )
-        }
-        if (toShow.getOrNull(HomeLayoutDefaults.RECOMMENDED) == true) {
-            queries.add("""recommendationQuery: ${recommendationQuery("RATING_DESC", 1, 50)}""")
-            queries.add("""recommendationQueryNew: ${recommendationQuery("ID_DESC", 1, 50)}""")
-        }
+        val queries = buildHomePageQueries(toShow, Anilist.userid)
         if (queries.isEmpty()) {
             return mutableMapOf("hidden" to arrayListOf())
         }
 
-        val response = if (queries.isEmpty()) {
-            null
-        } else {
-            val query = "{${queries.joinToString(",")}}"
-            executeQuery<Query.HomePageMedia>(query, show = true)
-        }
-        if (queries.isNotEmpty() && response == null) {
-            return emptyMap()
-        }
+        val response = executeQuery<Query.HomePageMedia>("{${queries.joinToString(",")}}", show = true)
+            ?: return emptyMap()
 
         val returnMap = mutableMapOf<String, ArrayList<Media>>()
 
@@ -962,26 +974,35 @@ class AnilistQueries {
             returnMap["current$type"] = returnArray
         }
 
-        if (toShow.getOrNull(HomeLayoutDefaults.CONTINUE_WATCHING) == true) processMedia(
-            "Anime",
-            response?.data?.currentAnime.entriesWithStatus(MediaListStatus.CURRENT),
-            response?.data?.currentAnime.entriesWithStatus(MediaListStatus.REPEATING)
-        )
-        if (toShow.getOrNull(HomeLayoutDefaults.CONTINUE_READING) == true) processMedia(
-            "Manga",
-            response?.data?.currentManga.entriesWithStatus(MediaListStatus.CURRENT),
-            response?.data?.currentManga.entriesWithStatus(MediaListStatus.REPEATING)
-        )
-        if (toShow.getOrNull(HomeLayoutDefaults.PLANNED_ANIME) == true) processMedia(
-            "AnimePlanned",
-            response?.data?.plannedAnimeList?.lists?.flatMap { it.entries ?: emptyList() }?.reversed(),
-            null
-        )
-        if (toShow.getOrNull(HomeLayoutDefaults.PLANNED_MANGA) == true) processMedia(
-            "MangaPlanned",
-            response?.data?.plannedManga?.lists?.flatMap { it.entries ?: emptyList() }?.reversed(),
-            null
-        )
+        val animeSource = response.data?.animeList
+        val mangaSource = response.data?.mangaList
+
+        if (toShow.getOrNull(HomeLayoutDefaults.CONTINUE_WATCHING) == true) {
+            val source = animeSource ?: response.data?.currentAnime
+            processMedia(
+                "Anime",
+                source.entriesWithStatus(MediaListStatus.CURRENT),
+                source.entriesWithStatus(MediaListStatus.REPEATING)
+            )
+        }
+        if (toShow.getOrNull(HomeLayoutDefaults.CONTINUE_READING) == true) {
+            val source = mangaSource ?: response.data?.currentManga
+            processMedia(
+                "Manga",
+                source.entriesWithStatus(MediaListStatus.CURRENT),
+                source.entriesWithStatus(MediaListStatus.REPEATING)
+            )
+        }
+        if (toShow.getOrNull(HomeLayoutDefaults.PLANNED_ANIME) == true) {
+            val plannedEntries = animeSource?.entriesWithStatus(MediaListStatus.PLANNING)
+                ?: response.data?.plannedAnimeList?.lists?.flatMap { it.entries ?: emptyList() }?.reversed()
+            processMedia("AnimePlanned", plannedEntries, null)
+        }
+        if (toShow.getOrNull(HomeLayoutDefaults.PLANNED_MANGA) == true) {
+            val plannedEntries = mangaSource?.entriesWithStatus(MediaListStatus.PLANNING)
+                ?: response.data?.plannedManga?.lists?.flatMap { it.entries ?: emptyList() }?.reversed()
+            processMedia("MangaPlanned", plannedEntries, null)
+        }
 
         fun processFavorites(type: String, favorites: List<MediaEdge>?) {
             val returnArray = arrayListOf<Media>()
@@ -1032,12 +1053,12 @@ class AnilistQueries {
         }
 
         if (toShow.getOrNull(HomeLayoutDefaults.WATCH_NEXT) == true) {
-            val completedEntries =
-                response?.data?.watchNextCompletedQuery?.lists?.flatMap { it.entries ?: emptyList() }
-            val allAnimeEntries =
-                response?.data?.watchNextAllListQuery?.lists?.flatMap { it.entries ?: emptyList() }
-            val plannedEntries =
-                response?.data?.plannedAnime?.lists?.flatMap { it.entries ?: emptyList() }
+            val allAnimeEntries = animeSource?.lists?.flatMap { it.entries ?: emptyList() }
+                ?: response.data?.watchNextAllListQuery?.lists?.flatMap { it.entries ?: emptyList() }
+            val completedEntries = animeSource?.entriesWithStatus(MediaListStatus.COMPLETED)
+                ?: response.data?.watchNextCompletedQuery?.lists?.flatMap { it.entries ?: emptyList() }
+            val plannedEntries = animeSource?.entriesWithStatus(MediaListStatus.PLANNING)
+                ?: response.data?.plannedAnime?.lists?.flatMap { it.entries ?: emptyList() }
 
             val userStatuses = mutableMapOf<Int, WatchNextListStatus>()
             val userUpdatedAtSec = mutableMapOf<Int, Long>()
@@ -2367,14 +2388,14 @@ Page(page:$page,perPage:50) {
         sort: String = "SCORE_DESC"
     ): Query.ReviewsResponse? {
         return executeQuery<Query.ReviewsResponse>(
-            """{Page(page:$page,perPage:10){$standardPageInformation reviews(mediaId:$mediaId,sort:$sort){id,mediaId,mediaType,summary,body(asHtml:true)rating,ratingAmount,userRating,score,private,siteUrl,createdAt,updatedAt,user{id,name,bannerImage avatar{medium,large}}}}}""",
+            """{Page(page:$page,perPage:10){$standardPageInformation reviews(mediaId:$mediaId,sort:$sort){id,mediaId,mediaType,summary,body(asHtml:true,htmlVersion:2)rating,ratingAmount,userRating,score,private,siteUrl,createdAt,updatedAt,user{id,name,bannerImage avatar{medium,large}}}}}""",
             force = true
         )
     }
 
     suspend fun getUserProfile(id: Int): Query.UserProfileResponse? {
         return executeQuery<Query.UserProfileResponse>(
-            """{followerPage:Page{followers(userId:$id){id}$standardPageInformation}followingPage:Page{following(userId:$id){id}$standardPageInformation}user:User(id:$id){id name about(asHtml:true)avatar{medium large}bannerImage isFollowing isFollower isBlocked favourites{anime{nodes{id coverImage{extraLarge large medium color}}}manga{nodes{id coverImage{extraLarge large medium color}}}characters{nodes{id name{first middle last full native alternative userPreferred}image{large medium}isFavourite}}staff{nodes{id name{first middle last full native alternative userPreferred}image{large medium}isFavourite}}studios{nodes{id name isFavourite}}}statistics{anime{count meanScore standardDeviation minutesWatched episodesWatched chaptersRead volumesRead}manga{count meanScore standardDeviation minutesWatched episodesWatched chaptersRead volumesRead}}siteUrl}}""",
+            """{followerPage:Page{followers(userId:$id){id}$standardPageInformation}followingPage:Page{following(userId:$id){id}$standardPageInformation}user:User(id:$id){id name about(asHtml:true,htmlVersion:2)avatar{medium large}bannerImage isFollowing isFollowRequested isFollower isBlocked favourites{anime{nodes{id coverImage{extraLarge large medium color}}}manga{nodes{id coverImage{extraLarge large medium color}}}characters{nodes{id name{first middle last full native alternative userPreferred}image{large medium}isFavourite}}staff{nodes{id name{first middle last full native alternative userPreferred}image{large medium}isFavourite}}studios{nodes{id name isFavourite}}}statistics{anime{count meanScore standardDeviation minutesWatched episodesWatched chaptersRead volumesRead}manga{count meanScore standardDeviation minutesWatched episodesWatched chaptersRead volumesRead}}siteUrl}}""",
             force = true
         )
     }
@@ -2456,7 +2477,7 @@ Page(page:$page,perPage:50) {
         val typeIn = "type_in:[AIRING,MEDIA_MERGE,MEDIA_DELETION,MEDIA_DATA_CHANGE,RELATED_MEDIA_ADDITION]"
         val reset = if (resetNotification) "true" else "false"
         val res = executeQuery<NotificationResponse>(
-            """{User(id:$id){unreadNotificationCount}Page(page:$page,perPage:$ITEMS_PER_PAGE){$standardPageInformation notifications(resetNotificationCount:$reset , ${if (type == true) typeIn else ""}){__typename...on AiringNotification{id,type,animeId,episode,contexts,createdAt,media{id,title{romaji,english,native,userPreferred}bannerImage,coverImage{medium,large}},}...on FollowingNotification{id,userId,type,context,createdAt,user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityMessageNotification{id,userId,type,activityId,context,createdAt,message{id}user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityMentionNotification{id,userId,type,activityId,context,createdAt,activity{__typename}user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityReplyNotification{id,userId,type,activityId,context,createdAt,activity{__typename}user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityReplySubscribedNotification{id,userId,type,activityId,context,createdAt,activity{__typename}user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityLikeNotification{id,userId,type,activityId,context,createdAt,activity{__typename}user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityReplyLikeNotification{id,userId,type,activityId,context,createdAt,activity{__typename}user{id,name,bannerImage,avatar{medium,large,}}}...on ThreadCommentMentionNotification{id,userId,type,commentId,context,createdAt,thread{id}comment{id}user{id,name,bannerImage,avatar{medium,large,}}}...on ThreadCommentReplyNotification{id,userId,type,commentId,context,createdAt,thread{id}comment{id}user{id,name,bannerImage,avatar{medium,large,}}}...on ThreadCommentSubscribedNotification{id,userId,type,commentId,context,createdAt,thread{id}comment{id}user{id,name,bannerImage,avatar{medium,large,}}}...on ThreadCommentLikeNotification{id,userId,type,commentId,context,createdAt,thread{id}comment{id}user{id,name,bannerImage,avatar{medium,large,}}}...on ThreadLikeNotification{id,userId,type,threadId,context,createdAt,thread{id}comment{id}user{id,name,bannerImage,avatar{medium,large,}}}...on RelatedMediaAdditionNotification{id,type,context,createdAt,media{id,type,title{romaji,english,native,userPreferred}bannerImage,coverImage{medium,large}}}...on MediaDataChangeNotification{id,type,mediaId,context,reason,createdAt,media{id,type,title{romaji,english,native,userPreferred}bannerImage,coverImage{medium,large}}}...on MediaMergeNotification{id,type,mediaId,deletedMediaTitles,context,reason,createdAt,media{id,type,title{romaji,english,native,userPreferred}bannerImage,coverImage{medium,large}}}...on MediaDeletionNotification{id,type,deletedMediaTitle,context,reason,createdAt,}}}}""",
+            """{User(id:$id){unreadNotificationCount}Page(page:$page,perPage:$ITEMS_PER_PAGE){$standardPageInformation notifications(resetNotificationCount:$reset , ${if (type == true) typeIn else ""}){__typename...on AiringNotification{id,type,animeId,episode,contexts,createdAt,media{id,title{romaji,english,native,userPreferred}bannerImage,coverImage{medium,large}},}...on FollowingNotification{id,userId,type,context,createdAt,user{id,name,bannerImage,avatar{medium,large,}}}...on FollowRequestNotification{id,userId,type,context,createdAt,user{id,name,bannerImage,avatar{medium,large,}}}...on FollowRequestAcceptedNotification{id,userId,type,context,createdAt,user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityMessageNotification{id,userId,type,activityId,context,createdAt,message{id}user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityMentionNotification{id,userId,type,activityId,context,createdAt,activity{__typename}user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityReplyNotification{id,userId,type,activityId,context,createdAt,activity{__typename}user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityReplySubscribedNotification{id,userId,type,activityId,context,createdAt,activity{__typename}user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityLikeNotification{id,userId,type,activityId,context,createdAt,activity{__typename}user{id,name,bannerImage,avatar{medium,large,}}}...on ActivityReplyLikeNotification{id,userId,type,activityId,context,createdAt,activity{__typename}user{id,name,bannerImage,avatar{medium,large,}}}...on ThreadCommentMentionNotification{id,userId,type,commentId,context,createdAt,thread{id}comment{id}user{id,name,bannerImage,avatar{medium,large,}}}...on ThreadCommentReplyNotification{id,userId,type,commentId,context,createdAt,thread{id}comment{id}user{id,name,bannerImage,avatar{medium,large,}}}...on ThreadCommentSubscribedNotification{id,userId,type,commentId,context,createdAt,thread{id}comment{id}user{id,name,bannerImage,avatar{medium,large,}}}...on ThreadCommentLikeNotification{id,userId,type,commentId,context,createdAt,thread{id}comment{id}user{id,name,bannerImage,avatar{medium,large,}}}...on ThreadLikeNotification{id,userId,type,threadId,context,createdAt,thread{id}comment{id}user{id,name,bannerImage,avatar{medium,large,}}}...on RelatedMediaAdditionNotification{id,type,context,createdAt,media{id,type,title{romaji,english,native,userPreferred}bannerImage,coverImage{medium,large}}}...on MediaDataChangeNotification{id,type,mediaId,context,reason,createdAt,media{id,type,title{romaji,english,native,userPreferred}bannerImage,coverImage{medium,large}}}...on MediaMergeNotification{id,type,mediaId,deletedMediaTitles,context,reason,createdAt,media{id,type,title{romaji,english,native,userPreferred}bannerImage,coverImage{medium,large}}}...on MediaDeletionNotification{id,type,deletedMediaTitle,context,reason,createdAt,}}}}""",
             force = true
         )
         if (res != null && resetNotification) {
@@ -2481,7 +2502,7 @@ Page(page:$page,perPage:50) {
         val typeIn =
             if (filter == "isFollowing:true,") "type_in:[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST]," else ""
         return executeQuery<FeedResponse>(
-            """{Page(page:$page,perPage:$ITEMS_PER_PAGE){pageInfo{hasNextPage}activities(${filter}${typeIn}sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true)siteUrl isLocked isSubscribed likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}replies{id userId activityId text(asHtml:true)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id title{english romaji native userPreferred}bannerImage coverImage{medium large}isAdult}replies{id userId activityId text(asHtml:true)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id recipientId messengerId type replyCount likeCount message(asHtml:true)isLocked isSubscribed isLiked isPrivate siteUrl createdAt recipient{id name bannerImage avatar{medium large}}messenger{id name bannerImage avatar{medium large}}replies{id userId activityId text(asHtml:true)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}}}}""",
+            """{Page(page:$page,perPage:$ITEMS_PER_PAGE){pageInfo{hasNextPage}activities(${filter}${typeIn}sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true,htmlVersion:2)siteUrl isLocked isSubscribed likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}replies{id userId activityId text(asHtml:true,htmlVersion:2)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id title{english romaji native userPreferred}bannerImage coverImage{medium large}isAdult}replies{id userId activityId text(asHtml:true,htmlVersion:2)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id recipientId messengerId type replyCount likeCount message(asHtml:true,htmlVersion:2)isLocked isSubscribed isLiked isPrivate siteUrl createdAt recipient{id name bannerImage avatar{medium large}}messenger{id name bannerImage avatar{medium large}}replies{id userId activityId text(asHtml:true,htmlVersion:2)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}}}}""",
             force = true
         )
     }
@@ -2491,7 +2512,7 @@ Page(page:$page,perPage:50) {
         page: Int = 1
     ): ReplyResponse? {
         val query =
-            """{Page(page:$page,perPage:50){activityReplies(activityId:$activityId){id userId activityId text(asHtml:true)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}}}"""
+            """{Page(page:$page,perPage:50){activityReplies(activityId:$activityId){id userId activityId text(asHtml:true,htmlVersion:2)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}}}"""
         return executeQuery(query, force = true)
     }
 
@@ -2513,14 +2534,14 @@ Page(page:$page,perPage:50) {
         .sortedByDescending { it.createdAt }
 
     private fun status(page: Int = 1): String {
-        return """Page(page:$page,perPage:50){activities(isFollowing: true,type_in:[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST],sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true)siteUrl isLocked isSubscribed replyCount likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed replyCount likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id isAdult title{english romaji native userPreferred}bannerImage coverImage{extraLarge medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id type createdAt}}}"""
+        return """Page(page:$page,perPage:50){activities(isFollowing: true,type_in:[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST],sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true,htmlVersion:2)siteUrl isLocked isSubscribed replyCount likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed replyCount likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id isAdult title{english romaji native userPreferred}bannerImage coverImage{extraLarge medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id type createdAt}}}"""
     }
 
     // Upstream 5ffa682b: own activities (isFollowing:true omits self).
     // Batch 2B: internal for query-shape tests (see UserStatusMergeTest).
     internal fun myStatus(): String {
         val uid = Anilist.userid ?: return ""
-        return """MyActivities:Page(page:1,perPage:25){activities(userId:$uid,type_in:[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST],sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true)siteUrl isLocked isSubscribed replyCount likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed replyCount likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id isAdult title{english romaji native userPreferred}bannerImage coverImage{extraLarge medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id type createdAt}}}"""
+        return """MyActivities:Page(page:1,perPage:25){activities(userId:$uid,type_in:[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST],sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true,htmlVersion:2)siteUrl isLocked isSubscribed replyCount likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed replyCount likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id isAdult title{english romaji native userPreferred}bannerImage coverImage{extraLarge medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id type createdAt}}}"""
     }
 
     suspend fun getUpcomingAnime(id: String): List<Media> {

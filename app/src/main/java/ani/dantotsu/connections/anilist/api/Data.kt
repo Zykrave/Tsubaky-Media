@@ -155,23 +155,25 @@ class Query {
     ) {
         @Serializable
         data class Data(
-            @SerialName("currentAnime") val currentAnime: ani.dantotsu.connections.anilist.api.MediaListCollection?,
+            @SerialName("animeList") val animeList: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
+            @SerialName("mangaList") val mangaList: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
+            @SerialName("currentAnime") val currentAnime: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
             @SerialName("repeatingAnime") val repeatingAnime: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
-            @SerialName("favoriteAnime") val favoriteAnime: ani.dantotsu.connections.anilist.api.User?,
-            @SerialName("plannedAnime") val plannedAnime: ani.dantotsu.connections.anilist.api.MediaListCollection?,
+            @SerialName("favoriteAnime") val favoriteAnime: ani.dantotsu.connections.anilist.api.User? = null,
+            @SerialName("plannedAnime") val plannedAnime: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
             @SerialName("plannedAnimeList") val plannedAnimeList: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
-            @SerialName("currentManga") val currentManga: ani.dantotsu.connections.anilist.api.MediaListCollection?,
+            @SerialName("currentManga") val currentManga: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
             @SerialName("repeatingManga") val repeatingManga: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
-            @SerialName("favoriteManga") val favoriteManga: ani.dantotsu.connections.anilist.api.User?,
-            @SerialName("plannedManga") val plannedManga: ani.dantotsu.connections.anilist.api.MediaListCollection?,
-            @SerialName("recommendationQuery") val recommendationQuery: ani.dantotsu.connections.anilist.api.Page?,
+            @SerialName("favoriteManga") val favoriteManga: ani.dantotsu.connections.anilist.api.User? = null,
+            @SerialName("plannedManga") val plannedManga: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
+            @SerialName("recommendationQuery") val recommendationQuery: ani.dantotsu.connections.anilist.api.Page? = null,
             @SerialName("recommendationQueryNew") val recommendationQueryNew: ani.dantotsu.connections.anilist.api.Page? = null,
-            @SerialName("recommendationPlannedQueryAnime") val recommendationPlannedQueryAnime: ani.dantotsu.connections.anilist.api.MediaListCollection?,
-            @SerialName("recommendationPlannedQueryManga") val recommendationPlannedQueryManga: ani.dantotsu.connections.anilist.api.MediaListCollection?,
+            @SerialName("recommendationPlannedQueryAnime") val recommendationPlannedQueryAnime: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
+            @SerialName("recommendationPlannedQueryManga") val recommendationPlannedQueryManga: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
             @SerialName("watchNextCompletedQuery") val watchNextCompletedQuery: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
             @SerialName("watchNextAllListQuery") val watchNextAllListQuery: ani.dantotsu.connections.anilist.api.MediaListCollection? = null,
-            @SerialName("Page1") val page1: ActivityPage?,
-            @SerialName("Page2") val page2: ActivityPage?,
+            @SerialName("Page1") val page1: ActivityPage? = null,
+            @SerialName("Page2") val page2: ActivityPage? = null,
             // Upstream 5ffa682b: own activities bypass isFollowing omission.
             @SerialName("MyActivities") val myActivities: ActivityPage? = null
         )
@@ -483,6 +485,8 @@ class Query {
         val bannerImage: String?,
         @SerialName("isFollowing")
         var isFollowing: Boolean,
+        @SerialName("isFollowRequested")
+        var isFollowRequested: Boolean? = null,
         @SerialName("isFollower")
         val isFollower: Boolean,
         @SerialName("isBlocked")

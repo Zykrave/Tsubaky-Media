@@ -13,10 +13,29 @@ import ani.dantotsu.media.anime.player.upscaler.UpscalerBundleManager
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 interface EngineDispatcher {
     fun post(action: () -> Unit)
+    fun postSync(timeoutMs: Long = 2_000L, action: () -> Unit): Boolean {
+        val latch = CountDownLatch(1)
+        post {
+            try {
+                action()
+            } finally {
+                latch.countDown()
+            }
+        }
+        return try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
     fun quit()
 }
 
@@ -28,6 +47,28 @@ class HandlerEngineDispatcher(name: String = "MpvEngineDispatcher") : EngineDisp
         handler.post(action)
     }
 
+    override fun postSync(timeoutMs: Long, action: () -> Unit): Boolean {
+        if (Thread.currentThread() === thread) {
+            action()
+            return true
+        }
+        val latch = CountDownLatch(1)
+        val posted = handler.post {
+            try {
+                action()
+            } finally {
+                latch.countDown()
+            }
+        }
+        if (!posted) return false
+        return try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
     override fun quit() {
         thread.quitSafely()
     }
@@ -36,6 +77,11 @@ class HandlerEngineDispatcher(name: String = "MpvEngineDispatcher") : EngineDisp
 class DirectEngineDispatcher : EngineDispatcher {
     override fun post(action: () -> Unit) {
         action()
+    }
+
+    override fun postSync(timeoutMs: Long, action: () -> Unit): Boolean {
+        action()
+        return true
     }
 
     override fun quit() {}
@@ -89,6 +135,16 @@ class MpvPlaybackEngine(
         /** Torrent bench builds only (BuildConfig.TORRENT_BENCH): the live engine, for adb-driven seeks. */
         @Volatile
         internal var benchInstance: MpvPlaybackEngine? = null
+
+        /**
+         * Process-wide handoff latch for real native MPV engines: libmpv is a process-wide native
+         * singleton, so a newly created engine must wait for the previous engine's `destroy()` to
+         * finish before calling `create()`. Prevents overlapping cores and ghost audio after close.
+         */
+        private val lastNativeDestroyLatch = AtomicReference<CountDownLatch?>(null)
+        private const val NATIVE_HANDOFF_TIMEOUT_MS = 2_500L
+        private const val SURFACE_DETACH_TIMEOUT_MS = 1_500L
+        private const val RELEASE_SYNC_TIMEOUT_MS = 2_000L
 
         /**
          * CP4v1-04: single source for content-URI open-failure diagnostics — BOTH the cause
@@ -235,6 +291,12 @@ class MpvPlaybackEngine(
     private var desiredOutput: VideoOutputPolicy.Output = VideoOutputPolicy.outputFor("", vulkanLibmpv)
     private var pendingSurfaceWidth: Int = 0
     private var pendingSurfaceHeight: Int = 0
+    private var surfaceAttached: Boolean = false
+    private val nativeCreated = AtomicBoolean(false)
+    private val nativeDestroyed = AtomicBoolean(false)
+    private val destroyDoneLatch = CountDownLatch(1)
+    private val previousNativeDestroyLatch: CountDownLatch? =
+        if (context != null) lastNativeDestroyLatch.getAndSet(destroyDoneLatch) else null
     private var pendingSpeed: Float? = null
     private var pendingResizeMode: ResizeMode? = null
     private var pendingPlayIntent: Boolean? = null
@@ -349,10 +411,25 @@ class MpvPlaybackEngine(
         if (isInitialized || releaseRequested.get() || engineLifecycle is EngineLifecycle.Failed) return
         engineLifecycle = EngineLifecycle.Initializing
 
+        // Wait for any previous native engine's destroy() to finish before calling native create().
+        previousNativeDestroyLatch?.let { prev ->
+            try {
+                prev.await(NATIVE_HANDOFF_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        if (releaseRequested.get()) {
+            engineLifecycle = EngineLifecycle.Released
+            destroyDoneLatch.countDown()
+            return
+        }
+
         try {
             val targetContext = context?.applicationContext ?: context
             ani.dantotsu.util.Logger.log("MPVSTEP 01 before create")
             mpvClient.create(targetContext)
+            nativeCreated.set(true)
             ani.dantotsu.util.Logger.log("MPVSTEP 02 after create")
 
             val settings = if (context != null) {
@@ -418,6 +495,13 @@ class MpvPlaybackEngine(
             mpvClient.setPropertyBoolean("pause", true)
             ani.dantotsu.util.Logger.log("MPVSTEP 12 after initial pause property set")
 
+            // If release() arrived while create()/init() was running, tear down at once and
+            // never attach surfaces, load files, or unpause audio on a dead engine.
+            if (releaseRequested.get()) {
+                destroyNativeInternal()
+                return
+            }
+
             // Replay Stage A accumulated settings
             pendingSurface?.let { setVideoSurfaceInternal(it) }
             if (pendingSurfaceWidth > 0 && pendingSurfaceHeight > 0) {
@@ -428,35 +512,28 @@ class MpvPlaybackEngine(
             applySubtitleStyleInternal(sessionSubtitleStyle)
             sessionVideoPipelineConfig?.let { applyVideoPipelineInternal(it) }
 
+            if (releaseRequested.get()) {
+                destroyNativeInternal()
+                return
+            }
+
             isInitialized = true
             engineLifecycle = EngineLifecycle.Ready
             ani.dantotsu.util.Logger.log("MPVSTEP 13 initialization complete")
 
             // Replay Stage A pending load request
             val reqToLoad = pendingLoadRequest
-            if (reqToLoad != null) {
+            if (reqToLoad != null && !releaseRequested.get()) {
                 pendingLoadRequest = null
                 loadMediaInternal(reqToLoad)
             }
 
-            if (pendingPlayIntent == true) {
+            if (pendingPlayIntent == true && !releaseRequested.get()) {
                 playInternal()
             }
         } catch (t: Throwable) {
             ani.dantotsu.util.Logger.log("MPVSTEP ERROR in initMpv: ${t.message}")
-            try {
-                if (observerRegistered) {
-                    mpvClient.removeObserver(this)
-                    observerRegistered = false
-                }
-                if (logObserverRegistered) {
-                    mpvClient.removeLogObserver(voFailureObserver)
-                    logObserverRegistered = false
-                }
-            } catch (_: Throwable) {}
-            try {
-                mpvClient.destroy()
-            } catch (_: Throwable) {}
+            destroyNativeInternal()
             engineLifecycle = EngineLifecycle.Failed(t)
             val error = PlaybackError(
                 category = ErrorCategory.UNKNOWN,
@@ -629,8 +706,19 @@ class MpvPlaybackEngine(
     }
 
     override fun setVideoSurface(surface: Surface?) {
+        if (surface == null) {
+            // SurfaceHolder.surfaceDestroyed requires native rendering to stop touching the
+            // ANativeWindow before returning; detach synchronously even if release() started.
+            engineDispatcher.postSync(SURFACE_DETACH_TIMEOUT_MS) {
+                pendingSurface = null
+                if (!nativeDestroyed.get() && (isInitialized || surfaceAttached)) {
+                    setVideoSurfaceInternal(null)
+                }
+            }
+            return
+        }
         engineDispatcher.post {
-            if (releaseRequested.get()) return@post
+            if (releaseRequested.get() || nativeDestroyed.get()) return@post
             pendingSurface = surface
             if (isInitialized) {
                 setVideoSurfaceInternal(surface)
@@ -672,6 +760,7 @@ class MpvPlaybackEngine(
         if (surface != null && surface.isValid) {
             try {
                 mpvClient.attachSurface(surface)
+                surfaceAttached = true
                 mpvClient.setPropertyString("force-window", "yes")
                 applyOutput(desiredOutput)
                 schedulePausedRedraw()
@@ -684,6 +773,7 @@ class MpvPlaybackEngine(
             try {
                 mpvClient.detachSurface()
             } catch (_: Exception) {}
+            surfaceAttached = false
         }
         ani.dantotsu.util.Logger.log("MPVSTEP 31 after setVideoSurface")
     }
@@ -1369,46 +1459,67 @@ class MpvPlaybackEngine(
         }
     }
 
-    override fun release() {
-        if (releaseRequested.getAndSet(true)) return
-        if (benchInstance === this) benchInstance = null
-        isInitialized = false
-        engineLifecycle = EngineLifecycle.Released
-        listeners.clear()
+    /** Engine thread only: stops audio, detaches surface, removes observers, and destroys libmpv once. */
+    private fun destroyNativeInternal() {
+        try {
+            pendingLoadRequest?.let { req ->
+                try { req.sourceLease?.close() } catch (_: Exception) {}
+            }
+            pendingLoadRequest = null
+            pendingPlayIntent = false
+            pendingSurface = null
 
-        pendingLoadRequest?.let { req ->
-            try { req.sourceLease?.close() } catch (_: Exception) {}
-        }
-        pendingLoadRequest = null
+            if (nativeCreated.get() && !nativeDestroyed.get()) {
+                try { mpvClient.setPropertyBoolean("pause", true) } catch (_: Throwable) {}
+                try { mpvClient.command("stop") } catch (_: Throwable) {}
+                if (surfaceAttached) {
+                    try { mpvClient.setPropertyString("vo", "null") } catch (_: Throwable) {}
+                    try { mpvClient.setPropertyString("force-window", "no") } catch (_: Throwable) {}
+                    try { mpvClient.detachSurface() } catch (_: Throwable) {}
+                    surfaceAttached = false
+                }
+            }
 
-        engineDispatcher.post {
-            try {
-                pendingLoadRequest?.let { req ->
-                    try { req.sourceLease?.close() } catch (_: Exception) {}
-                }
-                pendingLoadRequest = null
+            if (observerRegistered) {
+                try { mpvClient.removeObserver(this) } catch (_: Throwable) {}
+                observerRegistered = false
+            }
+            if (logObserverRegistered) {
+                try { mpvClient.removeLogObserver(voFailureObserver) } catch (_: Throwable) {}
+                logObserverRegistered = false
+            }
 
-                if (observerRegistered) {
-                    mpvClient.removeObserver(this)
-                    observerRegistered = false
-                }
-                if (logObserverRegistered) {
-                    mpvClient.removeLogObserver(voFailureObserver)
-                    logObserverRegistered = false
-                }
+            operationsByGen.values.forEach { op ->
+                op.closeLeases()
+            }
+            operationsByGen.clear()
+            operationsByEntryId.clear()
+            drainSupersededLeases()
+            activeOperation = null
+            activeEntryId = null
 
-                operationsByGen.values.forEach { op ->
-                    op.closeLeases()
-                }
-                operationsByGen.clear()
-                operationsByEntryId.clear()
-                drainSupersededLeases()
-                activeOperation = null
-                activeEntryId = null
+            if (nativeCreated.get() && nativeDestroyed.compareAndSet(false, true)) {
                 try {
                     mpvClient.destroy()
                 } catch (_: Throwable) {}
-            } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {
+        } finally {
+            isInitialized = false
+            destroyDoneLatch.countDown()
+        }
+    }
+
+    override fun release() {
+        if (releaseRequested.getAndSet(true)) return
+        if (benchInstance === this) benchInstance = null
+        engineLifecycle = EngineLifecycle.Released
+        listeners.clear()
+
+        // Wait (bounded) for audio stop, surface detach, and native destroy() before returning so
+        // closing the player or switching servers never leaves a ghost mpv core playing audio.
+        engineDispatcher.postSync(RELEASE_SYNC_TIMEOUT_MS) {
+            destroyNativeInternal()
             engineDispatcher.quit()
         }
 

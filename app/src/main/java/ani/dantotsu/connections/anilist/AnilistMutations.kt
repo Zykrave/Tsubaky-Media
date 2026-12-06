@@ -336,7 +336,7 @@ class AnilistMutations {
                     mediaId
                     mediaType
                     summary
-                    body(asHtml: true)
+                    body(asHtml: true, htmlVersion: 2)
                     rating
                     ratingAmount
                     userRating
@@ -367,6 +367,7 @@ class AnilistMutations {
                 ToggleFollow(userId: $id) {
                     id
                     isFollowing
+                    isFollowRequested
                     isFollower
                 }
             }
@@ -376,6 +377,25 @@ class AnilistMutations {
             Anilist.query.invalidateUserStatusCache()
         }
         return res
+    }
+
+    suspend fun cancelFollowRequest(id: Int): Boolean {
+        val res = executeQuery<JsonObject>(
+            """
+            mutation {
+                CancelFollowRequest(userId: $id) {
+                    id
+                    isFollowing
+                    isFollowRequested
+                }
+            }
+        """.trimIndent()
+        )
+        if (res != null) {
+            Anilist.query.invalidateUserStatusCache()
+            return true
+        }
+        return false
     }
 
     suspend fun toggleLike(id: Int, type: String): ToggleLike? {

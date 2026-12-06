@@ -172,23 +172,26 @@ class ProfileActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedListene
 
                     fun renderFollowButton() {
                         val following = user.isFollowing
+                        val requested = !following && user.isFollowRequested == true
+                        val tonal = following || requested
                         followButton.text = getString(
                             when {
                                 following && user.isFollower -> R.string.mutual
                                 following -> R.string.following
+                                requested -> R.string.profile_follow_requested
                                 user.isFollower -> R.string.profile_follow_back
                                 else -> R.string.follow
                             }
                         )
                         followButton.setIconResource(
-                            if (following) R.drawable.ic_check else R.drawable.ic_add
+                            if (tonal) R.drawable.ic_check else R.drawable.ic_add
                         )
-                        val bgAttr = if (following) {
+                        val bgAttr = if (tonal) {
                             com.google.android.material.R.attr.colorSecondaryContainer
                         } else {
                             androidx.appcompat.R.attr.colorPrimary
                         }
-                        val fgAttr = if (following) {
+                        val fgAttr = if (tonal) {
                             com.google.android.material.R.attr.colorOnSecondaryContainer
                         } else {
                             com.google.android.material.R.attr.colorOnPrimary
@@ -204,14 +207,28 @@ class ProfileActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedListene
                         renderFollowButton()
                         followButton.setOnClickListener {
                             followButton.isEnabled = false
+                            val cancellingRequest = !user.isFollowing && user.isFollowRequested == true
                             lifecycleScope.launch(Dispatchers.IO) {
-                                val res = Anilist.mutation.toggleFollow(user.id)
-                                withContext(Dispatchers.Main) {
-                                    followButton.isEnabled = true
-                                    if (res?.data?.toggleFollow != null) {
-                                        snackString(R.string.success)
-                                        user.isFollowing = res.data.toggleFollow.isFollowing
-                                        renderFollowButton()
+                                if (cancellingRequest) {
+                                    val ok = Anilist.mutation.cancelFollowRequest(user.id)
+                                    withContext(Dispatchers.Main) {
+                                        followButton.isEnabled = true
+                                        if (ok) {
+                                            snackString(R.string.success)
+                                            user.isFollowRequested = false
+                                            renderFollowButton()
+                                        }
+                                    }
+                                } else {
+                                    val res = Anilist.mutation.toggleFollow(user.id)
+                                    withContext(Dispatchers.Main) {
+                                        followButton.isEnabled = true
+                                        if (res?.data?.toggleFollow != null) {
+                                            snackString(R.string.success)
+                                            user.isFollowing = res.data.toggleFollow.isFollowing
+                                            user.isFollowRequested = res.data.toggleFollow.isFollowRequested
+                                            renderFollowButton()
+                                        }
                                     }
                                 }
                             }

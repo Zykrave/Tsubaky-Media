@@ -206,7 +206,7 @@ fun staffInformation(page: Int, perPage: Int, includeDetails: Boolean = false) =
 fun userInformation() = """
     id
     name
-    about(asHtml: true)
+    about(asHtml: true, htmlVersion: 2)
     avatar {
       large
       medium
@@ -310,7 +310,7 @@ fun fullMediaInformation(id: Int) = """
         mediaId
         mediaType
         summary
-        body(asHtml: true)
+        body(asHtml: true, htmlVersion: 2)
         rating
         ratingAmount
         userRating

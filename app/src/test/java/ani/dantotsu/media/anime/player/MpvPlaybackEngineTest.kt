@@ -532,4 +532,93 @@ class MpvPlaybackEngineTest {
         assertEquals("<REDACTED>", redacted["Authorization"])
         assertFalse(MpvNetworkOptions.getRedactedOptionsDescription(headers, 12000L).contains("token_with_"))
     }
+
+    @Test
+    fun testReleasePausesStopsAndDestroysSynchronously() {
+        engine.play()
+        engine.loadMedia(PlaybackRequest(uri = "https://cdn.anime.com/ep1.m3u8"))
+
+        engine.release()
+
+        assertTrue(fakeClient.isDestroyed)
+        assertEquals(true, fakeClient.booleanProperties["pause"])
+        assertTrue(fakeClient.executedCommands.any { it.firstOrNull() == "stop" })
+        assertEquals(PlaybackState.Idle, engine.playbackState)
+        assertTrue(fakeClient.observers.isEmpty())
+    }
+
+    @Test
+    fun testSetVideoSurfaceNullDetachesSynchronouslyBeforeReturn() {
+        val calls = mutableListOf<String>()
+        val client = object : MpvClient by FakeMpvClient() {
+            override fun detachSurface() {
+                calls.add("detach")
+            }
+
+            override fun setPropertyString(name: String, value: String) {
+                if (name == "vo") calls.add("vo=$value")
+            }
+        }
+        val bgThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val asyncDispatcher = object : EngineDispatcher {
+            override fun post(action: () -> Unit) {
+                bgThread.submit(action)
+            }
+
+            override fun quit() {
+                bgThread.shutdown()
+            }
+        }
+        val asyncEngine = MpvPlaybackEngine(null, client, asyncDispatcher)
+        try {
+            asyncEngine.setVideoSurface(null)
+            // Must have already completed before setVideoSurface(null) returned!
+            assertTrue("Expected vo=null before return, got $calls", "vo=null" in calls)
+            assertTrue("Expected detachSurface before return, got $calls", "detach" in calls)
+        } finally {
+            asyncEngine.release()
+        }
+    }
+
+    @Test
+    fun testReleaseDuringInitNeverLoadsOrUnpausesAudio() {
+        val enteredInit = java.util.concurrent.CountDownLatch(1)
+        val allowInitFinish = java.util.concurrent.CountDownLatch(1)
+        val inner = FakeMpvClient()
+        val slowInitClient = object : MpvClient by inner {
+            override fun init() {
+                inner.init()
+                enteredInit.countDown()
+                allowInitFinish.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+        val bgThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val asyncDispatcher = object : EngineDispatcher {
+            override fun post(action: () -> Unit) {
+                bgThread.submit(action)
+            }
+
+            override fun quit() {
+                bgThread.shutdown()
+            }
+        }
+        val racingEngine = MpvPlaybackEngine(null, slowInitClient, asyncDispatcher)
+        assertTrue(enteredInit.await(2, java.util.concurrent.TimeUnit.SECONDS))
+
+        racingEngine.loadMedia(PlaybackRequest(uri = "https://cdn.anime.com/ghost.m3u8"))
+        racingEngine.play()
+
+        // Release from a second thread while init() is still running, then unblock init()
+        val releaseThread = Thread { racingEngine.release() }.apply { start() }
+        Thread.sleep(30)
+        allowInitFinish.countDown()
+        releaseThread.join(3_000)
+
+        assertTrue("Expected engine destroyed after mid-init release", inner.isDestroyed)
+        assertFalse(
+            "Must never loadfile on an engine released mid-init",
+            inner.executedCommands.any { it.firstOrNull() == "loadfile" },
+        )
+        assertEquals(true, inner.booleanProperties["pause"])
+    }
 }

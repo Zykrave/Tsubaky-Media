@@ -2196,6 +2196,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="profile_overview">Overview</string>
     <string name="profile_view_all_stats">View full stats</string>
     <string name="profile_follow_back">Follow back</string>
+    <string name="profile_follow_requested">Requested</string>
     <string name="profile_titles">Titles</string>
     <string name="profile_episodes">Episodes</string>
     <string name="profile_days">Days</string>
@@ -2314,6 +2315,8 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="notif_activity_message">%1$s sent you a message</string>
     <string name="notif_activity_reply">%1$s replied to your activity</string>
     <string name="notif_following">%1$s followed you</string>
+    <string name="notif_follow_request">%1$s requested to follow you</string>
+    <string name="notif_follow_request_accepted">%1$s accepted your follow request</string>
     <string name="notif_activity_mention">%1$s mentioned you</string>
     <string name="notif_thread_comment_mention">%1$s mentioned you in a thread</string>
     <string name="notif_thread_subscribed">%1$s commented on a subscribed thread</string>

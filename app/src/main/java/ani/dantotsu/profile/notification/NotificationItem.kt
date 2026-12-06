@@ -176,7 +176,9 @@ class NotificationItem(
 
             NotificationType.ACTIVITY_MESSAGE -> R.drawable.ic_round_mail_24
 
-            NotificationType.FOLLOWING -> R.drawable.ic_round_person_24
+            NotificationType.FOLLOWING,
+            NotificationType.FOLLOW_REQUEST,
+            NotificationType.FOLLOW_REQUEST_ACCEPTED -> R.drawable.ic_round_person_24
 
             NotificationType.ACTIVITY_MENTION,
             NotificationType.THREAD_COMMENT_MENTION -> R.drawable.ic_round_comment_24
@@ -319,7 +321,9 @@ class NotificationItem(
                 }
             }
 
-            NotificationType.FOLLOWING -> {
+            NotificationType.FOLLOWING,
+            NotificationType.FOLLOW_REQUEST,
+            NotificationType.FOLLOW_REQUEST_ACCEPTED -> {
                 bindArtwork(user = true)
                 bindUserAvatarClick()
                 binding.notificationCard.setOnClickListener {

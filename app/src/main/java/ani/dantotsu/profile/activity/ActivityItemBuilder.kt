@@ -52,6 +52,16 @@ class ActivityItemBuilder {
                     userHighlight,
                 )
 
+                NotificationType.FOLLOW_REQUEST -> NotificationContent(
+                    context.getString(R.string.notif_follow_request, userName),
+                    userHighlight,
+                )
+
+                NotificationType.FOLLOW_REQUEST_ACCEPTED -> NotificationContent(
+                    context.getString(R.string.notif_follow_request_accepted, userName),
+                    userHighlight,
+                )
+
                 NotificationType.ACTIVITY_MENTION -> NotificationContent(
                     context.getString(R.string.notif_activity_mention, userName),
                     userHighlight,
