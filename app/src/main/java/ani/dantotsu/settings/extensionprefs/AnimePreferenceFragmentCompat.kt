@@ -1,20 +1,13 @@
 package ani.dantotsu.settings.extensionprefs
 
-import android.content.Context
-import android.content.SharedPreferences
-import android.os.Bundle
 import androidx.core.os.bundleOf
-import androidx.preference.PreferenceFragmentCompat
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.R
-import ani.dantotsu.getThemeColor
 import ani.dantotsu.settings.ResolutionPriorityDialog
 import ani.dantotsu.settings.rows.actionRow
 import ani.dantotsu.settings.saving.PrefManager
-import ani.dantotsu.snackString
 import eu.kanade.tachiyomi.PreferenceScreen
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
-import eu.kanade.tachiyomi.data.preference.SharedPreferencesDataStore
 import eu.kanade.tachiyomi.source.anime.getPreferenceKey
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import uy.kohesive.injekt.Injekt
@@ -55,34 +48,7 @@ class AnimeSourcePreferencesFragment : BaseSourcePreferencesFragment() {
         return fragment
     }
 
-    companion object { //idk why it needs both
+    companion object {
         private const val SOURCE_ID = "source_id"
-    }
-}
-
-class InitialAnimeSourcePreferencesFragment(
-    val sharedPreferences: SharedPreferences,
-    val source: ConfigurableAnimeSource,
-    val currContext: Context
-) : PreferenceFragmentCompat() {
-    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        preferenceScreen = try {
-            populateAnimePreferenceScreen()
-        } catch (e: Exception) {
-            snackString(e.message ?: "Unknown error")
-            preferenceManager.createPreferenceScreen(requireContext())
-        }
-        //set background color
-        val color =
-            requireContext().getThemeColor(com.google.android.material.R.attr.backgroundColor)
-        view?.setBackgroundColor(color)
-    }
-
-    fun populateAnimePreferenceScreen(): PreferenceScreen {
-        val dataStore = SharedPreferencesDataStore(sharedPreferences)
-        preferenceManager.preferenceDataStore = dataStore
-        val sourceScreen = preferenceManager.createPreferenceScreen(requireContext())
-        source.setupPreferenceScreen(sourceScreen)
-        return sourceScreen
     }
 }

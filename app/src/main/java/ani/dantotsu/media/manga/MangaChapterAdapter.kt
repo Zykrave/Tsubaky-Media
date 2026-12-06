@@ -153,17 +153,7 @@ class MangaChapterAdapter(
         progress: Int,
         downloadedBytes: Long,
         estimatedTotalBytes: Long
-    ): String {
-        val hasDownloaded = downloadedBytes > 0L
-        val hasEstimatedTotal = estimatedTotalBytes > 0L
-        return if (hasDownloaded && hasEstimatedTotal) {
-            "Downloading: $progress% (${SizeFormatter.formatBytes(downloadedBytes)} / ${SizeFormatter.formatBytes(estimatedTotalBytes)} est.)"
-        } else if (hasEstimatedTotal) {
-            "Downloading: $progress% (~${SizeFormatter.formatBytes(estimatedTotalBytes)} est.)"
-        } else {
-            "Downloading: $progress%"
-        }
-    }
+    ): String = SizeFormatter.formatDownloadProgress(progress, downloadedBytes, estimatedTotalBytes)
 
     fun downloadNChaptersFrom(position: Int, n: Int) {
         //download next n chapters
@@ -297,46 +287,34 @@ class MangaChapterAdapter(
                 }
             }
             binding.itemDownload.setOnLongClickListener {
-                if (0 <= bindingAdapterPosition && bindingAdapterPosition < arr.size){
-                    val chapterNumber = arr[bindingAdapterPosition].uniqueNumber()
-                    if(activeDownloads.contains(chapterNumber) || downloadedChapters.contains(chapterNumber)){
-                        fragment.requireContext().customAlertDialog().apply {
-                            setTitle("Multi Chapter Deleter")
-                            setMessage("Enter the number of chapters to delete")
-                            val input = NumberPicker(currContext())
-                            input.minValue = 1
-                            input.maxValue = itemCount - bindingAdapterPosition
-                            input.value = 1
-                            setCustomView(input)
-                            setPosButton(R.string.ok) {
-                                binding.root.context.customAlertDialog().apply {
-                                    setTitle("Delete Chapters")
-                                    setMessage("Are you sure you want to delete the next ${input.value} chapters?")
-                                    setPosButton(R.string.yes) {
-                                        deleteNChaptersFrom(bindingAdapterPosition, input.value)
-                                    }
-                                    setNegButton(R.string.no)
-                                }.show()
-                            }
-                            setNegButton(R.string.cancel)
-                            show()
+                val pos = bindingAdapterPosition
+                if (pos in arr.indices) {
+                    val chapterNumber = arr[pos].uniqueNumber()
+                    val maxCount = itemCount - pos
+                    if (activeDownloads.contains(chapterNumber) || downloadedChapters.contains(chapterNumber)) {
+                        ani.dantotsu.media.SourcePicker.showCountPickerDialog(
+                            context = fragment.requireContext(),
+                            title = "Multi Chapter Deleter",
+                            message = "Enter the number of chapters to delete",
+                            maxCount = maxCount,
+                        ) { count ->
+                            binding.root.context.customAlertDialog().apply {
+                                setTitle("Delete Chapters")
+                                setMessage("Are you sure you want to delete the next $count chapters?")
+                                setPosButton(R.string.yes) {
+                                    deleteNChaptersFrom(pos, count)
+                                }
+                                setNegButton(R.string.no)
+                            }.show()
                         }
-                    }
-                    else{
-                        //Alert dialog asking for the number of chapters to download
-                        it.context.customAlertDialog().apply {
-                            setTitle("Multi Chapter Downloader")
-                            setMessage("Enter the number of chapters to download")
-                            val input = NumberPicker(currContext())
-                            input.minValue = 1
-                            input.maxValue = itemCount - bindingAdapterPosition
-                            input.value = 1
-                            setCustomView(input)
-                            setPosButton("OK") {
-                                downloadNChaptersFrom(bindingAdapterPosition, input.value)
-                            }
-                            setNegButton("Cancel")
-                            show()
+                    } else {
+                        ani.dantotsu.media.SourcePicker.showCountPickerDialog(
+                            context = it.context,
+                            title = "Multi Chapter Downloader",
+                            message = "Enter the number of chapters to download",
+                            maxCount = maxCount,
+                        ) { count ->
+                            downloadNChaptersFrom(pos, count)
                         }
                     }
                 }
@@ -356,15 +334,19 @@ class MangaChapterAdapter(
                 if (media.userProgress != null) {
                     if ((MediaNameAdapter.findChapterNumber(ep.number)
                             ?: 9999f) <= media.userProgress!!.toFloat()
-                    )
+                    ) {
                         binding.itemEpisodeViewedCover.visibility = View.VISIBLE
-                    else {
+                        binding.itemEpisodeCont.setOnLongClickListener(null)
+                    } else {
                         binding.itemEpisodeViewedCover.visibility = View.GONE
                         binding.itemEpisodeCont.setOnLongClickListener { v ->
                             confirmProgress(v, MediaNameAdapter.findChapterNumber(ep.number).toString())
                             true
                         }
                     }
+                } else {
+                    binding.itemEpisodeViewedCover.visibility = View.GONE
+                    binding.itemEpisodeCont.setOnLongClickListener(null)
                 }
             }
 
@@ -401,6 +383,7 @@ class MangaChapterAdapter(
                     ) {
                         binding.itemEpisodeViewedCover.visibility = View.VISIBLE
                         binding.itemEpisodeViewed.visibility = View.VISIBLE
+                        binding.root.setOnLongClickListener(null)
                     } else {
                         binding.itemEpisodeViewedCover.visibility = View.GONE
                         binding.itemEpisodeViewed.visibility = View.GONE
@@ -412,6 +395,7 @@ class MangaChapterAdapter(
                 } else {
                     binding.itemEpisodeViewedCover.visibility = View.GONE
                     binding.itemEpisodeViewed.visibility = View.GONE
+                    binding.root.setOnLongClickListener(null)
                 }
             }
         }

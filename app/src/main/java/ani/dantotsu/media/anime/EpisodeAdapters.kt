@@ -408,27 +408,11 @@ class EpisodeAdapter(
         if (!AnimeDownloader.isDownloading(media.id, episodeNumber)) return
         val position = arr.indexOfFirst { it.number == episodeNumber }
         if (position == -1) return
-        val text = buildDownloadProgressText(progress, downloadedBytes, estimatedTotalBytes)
+        val text = SizeFormatter.formatDownloadProgress(progress, downloadedBytes, estimatedTotalBytes)
         // Skip no-op updates (same label) to avoid any rebind work
         if (arr[position].downloadProgress == text) return
         arr[position].downloadProgress = text
         notifyItemChanged(position, PAYLOAD_PROGRESS)
-    }
-
-    private fun buildDownloadProgressText(
-        progress: Int,
-        downloadedBytes: Long,
-        estimatedTotalBytes: Long
-    ): String {
-        val hasDownloaded = downloadedBytes > 0L
-        val hasEstimatedTotal = estimatedTotalBytes > 0L
-        return if (hasDownloaded && hasEstimatedTotal) {
-            "Downloading: $progress% (${SizeFormatter.formatBytes(downloadedBytes)} / ${SizeFormatter.formatBytes(estimatedTotalBytes)} est.)"
-        } else if (hasEstimatedTotal) {
-            "Downloading: $progress% (~${SizeFormatter.formatBytes(estimatedTotalBytes)} est.)"
-        } else {
-            "Downloading: $progress%"
-        }
     }
 
 
@@ -486,50 +470,38 @@ class EpisodeAdapter(
                 }
             }
             binding.itemDownload.setOnLongClickListener {
-                if (0 <= bindingAdapterPosition && bindingAdapterPosition < arr.size) {
-                    val episodeNumber = arr[bindingAdapterPosition].number
+                val pos = bindingAdapterPosition
+                if (pos in arr.indices) {
+                    val episodeNumber = arr[pos].number
+                    val maxCount = itemCount - pos
                     if (downloadedEpisodes.contains(episodeNumber)) {
-                        //fragment.fixDownload(episodeNumber)
-                        fragment.requireContext().customAlertDialog().apply {
-                            setTitle("Multi Episode Deleter")
-                            setMessage("Enter the number of episodes to delete")
-                            val input = NumberPicker(currContext())
-                            input.minValue = 1
-                            input.maxValue = itemCount - bindingAdapterPosition
-                            input.value = 1
-                            setCustomView(input)
-                            setPosButton(R.string.ok) {
-                                binding.root.context.customAlertDialog().apply {
-                                    setTitle("Delete Episodes")
-                                    setMessage("Are you sure you want to delete Episodes $episodeNumber -> ${arr[bindingAdapterPosition + input.value - 1].number}?")
-                                    setPosButton(R.string.yes) {
-                                        fragment.multiDelete(episodeNumber, input.value)
-                                    }
-                                    setNegButton(R.string.no)
-                                }.show()
-                            }
-                            setNegButton(R.string.cancel)
-                            show()
+                        ani.dantotsu.media.SourcePicker.showCountPickerDialog(
+                            context = fragment.requireContext(),
+                            title = "Multi Episode Deleter",
+                            message = "Enter the number of episodes to delete",
+                            maxCount = maxCount,
+                        ) { count ->
+                            val endIdx = (pos + count - 1).coerceAtMost(arr.lastIndex)
+                            binding.root.context.customAlertDialog().apply {
+                                setTitle("Delete Episodes")
+                                setMessage("Are you sure you want to delete Episodes $episodeNumber -> ${arr[endIdx].number}?")
+                                setPosButton(R.string.yes) {
+                                    fragment.multiDelete(episodeNumber, count)
+                                }
+                                setNegButton(R.string.no)
+                            }.show()
                         }
-                    }
-                    else {
-                        fragment.requireContext().customAlertDialog().apply {
-                            setTitle("Multi Episode Downloader")
-                            setMessage("Enter the number of episodes to download")
-                            val input = NumberPicker(currContext())
-                            input.minValue = 1
-                            input.maxValue = itemCount - bindingAdapterPosition
-                            input.value = 1
-                            setCustomView(input)
-                            setPosButton(R.string.ok) {
-                                fragment.multiDownload(episodeNumber, input.value)
-                            }
-                            setNegButton(R.string.cancel)
-                            show()
+                    } else {
+                        ani.dantotsu.media.SourcePicker.showCountPickerDialog(
+                            context = fragment.requireContext(),
+                            title = "Multi Episode Downloader",
+                            message = "Enter the number of episodes to download",
+                            maxCount = maxCount,
+                        ) { count ->
+                            fragment.multiDownload(episodeNumber, count)
                         }
                     }
                 }
-
                 true
             }
             binding.itemEpisodeDesc.setOnClickListener {

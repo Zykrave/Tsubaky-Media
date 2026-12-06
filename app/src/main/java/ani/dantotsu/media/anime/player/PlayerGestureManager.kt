@@ -381,89 +381,69 @@ class PlayerGestureManager(
                 stopTemporarySpeed()
             }
 
-            val fastRewindDetector = GestureDetector(
-                activity,
-                object : GesturesListener() {
-                    override fun onLongClick(event: MotionEvent) {
-                        if (PrefManager.getVal(PrefName.FastForward)) fastForward(event)
-                    }
+            fun attachSideGestureArea(
+                areaId: Int,
+                forward: Boolean,
+                slider: com.google.android.material.slider.Slider,
+                container: View,
+                hideOverlay: () -> Unit,
+            ) {
+                val detector = GestureDetector(
+                    activity,
+                    object : GesturesListener() {
+                        override fun onLongClick(event: MotionEvent) {
+                            if (PrefManager.getVal(PrefName.FastForward)) fastForward(event)
+                        }
 
-                    override fun onDoubleClick(event: MotionEvent) {
-                        doubleTap(false, event)
-                    }
+                        override fun onDoubleClick(event: MotionEvent) {
+                            doubleTap(forward, event)
+                        }
 
-                    override fun onScrollYClick(y: Float) {
-                        if (!isLocked && PrefManager.getVal(PrefName.Gestures)) {
-                            exoBrightness.value = clamp(exoBrightness.value + y / 100, 0f, 10f)
-                            exoBrightnessCont.alpha = 1f
-                            if (exoBrightnessCont.visibility != View.VISIBLE) {
-                                exoBrightnessCont.visibility = View.VISIBLE
+                        override fun onScrollYClick(y: Float) {
+                            if (!isLocked && PrefManager.getVal(PrefName.Gestures)) {
+                                slider.value = clamp(slider.value + y / 100, 0f, 10f)
+                                container.alpha = 1f
+                                if (container.visibility != View.VISIBLE) {
+                                    container.visibility = View.VISIBLE
+                                }
+                                hideOverlay()
                             }
-                            brightnessHide()
+                        }
+
+                        override fun onSingleClick(event: MotionEvent) =
+                            if (isSeeking) doubleTap(forward, event) else handleController()
+                    }
+                )
+                val area = playerView.findViewById<View>(areaId)
+                area?.isClickable = true
+                area?.setOnTouchListener { v, event ->
+                    detector.onTouchEvent(event)
+                    when (event.action) {
+                        MotionEvent.ACTION_MOVE -> updateFastForwardSpeed(event)
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            stopFastForward()
+                            if (container.visibility == View.VISIBLE) hideOverlay()
                         }
                     }
-
-                    override fun onSingleClick(event: MotionEvent) =
-                        if (isSeeking) doubleTap(false, event) else handleController()
+                    v.performClick()
+                    true
                 }
-            )
-
-            val rewindArea = playerView.findViewById<View>(R.id.exo_rewind_area)
-            rewindArea?.isClickable = true
-            rewindArea?.setOnTouchListener { v, event ->
-                fastRewindDetector.onTouchEvent(event)
-                when (event.action) {
-                    MotionEvent.ACTION_MOVE -> updateFastForwardSpeed(event)
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        stopFastForward()
-                        if (exoBrightnessCont.visibility == View.VISIBLE) brightnessHide()
-                    }
-                }
-                v.performClick()
-                true
             }
 
-            val fastForwardDetector = GestureDetector(
-                activity,
-                object : GesturesListener() {
-                    override fun onLongClick(event: MotionEvent) {
-                        if (PrefManager.getVal(PrefName.FastForward)) fastForward(event)
-                    }
-
-                    override fun onDoubleClick(event: MotionEvent) {
-                        doubleTap(true, event)
-                    }
-
-                    override fun onScrollYClick(y: Float) {
-                        if (!isLocked && PrefManager.getVal(PrefName.Gestures)) {
-                            exoVolume.value = clamp(exoVolume.value + y / 100, 0f, 10f)
-                            exoVolumeCont.alpha = 1f
-                            if (exoVolumeCont.visibility != View.VISIBLE) {
-                                exoVolumeCont.visibility = View.VISIBLE
-                            }
-                            volumeHide()
-                        }
-                    }
-
-                    override fun onSingleClick(event: MotionEvent) =
-                        if (isSeeking) doubleTap(true, event) else handleController()
-                }
+            attachSideGestureArea(
+                areaId = R.id.exo_rewind_area,
+                forward = false,
+                slider = exoBrightness,
+                container = exoBrightnessCont,
+                hideOverlay = ::brightnessHide,
             )
-
-            val forwardArea = playerView.findViewById<View>(R.id.exo_forward_area)
-            forwardArea?.isClickable = true
-            forwardArea?.setOnTouchListener { v, event ->
-                fastForwardDetector.onTouchEvent(event)
-                when (event.action) {
-                    MotionEvent.ACTION_MOVE -> updateFastForwardSpeed(event)
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        stopFastForward()
-                        if (exoVolumeCont.visibility == View.VISIBLE) volumeHide()
-                    }
-                }
-                v.performClick()
-                true
-            }
+            attachSideGestureArea(
+                areaId = R.id.exo_forward_area,
+                forward = true,
+                slider = exoVolume,
+                container = exoVolumeCont,
+                hideOverlay = ::volumeHide,
+            )
         }
     }
 }

@@ -1077,34 +1077,45 @@ class AnilistSearch : ViewModel() {
         mixedResult.postValue(Anilist.query.searchAll(search, isAdult = false))
     }
 
-    private suspend fun loadAniMangaSearch(r: AniMangaSearchResults) {
+    private suspend fun loadAniMangaSearch(r: AniMangaSearchResults) =
+        fetchAniMangaSearch(r, page = r.page, allowMalTokenSearch = true)
+
+    private suspend fun loadNextAniMangaPage(r: AniMangaSearchResults) =
+        fetchAniMangaSearch(r, page = r.page + 1, allowMalTokenSearch = false)
+
+    private suspend fun fetchAniMangaSearch(
+        r: AniMangaSearchResults,
+        page: Int,
+        allowMalTokenSearch: Boolean,
+    ) {
         val rescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
         if (rescueMode) {
             val isAnime = r.type == "ANIME"
-
-            if (!r.search.isNullOrBlank() && MAL.token != null) {
+            if (allowMalTokenSearch && !r.search.isNullOrBlank() && MAL.token != null) {
                 val malRes = tryWithSuspend {
                     if (isAnime) MAL.query.searchAnime(r.search!!, limit = 25)
                     else MAL.query.searchManga(r.search!!, limit = 25)
                 }
-                aniMangaResult.postValue(AniMangaSearchResults(
-                    type = r.type,
-                    isAdult = r.isAdult,
-                    search = r.search,
-                    sort = r.sort,
-                    genres = r.genres,
-                    status = r.status,
-                    format = r.format,
-                    seasonYear = r.seasonYear,
-                    startYear = r.startYear,
-                    page = r.page,
-                    results = (malRes?.data?.map { Media(it.node, isAnime) } ?: emptyList()).toMutableList(),
-                    hasNextPage = malRes?.paging?.next != null,
-                ))
+                aniMangaResult.postValue(
+                    AniMangaSearchResults(
+                        type = r.type,
+                        isAdult = r.isAdult,
+                        search = r.search,
+                        sort = r.sort,
+                        genres = r.genres,
+                        status = r.status,
+                        format = r.format,
+                        seasonYear = r.seasonYear,
+                        startYear = r.startYear,
+                        page = page,
+                        results = (malRes?.data?.map { Media(it.node, isAnime) } ?: emptyList()).toMutableList(),
+                        hasNextPage = malRes?.paging?.next != null,
+                    )
+                )
                 return
             }
 
-            val jikanType = if (isAnime) "anime" else "manga"
+            val jikanEndpoint = if (isAnime) "anime" else "manga"
             val jikanStatus = when (r.status?.uppercase()) {
                 "RELEASING", "AIRING" -> "airing"
                 "FINISHED", "COMPLETE" -> "complete"
@@ -1120,21 +1131,7 @@ class AnilistSearch : ViewModel() {
                 Anilist.sortBy[5] -> "title" to "desc"
                 else -> "members" to "desc"
             }
-            val jikanGenreMap = mapOf(
-                "Action" to 1, "Adventure" to 2, "Cars" to 3, "Comedy" to 4,
-                "Mystery" to 7, "Drama" to 8, "Ecchi" to 9, "Fantasy" to 10,
-                "Game" to 11, "Historical" to 13, "Horror" to 14, "Kids" to 15,
-                "Magic" to 16, "Martial Arts" to 17, "Mecha" to 18, "Music" to 19,
-                "Parody" to 20, "Samurai" to 21, "Romance" to 22, "School" to 23,
-                "Sci-Fi" to 24, "Shoujo" to 25, "Girls Love" to 26, "Shounen" to 27,
-                "Boys Love" to 28, "Space" to 29, "Sports" to 30, "Super Power" to 31,
-                "Vampire" to 32, "Harem" to 35, "Slice of Life" to 36, "Supernatural" to 37,
-                "Military" to 38, "Police" to 39, "Psychological" to 40, "Thriller" to 41,
-                "Seinen" to 42, "Josei" to 43, "Gourmet" to 47, "Work" to 48,
-                "Erotica" to 49, "Isekai" to 62
-            )
-            val genresParam = r.genres?.mapNotNull { jikanGenreMap[it] }?.joinToString(",")
-
+            val genresParam = r.genres?.mapNotNull { JIKAN_GENRE_MAP[it] }?.joinToString(",")
             val jikanFormat = r.format?.lowercase()?.let {
                 when (it) {
                     "tv", "movie", "ova", "special", "ona", "music" -> it
@@ -1143,14 +1140,13 @@ class AnilistSearch : ViewModel() {
                     else -> null
                 }
             }
-
             val year = if (isAnime) r.seasonYear else r.startYear
             val (startDate, endDate) = if (year != null) "$year-01-01" to "$year-12-31" else null to null
             val res = MAL.jikan.search(
                 query = r.search ?: "",
-                endpoint = jikanType,
+                endpoint = jikanEndpoint,
                 type = jikanFormat,
-                page = r.page,
+                page = page,
                 status = jikanStatus,
                 orderBy = orderBy,
                 sort = sortDir,
@@ -1159,26 +1155,28 @@ class AnilistSearch : ViewModel() {
                 endDate = endDate,
                 sfw = !r.isAdult,
             )
-            aniMangaResult.postValue(AniMangaSearchResults(
-                type = r.type,
-                isAdult = r.isAdult,
-                search = r.search,
-                sort = r.sort,
-                genres = r.genres,
-                status = r.status,
-                format = r.format,
-                seasonYear = r.seasonYear,
-                startYear = r.startYear,
-                page = r.page,
-                results = (res?.data?.map { Media(it, isAnime) } ?: emptyList()).toMutableList(),
-                hasNextPage = res?.pagination?.hasNextPage ?: false,
-            ))
+            aniMangaResult.postValue(
+                AniMangaSearchResults(
+                    type = r.type,
+                    isAdult = r.isAdult,
+                    search = r.search,
+                    sort = r.sort,
+                    genres = r.genres,
+                    status = r.status,
+                    format = r.format,
+                    seasonYear = r.seasonYear,
+                    startYear = r.startYear,
+                    page = page,
+                    results = (res?.data?.map { Media(it, isAnime) } ?: emptyList()).toMutableList(),
+                    hasNextPage = res?.pagination?.hasNextPage ?: false,
+                )
+            )
             return
         }
         aniMangaResult.postValue(
             Anilist.query.searchAniManga(
                 r.type,
-                r.page,
+                page,
                 r.perPage,
                 r.search,
                 r.sort,
@@ -1199,87 +1197,98 @@ class AnilistSearch : ViewModel() {
         )
     }
 
-    private suspend fun loadCharacterSearch(r: CharacterSearchResults) {
+    private suspend fun loadCharacterSearch(r: CharacterSearchResults) =
+        fetchCharacterSearch(r.search, r.page)
+
+    private suspend fun loadNextCharacterPage(r: CharacterSearchResults) =
+        fetchCharacterSearch(r.search, r.page + 1)
+
+    private suspend fun fetchCharacterSearch(search: String?, page: Int) {
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
-            val search = r.search
-            if (!search.isNullOrBlank()) {
-                val res = MAL.jikan.searchCharacters(search, r.page)
-                characterResult.postValue(CharacterSearchResults(
-                    search = search, page = r.page,
-                    results = res?.data?.map { Character(it.malId, it.name, it.images?.jpg?.imageUrl, null, "", false) }?.toMutableList() ?: mutableListOf(),
-                    hasNextPage = res?.pagination?.hasNextPage ?: false
-                ))
-            } else {
-                characterResult.postValue(CharacterSearchResults(
-                    search = search, page = r.page,
-                    results = mutableListOf(),
-                    hasNextPage = false
-                ))
-            }
+            val res = if (!search.isNullOrBlank()) MAL.jikan.searchCharacters(search, page) else null
+            characterResult.postValue(
+                CharacterSearchResults(
+                    search = search,
+                    page = page,
+                    results = res?.data?.map {
+                        Character(it.malId, it.name, it.images?.jpg?.imageUrl, null, "", false)
+                    }?.toMutableList() ?: mutableListOf(),
+                    hasNextPage = res?.pagination?.hasNextPage ?: false,
+                )
+            )
             return
         }
-        characterResult.postValue(Anilist.query.searchCharacters(r.page, r.search))
+        characterResult.postValue(Anilist.query.searchCharacters(page, search))
     }
 
-    private suspend fun loadStudiosSearch(r: StudioSearchResults) {
+    private suspend fun loadStudiosSearch(r: StudioSearchResults) =
+        fetchStudiosSearch(r.search, r.page)
+
+    private suspend fun loadNextStudiosPage(r: StudioSearchResults) =
+        fetchStudiosSearch(r.search, r.page + 1)
+
+    private suspend fun fetchStudiosSearch(search: String?, page: Int) {
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
-            val search = r.search
-            if (!search.isNullOrBlank()) {
-                val res = MAL.jikan.searchStudios(search, r.page)
-                studioResult.postValue(StudioSearchResults(
-                    search = search, page = r.page,
-                    results = res?.data?.map { Studio(it.malId.toString(), it.name ?: "", false, it.favorites ?: 0, it.images?.jpg?.imageUrl) }?.toMutableList() ?: mutableListOf(),
-                    hasNextPage = res?.pagination?.hasNextPage ?: false
-                ))
-            } else {
-                studioResult.postValue(StudioSearchResults(
-                    search = search, page = r.page,
-                    results = mutableListOf(),
-                    hasNextPage = false
-                ))
-            }
+            val res = if (!search.isNullOrBlank()) MAL.jikan.searchStudios(search, page) else null
+            studioResult.postValue(
+                StudioSearchResults(
+                    search = search,
+                    page = page,
+                    results = res?.data?.map {
+                        Studio(it.malId.toString(), it.name ?: "", false, it.favorites ?: 0, it.images?.jpg?.imageUrl)
+                    }?.toMutableList() ?: mutableListOf(),
+                    hasNextPage = res?.pagination?.hasNextPage ?: false,
+                )
+            )
             return
         }
-        studioResult.postValue(Anilist.query.searchStudios(r.page, r.search))
+        studioResult.postValue(Anilist.query.searchStudios(page, search))
     }
 
-    private suspend fun loadStaffSearch(r: StaffSearchResults) {
+    private suspend fun loadStaffSearch(r: StaffSearchResults) =
+        fetchStaffSearch(r.search, r.page)
+
+    private suspend fun loadNextStaffPage(r: StaffSearchResults) =
+        fetchStaffSearch(r.search, r.page + 1)
+
+    private suspend fun fetchStaffSearch(search: String?, page: Int) {
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
-            val search = r.search
-            if (!search.isNullOrBlank()) {
-                val res = MAL.jikan.searchStaff(search, r.page)
-                staffResult.postValue(StaffSearchResults(
-                    search = search, page = r.page,
-                    results = res?.data?.map { Author(it.malId, it.name ?: "", it.images?.jpg?.imageUrl, "STAFF") }?.toMutableList() ?: mutableListOf(),
-                    hasNextPage = res?.pagination?.hasNextPage ?: false
-                ))
-            } else {
-                staffResult.postValue(StaffSearchResults(
-                    search = search, page = r.page,
-                    results = mutableListOf(),
-                    hasNextPage = false
-                ))
-            }
+            val res = if (!search.isNullOrBlank()) MAL.jikan.searchStaff(search, page) else null
+            staffResult.postValue(
+                StaffSearchResults(
+                    search = search,
+                    page = page,
+                    results = res?.data?.map {
+                        Author(it.malId, it.name ?: "", it.images?.jpg?.imageUrl, "STAFF")
+                    }?.toMutableList() ?: mutableListOf(),
+                    hasNextPage = res?.pagination?.hasNextPage ?: false,
+                )
+            )
             return
         }
-        staffResult.postValue(Anilist.query.searchStaff(r.page, r.search))
+        staffResult.postValue(Anilist.query.searchStaff(page, search))
     }
 
-    private suspend fun loadUserSearch(r: UserSearchResults) {
+    private suspend fun loadUserSearch(r: UserSearchResults) =
+        fetchUserSearch(r.search, r.page, allowExactFallback = true)
+
+    private suspend fun loadNextUserPage(r: UserSearchResults) =
+        fetchUserSearch(r.search, r.page + 1, allowExactFallback = false)
+
+    private suspend fun fetchUserSearch(search: String?, page: Int, allowExactFallback: Boolean) {
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
-            val search = r.search
             if (!search.isNullOrBlank()) {
-                val res = MAL.jikan.searchUsers(search, r.page)
+                val res = MAL.jikan.searchUsers(search, page)
                 val resultsList = res?.data?.map {
                     User(
                         id = it.username.hashCode().and(0x7FFFFFFF),
                         name = it.username ?: "",
                         pfp = it.images?.jpg?.imageUrl,
-                        banner = "https://myanimelist.net/profile/${it.username ?: ""}"
+                        banner = "https://myanimelist.net/profile/${it.username ?: ""}",
                     )
                 }?.toMutableList() ?: mutableListOf()
 
-                if (resultsList.isEmpty()) {
+                if (allowExactFallback && resultsList.isEmpty()) {
                     val exactProfile = MAL.jikan.getUserProfile(search)
                     if (exactProfile != null) {
                         resultsList.add(
@@ -1287,212 +1296,48 @@ class AnilistSearch : ViewModel() {
                                 id = exactProfile.username.hashCode().and(0x7FFFFFFF),
                                 name = exactProfile.username ?: "",
                                 pfp = exactProfile.images?.jpg?.imageUrl,
-                                banner = "https://myanimelist.net/profile/${exactProfile.username ?: ""}"
+                                banner = "https://myanimelist.net/profile/${exactProfile.username ?: ""}",
                             )
                         )
                     }
                 }
-
-                userResult.postValue(UserSearchResults(
-                    search = search, page = r.page,
-                    results = resultsList,
-                    hasNextPage = res?.pagination?.hasNextPage ?: false
-                ))
+                userResult.postValue(
+                    UserSearchResults(
+                        search = search,
+                        page = page,
+                        results = resultsList,
+                        hasNextPage = res?.pagination?.hasNextPage ?: false,
+                    )
+                )
             } else {
-                userResult.postValue(UserSearchResults(
-                    search = search, page = r.page,
-                    results = mutableListOf(),
-                    hasNextPage = false
-                ))
+                userResult.postValue(
+                    UserSearchResults(
+                        search = search,
+                        page = page,
+                        results = mutableListOf(),
+                        hasNextPage = false,
+                    )
+                )
             }
             return
         }
-        userResult.postValue(Anilist.query.searchUsers(r.page, r.search))
+        userResult.postValue(Anilist.query.searchUsers(page, search))
     }
 
-    private suspend fun loadNextAniMangaPage(r: AniMangaSearchResults) {
-        val rescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
-        if (rescueMode) {
-            val isAnime = r.type == "ANIME"
-            val jikanEndpoint = if (isAnime) "anime" else "manga"
-            val jikanStatus = when (r.status?.uppercase()) {
-                "RELEASING", "AIRING" -> "airing"
-                "FINISHED", "COMPLETE" -> "complete"
-                "NOT_YET_RELEASED", "UPCOMING" -> "upcoming"
-                else -> null
-            }
-            val (orderBy, sortDir) = when (r.sort) {
-                Anilist.sortBy[0] -> "score" to "desc"
-                Anilist.sortBy[1] -> "members" to "desc"
-                Anilist.sortBy[2] -> "members" to "desc"
-                Anilist.sortBy[3] -> "start_date" to "desc"
-                Anilist.sortBy[4] -> "title" to "asc"
-                Anilist.sortBy[5] -> "title" to "desc"
-                else -> "members" to "desc"
-            }
-            val jikanGenreMap = mapOf(
-                "Action" to 1, "Adventure" to 2, "Cars" to 3, "Comedy" to 4,
-                "Mystery" to 7, "Drama" to 8, "Ecchi" to 9, "Fantasy" to 10,
-                "Game" to 11, "Historical" to 13, "Horror" to 14, "Kids" to 15,
-                "Magic" to 16, "Martial Arts" to 17, "Mecha" to 18, "Music" to 19,
-                "Parody" to 20, "Samurai" to 21, "Romance" to 22, "School" to 23,
-                "Sci-Fi" to 24, "Shoujo" to 25, "Girls Love" to 26, "Shounen" to 27,
-                "Boys Love" to 28, "Space" to 29, "Sports" to 30, "Super Power" to 31,
-                "Vampire" to 32, "Harem" to 35, "Slice of Life" to 36, "Supernatural" to 37,
-                "Military" to 38, "Police" to 39, "Psychological" to 40, "Thriller" to 41,
-                "Seinen" to 42, "Josei" to 43, "Gourmet" to 47, "Work" to 48,
-                "Erotica" to 49, "Isekai" to 62
-            )
-            val genresParam = r.genres?.mapNotNull { jikanGenreMap[it] }?.joinToString(",")
-            val jikanFormat = r.format?.lowercase()?.let {
-                when (it) {
-                    "tv", "movie", "ova", "special", "ona", "music" -> it
-                    "tv_short" -> "tv"
-                    "manga", "novel", "light_novel", "oneshot", "doujin", "manhwa", "manhua" -> it.replace("_", "")
-                    else -> null
-                }
-            }
-            val year = if (isAnime) r.seasonYear else r.startYear
-            val (startDate, endDate) = if (year != null) "$year-01-01" to "$year-12-31" else null to null
-            val res = MAL.jikan.search(
-                query = r.search ?: "",
-                endpoint = jikanEndpoint,
-                type = jikanFormat,
-                page = r.page + 1,
-                status = jikanStatus,
-                orderBy = orderBy,
-                sort = sortDir,
-                genres = genresParam,
-                startDate = startDate,
-                endDate = endDate,
-                sfw = !r.isAdult,
-            )
-            aniMangaResult.postValue(AniMangaSearchResults(
-                type = r.type,
-                isAdult = r.isAdult,
-                search = r.search,
-                sort = r.sort,
-                genres = r.genres,
-                status = r.status,
-                format = r.format,
-                seasonYear = r.seasonYear,
-                startYear = r.startYear,
-                page = r.page + 1,
-                results = (res?.data?.map { Media(it, isAnime) } ?: emptyList()).toMutableList(),
-                hasNextPage = res?.pagination?.hasNextPage ?: false,
-            ))
-            return
-        }
-        aniMangaResult.postValue(
-            Anilist.query.searchAniManga(
-                r.type,
-                r.page + 1,
-                r.perPage,
-                r.search,
-                r.sort,
-                r.genres,
-                r.tags,
-                r.status,
-                r.source,
-                r.format,
-                r.countryOfOrigin,
-                r.isAdult,
-                r.onList,
-                r.excludedGenres,
-                r.excludedTags,
-                r.startYear,
-                r.seasonYear,
-                r.season
-            )
+    private companion object {
+        val JIKAN_GENRE_MAP = mapOf(
+            "Action" to 1, "Adventure" to 2, "Cars" to 3, "Comedy" to 4,
+            "Mystery" to 7, "Drama" to 8, "Ecchi" to 9, "Fantasy" to 10,
+            "Game" to 11, "Historical" to 13, "Horror" to 14, "Kids" to 15,
+            "Magic" to 16, "Martial Arts" to 17, "Mecha" to 18, "Music" to 19,
+            "Parody" to 20, "Samurai" to 21, "Romance" to 22, "School" to 23,
+            "Sci-Fi" to 24, "Shoujo" to 25, "Girls Love" to 26, "Shounen" to 27,
+            "Boys Love" to 28, "Space" to 29, "Sports" to 30, "Super Power" to 31,
+            "Vampire" to 32, "Harem" to 35, "Slice of Life" to 36, "Supernatural" to 37,
+            "Military" to 38, "Police" to 39, "Psychological" to 40, "Thriller" to 41,
+            "Seinen" to 42, "Josei" to 43, "Gourmet" to 47, "Work" to 48,
+            "Erotica" to 49, "Isekai" to 62,
         )
-    }
-
-    private suspend fun loadNextCharacterPage(r: CharacterSearchResults) {
-        if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
-            val search = r.search
-            if (!search.isNullOrBlank()) {
-                val res = MAL.jikan.searchCharacters(search, r.page + 1)
-                characterResult.postValue(CharacterSearchResults(
-                    search = search, page = r.page + 1,
-                    results = res?.data?.map { Character(it.malId, it.name, it.images?.jpg?.imageUrl, null, "", false) }?.toMutableList() ?: mutableListOf(),
-                    hasNextPage = res?.pagination?.hasNextPage ?: false
-                ))
-            } else {
-                characterResult.postValue(CharacterSearchResults(
-                    search = search, page = r.page + 1,
-                    results = mutableListOf(),
-                    hasNextPage = false
-                ))
-            }
-            return
-        }
-        characterResult.postValue(Anilist.query.searchCharacters(r.page + 1, r.search))
-    }
-
-    private suspend fun loadNextStudiosPage(r: StudioSearchResults) {
-        if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
-            val search = r.search
-            if (!search.isNullOrBlank()) {
-                val res = MAL.jikan.searchStudios(search, r.page + 1)
-                studioResult.postValue(StudioSearchResults(
-                    search = search, page = r.page + 1,
-                    results = res?.data?.map { Studio(it.malId.toString(), it.name ?: "", false, it.favorites ?: 0, it.images?.jpg?.imageUrl) }?.toMutableList() ?: mutableListOf(),
-                    hasNextPage = res?.pagination?.hasNextPage ?: false
-                ))
-            } else {
-                studioResult.postValue(StudioSearchResults(
-                    search = search, page = r.page + 1,
-                    results = mutableListOf(),
-                    hasNextPage = false
-                ))
-            }
-            return
-        }
-        studioResult.postValue(Anilist.query.searchStudios(r.page + 1, r.search))
-    }
-
-    private suspend fun loadNextStaffPage(r: StaffSearchResults) {
-        if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
-            val search = r.search
-            if (!search.isNullOrBlank()) {
-                val res = MAL.jikan.searchStaff(search, r.page + 1)
-                staffResult.postValue(StaffSearchResults(
-                    search = search, page = r.page + 1,
-                    results = res?.data?.map { Author(it.malId, it.name ?: "", it.images?.jpg?.imageUrl, "STAFF") }?.toMutableList() ?: mutableListOf(),
-                    hasNextPage = res?.pagination?.hasNextPage ?: false
-                ))
-            } else {
-                staffResult.postValue(StaffSearchResults(
-                    search = search, page = r.page + 1,
-                    results = mutableListOf(),
-                    hasNextPage = false
-                ))
-            }
-            return
-        }
-        staffResult.postValue(Anilist.query.searchStaff(r.page + 1, r.search))
-    }
-
-    private suspend fun loadNextUserPage(r: UserSearchResults) {
-        if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
-            val search = r.search
-            if (!search.isNullOrBlank()) {
-                val res = MAL.jikan.searchUsers(search, r.page + 1)
-                userResult.postValue(UserSearchResults(
-                    search = search, page = r.page + 1,
-                    results = res?.data?.map { User(it.username.hashCode().and(0x7FFFFFFF), it.username ?: "", it.images?.jpg?.imageUrl, "https://myanimelist.net/profile/${it.username ?: ""}") }?.toMutableList() ?: mutableListOf(),
-                    hasNextPage = res?.pagination?.hasNextPage ?: false
-                ))
-            } else {
-                userResult.postValue(UserSearchResults(
-                    search = search, page = r.page + 1,
-                    results = mutableListOf(),
-                    hasNextPage = false
-                ))
-            }
-            return
-        }
-        userResult.postValue(Anilist.query.searchUsers(r.page + 1, r.search))
     }
 }
 

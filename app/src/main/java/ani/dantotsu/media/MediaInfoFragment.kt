@@ -279,7 +279,7 @@ class MediaInfoFragment : Fragment(), ani.dantotsu.others.TabScrollable {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         // Restored with an activity that could not reload its media and is finishing.
-        if ((requireActivity() as? MediaDetailsActivity)?.hasBinding == false) return
+        if ((requireActivity() as? MediaDetailsActivity)?.bindingReady == false) return
         val model: MediaDetailsViewModel by activityViewModels()
         val offline: Boolean =
             PrefManager.getVal(PrefName.OfflineMode) || !isOnline(requireContext())
@@ -1069,77 +1069,38 @@ class MediaInfoFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                         }
                     }
 
-                if (!media.relations.isNullOrEmpty() && !offline) {
+                fun addHorizontalSection(
+                    @androidx.annotation.StringRes titleRes: Int?,
+                    adapter: androidx.recyclerview.widget.RecyclerView.Adapter<*>,
+                ) {
                     ItemTitleRecyclerBinding.inflate(
                         LayoutInflater.from(context),
                         parent,
-                        false
+                        false,
                     ).apply {
-
-                        itemRecycler.adapter =
-                            MediaAdaptor(0, media.relations!!, requireActivity())
+                        if (titleRes != null) itemTitle.setText(titleRes)
+                        itemRecycler.adapter = adapter
                         itemRecycler.layoutManager = LinearLayoutManager(
                             requireContext(),
                             LinearLayoutManager.HORIZONTAL,
-                            false
+                            false,
                         )
                         root.tag = "dynamic_view"
                         parent.addView(root)
                     }
+                }
+
+                if (!media.relations.isNullOrEmpty() && !offline) {
+                    addHorizontalSection(null, MediaAdaptor(0, media.relations!!, requireActivity()))
                 }
                 if (!media.characters.isNullOrEmpty() && !offline) {
-                    ItemTitleRecyclerBinding.inflate(
-                        LayoutInflater.from(context),
-                        parent,
-                        false
-                    ).apply {
-                        itemTitle.setText(R.string.characters)
-                        itemRecycler.adapter =
-                            CharacterAdapter(media.characters!!)
-                        itemRecycler.layoutManager = LinearLayoutManager(
-                            requireContext(),
-                            LinearLayoutManager.HORIZONTAL,
-                            false
-                        )
-                        root.tag = "dynamic_view"
-                        parent.addView(root)
-                    }
+                    addHorizontalSection(R.string.characters, CharacterAdapter(media.characters!!))
                 }
                 if (!media.staff.isNullOrEmpty() && !offline) {
-                    ItemTitleRecyclerBinding.inflate(
-                        LayoutInflater.from(context),
-                        parent,
-                        false
-                    ).apply {
-                        itemTitle.setText(R.string.staff)
-                        itemRecycler.adapter =
-                            AuthorAdapter(media.staff!!)
-                        itemRecycler.layoutManager = LinearLayoutManager(
-                            requireContext(),
-                            LinearLayoutManager.HORIZONTAL,
-                            false
-                        )
-                        root.tag = "dynamic_view"
-                        parent.addView(root)
-                    }
+                    addHorizontalSection(R.string.staff, AuthorAdapter(media.staff!!))
                 }
                 if (!media.recommendations.isNullOrEmpty() && !offline) {
-                    ItemTitleRecyclerBinding.inflate(
-                        LayoutInflater.from(context),
-                        parent,
-                        false
-                    ).apply {
-                        itemTitle.setText(R.string.recommended)
-                        itemRecycler.adapter =
-                            MediaAdaptor(0, media.recommendations!!, requireActivity())
-                        itemRecycler.layoutManager = LinearLayoutManager(
-                            requireContext(),
-                            LinearLayoutManager.HORIZONTAL,
-                            false
-                        )
-                        root.tag = "dynamic_view"
-                        parent.addView(root)
-                    }
+                    addHorizontalSection(R.string.recommended, MediaAdaptor(0, media.recommendations!!, requireActivity()))
                 }
             }
         }

@@ -22,4 +22,21 @@ object SizeFormatter {
         if (downloadedBytes <= 0L || completedParts <= 0 || totalParts <= 0) return -1L
         return downloadedBytes * totalParts.toLong() / completedParts.toLong()
     }
+
+    fun formatDownloadProgress(
+        progress: Int,
+        downloadedBytes: Long,
+        estimatedTotalBytes: Long,
+    ): String {
+        val hasDownloaded = downloadedBytes > 0L
+        val hasEstimatedTotal = estimatedTotalBytes > 0L
+        return when {
+            hasDownloaded && hasEstimatedTotal ->
+                "Downloading: $progress% (${formatBytes(downloadedBytes)} / ${formatBytes(estimatedTotalBytes)} est.)"
+            hasEstimatedTotal ->
+                "Downloading: $progress% (~${formatBytes(estimatedTotalBytes)} est.)"
+            else ->
+                "Downloading: $progress%"
+        }
+    }
 }

@@ -80,9 +80,6 @@ import kotlin.time.Duration.Companion.milliseconds
 class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedListener {
     lateinit var launcher: LauncherWrapper
     lateinit var binding: ActivityMediaBinding
-
-    /** False while onCreate bailed out before inflating (the activity is finishing). */
-    val hasBinding get() = ::binding.isInitialized
     private val scope = lifecycleScope
     private val model: MediaDetailsViewModel by viewModels()
     /** Saved tab value ([MediaTabs]); [tabWindows] maps it to a page. */

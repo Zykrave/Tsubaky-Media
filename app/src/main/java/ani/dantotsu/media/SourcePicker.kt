@@ -231,4 +231,30 @@ internal object SourcePicker {
             show()
         }
     }
+
+    /**
+     * Shared NumberPicker dialog for multi-episode/multi-chapter batch download or delete.
+     */
+    fun showCountPickerDialog(
+        context: Context,
+        title: String,
+        message: String,
+        maxCount: Int,
+        onPicked: (count: Int) -> Unit,
+    ) {
+        if (maxCount < 1) return
+        context.customAlertDialog().apply {
+            setTitle(title)
+            setMessage(message)
+            val input = android.widget.NumberPicker(context).apply {
+                minValue = 1
+                maxValue = maxCount
+                value = 1
+            }
+            setCustomView(input)
+            setPosButton(R.string.ok) { onPicked(input.value) }
+            setNegButton(R.string.cancel)
+            show()
+        }
+    }
 }
