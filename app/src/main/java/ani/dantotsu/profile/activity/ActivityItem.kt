@@ -257,7 +257,8 @@ class ActivityItem(
                     val anilistLinks = AnilistLinkParser.extractAnilistLinks(rawText)
                     val html = getBasicAniHTML(rawText)
                     val cleanedHtml = AnilistLinkParser.removeAnilistUrlsFromHtml(html)
-                    val markwon = buildMarkwon(context, false)
+                    val markwon = buildMarkwon(context, false, anilist = true)
+                    binding.activityContent.movementMethod = android.text.method.LinkMovementMethod.getInstance()
                     markwon.setMarkdown(binding.activityContent, cleanedHtml)
                     addLinkPreviews(anilistLinks, rawText)
                 }
@@ -289,7 +290,8 @@ class ActivityItem(
                     val anilistLinks = AnilistLinkParser.extractAnilistLinks(rawMessage)
                     val html = getBasicAniHTML(rawMessage)
                     val cleanedHtml = AnilistLinkParser.removeAnilistUrlsFromHtml(html)
-                    val markwon = buildMarkwon(context, false)
+                    val markwon = buildMarkwon(context, false, anilist = true)
+                    binding.activityContent.movementMethod = android.text.method.LinkMovementMethod.getInstance()
                     markwon.setMarkdown(binding.activityContent, cleanedHtml)
                     addLinkPreviews(anilistLinks, rawMessage)
                 }
@@ -335,7 +337,9 @@ class ActivityItem(
                     val htmlWithTitles = AnilistLinkParser.replaceAnilistUrlsInHtml(
                         getBasicAniHTML(originalText), titleMap
                     )
-                    val markwon = buildMarkwon(fragmentActivity, false)
+                    val markwon = buildMarkwon(fragmentActivity, false, anilist = true)
+                    binding.activityContent.movementMethod =
+                        android.text.method.LinkMovementMethod.getInstance()
                     markwon.setMarkdown(binding.activityContent, htmlWithTitles)
                 }
                 binding.activityLinkPreviewContainer.removeAllViews()

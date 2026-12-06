@@ -47,4 +47,24 @@ class SpoilerPluginTest {
         assertNull(SpoilerTagHandler.formatLabel("   \t  "))
         assertNull(SpoilerTagHandler.formatLabel(null))
     }
+
+    @Test
+    fun aniMarkdownPreservesSpoilersAndSpoilerImagesInsteadOfStrippingTildes() {
+        val raw = "Hmm, we're seeing something now.\n~!img(https://example.com/spoiler.png)!~"
+        val html = ani.dantotsu.util.AniMarkdown.getBasicAniHTML(raw)
+        assertTrue(
+            "Expected markdown-spoiler wrapper around spoiler image, got: $html",
+            html.contains("""<span class="markdown-spoiler"><img src="https://example.com/spoiler.png" alt="Image"></span>""")
+        )
+
+        val labeled = "~!{Ecchi Image}img(https://example.com/a.jpg)!~"
+        val labeledHtml = ani.dantotsu.util.AniMarkdown.getBasicAniHTML(labeled)
+        assertTrue(
+            "Expected data-label attribute preserved, got: $labeledHtml",
+            labeledHtml.contains("""<span class="markdown-spoiler" data-label="Ecchi Image"><img src="https://example.com/a.jpg" alt="Image"></span>""")
+        )
+
+        assertEquals("Spoiler image · tap to view", SpoilerPlugin.imagePlaceholderText(null))
+        assertEquals("Ecchi Image · tap to view", SpoilerPlugin.imagePlaceholderText("  Ecchi Image "))
+    }
 }

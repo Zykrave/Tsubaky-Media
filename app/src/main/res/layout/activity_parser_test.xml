@@ -1,113 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="?attr/colorSurface"
     tools:context=".parsers.ParserTestActivity">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="24dp">
 
-        <FrameLayout
+        <!-- 64dp M3 Small Top App Bar -->
+        <LinearLayout
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:orientation="horizontal">
+            android:layout_height="64dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="16dp">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/backButton"
                 style="@style/Widget.Editotsu.IconButton"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_gravity="start|center_vertical"
-                android:layout_marginStart="4dp"
                 android:contentDescription="@string/back"
                 android:tooltipText="@string/back"
                 app:icon="@drawable/ic_round_arrow_back_ios_new_24"
                 app:iconSize="24dp"
-                app:iconTint="?attr/colorOnBackground"
+                app:iconTint="?attr/colorOnSurface"
                 tools:ignore="UnusedAttribute" />
 
             <TextView
                 android:id="@+id/title"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_gravity="center_vertical"
-                android:layout_marginStart="56dp"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:accessibilityHeading="true"
                 android:ellipsize="end"
                 android:fontFamily="@font/poppins_bold"
-                android:gravity="center|start"
-                android:singleLine="true"
-                android:textAppearance="@style/TextAppearance.Widget.AppCompat.Toolbar.Title"
-                android:textColor="?attr/colorOnBackground"
-                android:textSize="18sp"
-                android:text="@string/extension_test" />
-        </FrameLayout>
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/extension_test"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="20sp"
+                tools:ignore="UnusedAttribute" />
+        </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/optionsLayout"
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.Material3.CardView.Filled"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_marginTop="4dp"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
 
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
-                android:layout_marginVertical="16dp"
-                android:layout_marginEnd="24dp"
-                app:srcCompat="@drawable/ic_round_filter_24"
-                app:tint="?attr/colorPrimary"
-                tools:ignore="ContentDescription" />
-
-            <TextView
-                android:layout_width="0dp"
+            <LinearLayout
+                android:id="@+id/optionsLayout"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="@font/poppins_bold"
-                android:text="@string/view_options"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp" />
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:minHeight="56dp"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp">
 
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_marginVertical="16dp"
-                android:rotation="180"
-                android:visibility="gone"
-                app:srcCompat="@drawable/ic_round_arrow_back_ios_new_24"
-                app:tint="?attr/colorPrimary"
-                tools:ignore="ContentDescription"
-                tools:visibility="visible" />
-        </LinearLayout>
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_marginEnd="14dp"
+                    app:srcCompat="@drawable/ic_round_filter_24"
+                    app:tint="?attr/colorPrimary"
+                    tools:ignore="ContentDescription" />
 
-        <Button
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="@font/poppins_semi_bold"
+                    android:text="@string/view_options"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="15sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:rotation="180"
+                    app:srcCompat="@drawable/ic_round_arrow_back_ios_new_24"
+                    app:tint="?attr/colorOnSurfaceVariant"
+                    tools:ignore="ContentDescription" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/startButton"
-            android:layout_width="wrap_content"
-            android:layout_height="50dp"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginVertical="16dp"
-            android:backgroundTint="?attr/colorPrimaryContainer"
-            android:fontFamily="@font/poppins_bold"
-            android:text="@string/start_test"
-            android:textColor="?attr/colorOnPrimaryContainer"
-            app:cornerRadius="12dp"
-            app:iconTint="?attr/colorOnPrimaryContainer" />
+            style="@style/Widget.Editotsu.Button"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="12dp"
+            android:minHeight="48dp"
+            android:text="@string/start_test" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/extensionResultsRecyclerView"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:clipToPadding="false"
-            android:nestedScrollingEnabled="false"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="16dp" />
-
+            android:paddingHorizontal="16dp"
+            android:paddingBottom="16dp"
+            tools:listitem="@layout/item_parser_test" />
     </LinearLayout>
-
 </androidx.core.widget.NestedScrollView>

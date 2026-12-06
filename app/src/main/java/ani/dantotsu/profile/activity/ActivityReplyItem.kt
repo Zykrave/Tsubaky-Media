@@ -45,7 +45,8 @@ class ActivityReplyItem(
         val likeColor = ContextCompat.getColor(context, R.color.yt_red)
         val notLikeColor = ContextCompat.getColor(context, R.color.bg_opp)
         binding.activityLike.setColorFilter(if (reply.isLiked) likeColor else notLikeColor)
-        val markwon = buildMarkwon(context)
+        val markwon = buildMarkwon(context, userInputContent = true, anilist = true)
+        binding.activityContent.movementMethod = android.text.method.LinkMovementMethod.getInstance()
         markwon.setMarkdown(binding.activityContent, getBasicAniHTML(reply.text))
 
         val userList = arrayListOf<User>()

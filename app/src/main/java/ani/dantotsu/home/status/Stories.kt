@@ -378,8 +378,14 @@ class Stories @JvmOverloads constructor(
         }
 
         binding.textActivity.setOnTouchListener { v, event ->
-            onTouchView(v, event, true)
-            v.onTouchEvent(event)
+            if (event.action == MotionEvent.ACTION_UP && !isLongPress && hasClickableSpanAt(v, event)) {
+                v.onTouchEvent(event)
+                resume()
+                true
+            } else {
+                onTouchView(v, event, true)
+                v.onTouchEvent(event)
+            }
         }
         binding.textActivityContainer.setOnTouchListener { v, event ->
             onTouchView(v, event, true)
@@ -453,7 +459,8 @@ class Stories @JvmOverloads constructor(
                     val anilistLinks = AnilistLinkParser.extractAnilistLinks(originalText)
                     val htmlText = AniMarkdown.getBasicAniHTML(originalText)
                     val cleanedHtml = AnilistLinkParser.removeAnilistUrlsFromHtml(htmlText)
-                    val markwon = buildMarkwon(context, false)
+                    val markwon = buildMarkwon(context, false, anilist = true)
+                    binding.textActivity.movementMethod = android.text.method.LinkMovementMethod.getInstance()
                     markwon.setMarkdown(binding.textActivity, cleanedHtml)
                     addLinkPreviews(anilistLinks, originalText)
                 }
@@ -466,7 +473,8 @@ class Stories @JvmOverloads constructor(
                     val anilistLinks = AnilistLinkParser.extractAnilistLinks(originalMessage)
                     val htmlMessage = AniMarkdown.getBasicAniHTML(originalMessage)
                     val cleanedHtml = AnilistLinkParser.removeAnilistUrlsFromHtml(htmlMessage)
-                    val markwon = buildMarkwon(context, false)
+                    val markwon = buildMarkwon(context, false, anilist = true)
+                    binding.textActivity.movementMethod = android.text.method.LinkMovementMethod.getInstance()
                     markwon.setMarkdown(binding.textActivity, cleanedHtml)
                     addLinkPreviews(anilistLinks, originalMessage)
                 }
@@ -591,7 +599,8 @@ class Stories @JvmOverloads constructor(
                         val htmlWithTitles = AnilistLinkParser.replaceAnilistUrlsInHtml(
                             AniMarkdown.getBasicAniHTML(originalText), titleMap
                         )
-                        val markwon = buildMarkwon(context, false)
+                        val markwon = buildMarkwon(context, false, anilist = true)
+                        binding.textActivity.movementMethod = android.text.method.LinkMovementMethod.getInstance()
                         markwon.setMarkdown(binding.textActivity, htmlWithTitles)
                     }
                     links.forEach { link ->
@@ -614,6 +623,19 @@ class Stories @JvmOverloads constructor(
     private var startY = 0f
     private var isLongPress = false
     private val swipeThreshold = 100
+
+    private fun hasClickableSpanAt(view: View, event: MotionEvent): Boolean {
+        val tv = view as? android.widget.TextView ?: return false
+        val spanned = tv.text as? android.text.Spanned ?: return false
+        val layout = tv.layout ?: return false
+        val x = (event.x - tv.totalPaddingLeft + tv.scrollX).toInt()
+        val y = (event.y - tv.totalPaddingTop + tv.scrollY).toInt()
+        if (y < 0 || y > layout.height) return false
+        val line = layout.getLineForVertical(y)
+        if (x < layout.getLineLeft(line) || x > layout.getLineRight(line)) return false
+        val offset = layout.getOffsetForHorizontal(line, x.toFloat())
+        return spanned.getSpans(offset, offset, android.text.style.ClickableSpan::class.java).isNotEmpty()
+    }
 
     override fun onTouch(view: View, event: MotionEvent): Boolean {
         onTouchView(view, event)

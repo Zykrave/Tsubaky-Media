@@ -20,7 +20,7 @@ class AniMarkdown { //istg anilist has the worst api
 
         private fun String.convertImageToHtml(): String {
             val regex = """!\[(.*?)]\((.*?)\)""".toRegex()
-            val anilistRegex = """img\d*\((.*?)\)""".toRegex()
+            val anilistRegex = """img[\d%]*\((.*?)\)""".toRegex()
             val markdownImage = regex.replace(this) { matchResult ->
                 val altText = matchResult.groupValues[1]
                 val imageUrl = matchResult.groupValues[2]
@@ -75,6 +75,28 @@ class AniMarkdown { //istg anilist has the worst api
             }
         }
 
+        private val SPOILER_MARKDOWN_RE =
+            Regex("""~!(?:\{([^}\r\n<>]*)\})?(.*?)!~""", RegexOption.DOT_MATCHES_ALL)
+
+        internal fun convertSpoilersToHtml(input: String): String {
+            return SPOILER_MARKDOWN_RE.replace(input) { match ->
+                val rawLabel = match.groupValues[1].trim()
+                val body = match.groupValues[2]
+                val tag = if (body.contains('\n') || body.contains("<br", ignoreCase = true)) "div" else "span"
+                val labelAttr = if (rawLabel.isNotEmpty()) {
+                    val escaped = rawLabel
+                        .replace("&", "&amp;")
+                        .replace("\"", "&quot;")
+                        .replace("<", "&lt;")
+                        .replace(">", "&gt;")
+                    """ data-label="$escaped""""
+                } else {
+                    ""
+                }
+                """<$tag class="markdown-spoiler"$labelAttr>$body</$tag>"""
+            }
+        }
+
         private fun String.replaceLeftovers(): String {
             return this.replace("&nbsp;", " ")
                 .replace("&amp;", "&")
@@ -84,7 +106,7 @@ class AniMarkdown { //istg anilist has the worst api
                 .replace("&apos;", "'")
                 .replace("<pre>", "")
                 .replace("`", "")
-                .replace("~", "")
+                .replace("~~~", "")
                 .replace(">\n<", "><")
                 .replace("\n", "<br>")
         }
@@ -104,15 +126,17 @@ class AniMarkdown { //istg anilist has the worst api
         }
 
         fun getBasicAniHTML(html: String): String {
-            return html
-                .convertNestedImageToHtml()
-                .convertImageToHtml()
-                .convertLinkToHtml()
-                .convertYoutubeToHtml()
-                .convertWebmToHtml()
-                .convertCenterToHtml()
-                .replaceLeftovers()
-                .underlineToHtml()
+            return convertSpoilersToHtml(
+                html
+                    .convertNestedImageToHtml()
+                    .convertImageToHtml()
+                    .convertLinkToHtml()
+                    .convertYoutubeToHtml()
+                    .convertWebmToHtml()
+                    .convertCenterToHtml()
+                    .replaceLeftovers()
+                    .underlineToHtml()
+            )
         }
 
         @Volatile
