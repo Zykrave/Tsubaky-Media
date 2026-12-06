@@ -188,8 +188,9 @@ class AlertDialogBuilder(private val context: Context) {
                 }
             } else if (checkedItems != null && onItemsSelected != null) {
                 builder.setMultiChoiceItems(items, checkedItems) { _, which, isChecked ->
-                    checkedItems?.set(which, isChecked)
-                    onItemsSelected?.invoke(checkedItems!!)
+                    val current = checkedItems ?: return@setMultiChoiceItems
+                    current[which] = isChecked
+                    onItemsSelected?.invoke(current)
                 }
             }
         }
@@ -227,6 +228,8 @@ class AlertDialogBuilder(private val context: Context) {
             styleExpressiveDialog(context, dialog, hasCustomView = hasCustom)
             onShow?.invoke()
         }
+        val hostActivity = context as? android.app.Activity
+        if (hostActivity != null && (hostActivity.isFinishing || hostActivity.isDestroyed)) return
         prepareExpressiveWindow(context, dialog)
         dialog.show()
     }

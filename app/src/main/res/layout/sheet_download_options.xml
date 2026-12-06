@@ -82,8 +82,7 @@
             android:layout_marginStart="16dp"
             android:clickable="false"
             android:focusable="false"
-            android:importantForAccessibility="no"
-            app:thumbTint="@color/button_switch_track" />
+            android:importantForAccessibility="no" />
     </LinearLayout>
 
     <!-- Row 2: Storage & download settings -->

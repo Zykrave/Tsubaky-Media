@@ -238,7 +238,7 @@
                             android:fontFamily="@font/poppins"
                             android:gravity="center"
                             android:text="@string/no_server_subtitles_desc"
-                            android:textColor="?android:attr/textColorSecondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -475,7 +475,7 @@
                         android:layout_marginStart="12dp"
                         android:fontFamily="@font/poppins"
                         android:text="@string/searching_subtitles"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -513,7 +513,7 @@
                         android:fontFamily="@font/poppins"
                         android:gravity="center"
                         android:text="@string/no_online_subtitles_desc"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -600,7 +600,7 @@
                                 android:layout_marginTop="1dp"
                                 android:fontFamily="@font/poppins"
                                 android:text="@string/add_local_subtitle_desc"
-                                android:textColor="?android:attr/textColorSecondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="12sp" />
                         </LinearLayout>
 
@@ -647,7 +647,7 @@
                         android:fontFamily="@font/poppins"
                         android:gravity="center"
                         android:text="@string/no_local_subtitles_desc"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -1042,7 +1042,7 @@
                                 android:fontFamily="@font/poppins"
                                 android:maxLines="1"
                                 android:text="@string/sync_helper_desc"
-                                android:textColor="?android:attr/textColorSecondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="10sp" />
                         </LinearLayout>
 
@@ -1104,7 +1104,7 @@
                             android:paddingEnd="8dp"
                             android:paddingBottom="3dp"
                             android:text="Ready: tap buttons when events occur."
-                            android:textColor="?android:attr/textColorSecondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="10sp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>

@@ -438,17 +438,16 @@ class Stories @JvmOverloads constructor(
                 )
                 binding.coverImage.loadImage(story.media?.coverImage?.extraLarge)
                 binding.coverImage.setOnClickListener {
-                    context.startActivity(
-                        Intent(context, MediaDetailsActivity::class.java).putExtra(
-                            "mediaId",
-                            story.media?.id
-                        ),
-                        ActivityOptionsCompat.makeSceneTransitionAnimation(
-                            it.context as FragmentActivity,
-                            binding.coverImage,
-                            ViewCompat.getTransitionName(binding.coverImage)!!
-                        ).toBundle()
+                    val intent = Intent(context, MediaDetailsActivity::class.java).putExtra(
+                        "mediaId",
+                        story.media?.id
                     )
+                    val host = it.context as? FragmentActivity
+                    val transitionName = ViewCompat.getTransitionName(binding.coverImage)
+                    val options = if (host != null && transitionName != null) {
+                        ActivityOptionsCompat.makeSceneTransitionAnimation(host, binding.coverImage, transitionName).toBundle()
+                    } else null
+                    context.startActivity(intent, options)
                 }
             }
 

@@ -109,7 +109,7 @@
                         android:paddingEnd="5dp"
                         android:paddingBottom="1dp"
                         android:text="HI"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="10sp"
                         android:visibility="gone"
                         tools:visibility="visible" />
@@ -124,7 +124,7 @@
                 android:ellipsize="end"
                 android:fontFamily="@font/poppins"
                 android:maxLines="1"
-                android:textColor="?android:attr/textColorSecondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp"
                 tools:text="HostCloud • Current Stream" />
         </LinearLayout>

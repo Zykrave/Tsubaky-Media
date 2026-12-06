@@ -67,7 +67,7 @@
                     android:fontFamily="@font/poppins_bold"
                     android:inputType="textUri"
                     android:padding="8dp"
-                    android:textColor="?android:attr/textColorSecondary"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="14sp"
                     tools:ignore="LabelFor,TextContrastCheck" />
             </com.google.android.material.textfield.TextInputLayout>
@@ -96,7 +96,7 @@
                     android:fontFamily="@font/poppins_bold"
                     android:inputType="number"
                     android:padding="8dp"
-                    android:textColor="?android:attr/textColorSecondary"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="14sp"
                     tools:ignore="LabelFor,TextContrastCheck" />
             </com.google.android.material.textfield.TextInputLayout>
@@ -135,7 +135,7 @@
                 android:fontFamily="@font/poppins_bold"
                 android:inputType="text"
                 android:padding="8dp"
-                android:textColor="?android:attr/textColorSecondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="14sp"
                 android:enabled="false"
                 tools:ignore="LabelFor,TextContrastCheck" />
@@ -166,7 +166,7 @@
                 android:fontFamily="@font/poppins_bold"
                 android:inputType="textPassword"
                 android:padding="8dp"
-                android:textColor="?android:attr/textColorSecondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="14sp"
                 android:enabled="false"
                 tools:ignore="LabelFor,TextContrastCheck" />

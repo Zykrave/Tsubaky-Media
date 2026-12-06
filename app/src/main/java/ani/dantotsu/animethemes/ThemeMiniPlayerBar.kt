@@ -26,19 +26,18 @@ object ThemeMiniPlayerBar {
         binding.themeMiniClose.setOnClickListener { ThemeAudioSession.stop(binding.root.context) }
         binding.themeMiniTextArea.setOnClickListener { ThemeAudioSession.openInVideoPlayer(binding.root.context) }
 
-        var lastVisible: Boolean? = null
+        var lastVisible = false
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 ThemeAudioSession.state.collect { state ->
-                    val visible = state.active && state.track != null
+                    val track = state.track
+                    val visible = state.active && track != null
                     binding.root.isVisible = visible
                     if (lastVisible != visible) {
                         lastVisible = visible
                         onVisibilityChanged(visible)
                     }
-                    if (!visible) return@collect
-
-                    val track = state.track!!
+                    if (!visible || track == null) return@collect
                     binding.themeMiniTitle.text = track.songTitle.ifBlank { track.tag }
                     val subtitle = state.error ?: listOfNotNull(
                         track.tag.takeIf { it.isNotBlank() },

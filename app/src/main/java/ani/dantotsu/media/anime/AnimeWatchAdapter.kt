@@ -140,7 +140,7 @@ class AnimeWatchAdapter(
             watchSources[source].apply {
                 this.selectDub = media.selected!!.preferDub
                 binding.mediaSourceTitle.text = showUserText
-                showUserTextListener = { MainScope().launch { binding.mediaSourceTitle.text = it } }
+                showUserTextListener = { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
                 binding.animeSourceDubbedCont.isVisible = isDubAvailableSeparately()
             }
         }
@@ -170,7 +170,7 @@ class AnimeWatchAdapter(
             val isOffline = watchSources.isDownloadedSource(actualIndex)
             fragment.onSourceChange(actualIndex).apply {
                 binding.mediaSourceTitle.text = showUserText
-                showUserTextListener = { MainScope().launch { binding.mediaSourceTitle.text = it } }
+                showUserTextListener = { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
                 changing = true
                 binding.animeSourceDubbed.isChecked = selectDub
                 changing = false
@@ -610,7 +610,7 @@ class AnimeWatchAdapter(
                         fragment.onSourceChange(nextIndex).apply {
                             binding.mediaSourceTitle.text = showUserText
                             showUserTextListener =
-                                { MainScope().launch { binding.mediaSourceTitle.text = it } }
+                                { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
                             binding.animeSourceDubbed.isChecked = selectDub
                             binding.animeSourceDubbedCont.isVisible = isDubAvailableSeparately()
                             setLanguageList(0, nextIndex)

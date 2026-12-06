@@ -130,7 +130,7 @@ class MangaReadAdapter(
             binding.mediaSource.setText(mangaReadSources.names[source])
             mangaReadSources[source].apply {
                 binding.mediaSourceTitle.text = showUserText
-                showUserTextListener = { MainScope().launch { binding.mediaSourceTitle.text = it } }
+                showUserTextListener = { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
             }
         }
         hiddenScanlators.clear()
@@ -160,7 +160,7 @@ class MangaReadAdapter(
             val actualIndex = mangaReadSources.names.indexOf(displayNames[i])
             fragment.onSourceChange(actualIndex).apply {
                 binding.mediaSourceTitle.text = showUserText
-                showUserTextListener = { MainScope().launch { binding.mediaSourceTitle.text = it } }
+                showUserTextListener = { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
                 source = actualIndex
                 setLanguageList(0, actualIndex)
             }
@@ -493,7 +493,7 @@ class MangaReadAdapter(
                         fragment.onSourceChange(nextIndex).apply {
                             binding.mediaSourceTitle.text = showUserText
                             showUserTextListener =
-                                { MainScope().launch { binding.mediaSourceTitle.text = it } }
+                                { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
                             setLanguageList(0, nextIndex)
                         }
                         subscribeButton(false)
