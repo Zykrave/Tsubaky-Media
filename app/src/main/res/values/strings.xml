@@ -792,6 +792,7 @@
     <string name="error_loading_anilist_user_data">Error loading Anilist user data</string>
     <string name="episode_not_found">Couldn\'t find episode: %1$s</string>
     <string name="list_updated">List updated</string>
+    <string name="list_update_failed">Failed to update list</string>
     <string name="deleted_from_list">Deleted from list</string>
     <string name="no_list_id">No list ID found…</string>
     <string name="checking_for_update">Checking for update</string>

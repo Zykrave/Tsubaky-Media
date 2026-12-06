@@ -169,6 +169,16 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :app:testGoogleDebugUnitTest :app:testFdroidDebugUnitTest
+      - name: F-Droid classpath gate (no proprietary Google/MLKit/Discord SDKs)
+        run: |
+          DEPS=$(./gradlew -q :app:dependencies --configuration fdroidReleaseRuntimeClasspath)
+          BAD=$(printf '%s\n' "$DEPS" | grep -E 'com\.google\.android\.gms:|com\.google\.firebase:|com\.google\.mlkit:|discord_partner_sdk' || true)
+          if [ -n "$BAD" ]; then
+            echo "::error::Proprietary dependency found on fdroidReleaseRuntimeClasspath:"
+            echo "$BAD"
+            exit 1
+          fi
+          echo "fdroidReleaseRuntimeClasspath clean (no gms/firebase/mlkit/discord SDK)"
 
   build:
     runs-on: ubuntu-latest

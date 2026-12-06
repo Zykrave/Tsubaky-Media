@@ -1181,15 +1181,26 @@ class TorrentServerManager(private val context: Context) {
         sources[hash.uppercase()] ?: "magnet:?xt=urn:btih:${hash.uppercase()}"
 
     /**
+     * Hook returning torrent hashes currently waiting in the download queue, so
+     * [removeIdleTorrents] never removes a torrent whose download hasn't opened its relay stream yet.
+     */
+    internal var queuedDownloadHashesProvider: () -> Set<String> = {
+        ani.dantotsu.download.anime.AnimeServiceDataSingleton.downloadQueue
+            .mapNotNull { task -> TorrentLinks.extractHash(task.video.file.url) }
+            .toSet()
+    }
+
+    /**
      * Removes the torrents nothing uses: no relay request (player or download), no
-     * prebuffer lease, and not added in the last [graceMs]. Called after the player
-     * closes, so watched torrents don't keep downloading and uploading in the
-     * background service. Their data stays in the retained cache.
+     * queued download, no prebuffer lease, and not added in the last [graceMs].
+     * Called after the player closes, so watched torrents don't keep downloading and
+     * uploading in the background service. Their data stays in the retained cache.
      */
     fun removeIdleTorrents(graceMs: Long = 20_000L) {
         if (!sessionManager.isRunning) return
         val busy = (httpServer?.busyHashes() ?: emptySet()) +
-            activePrebufferLeases.keys.map { it.first }
+            activePrebufferLeases.keys.map { it.first } +
+            queuedDownloadHashesProvider()
         val now = System.currentTimeMillis()
         addedAt.entries.toList().forEach { (hash, at) ->
             if (hash in busy || now - at < graceMs) return@forEach

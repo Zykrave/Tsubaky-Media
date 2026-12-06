@@ -250,30 +250,33 @@ fun syncPendingProgressUpdates() {
                 var malOk: Boolean? = null
                 if (canAnilist && !update.anilistDone && !Anilist.anilistDisabledSignal) {
                     anilistOk = try {
-                        val anilistId: Int? = if (update.idMAL != null && update.mediaId == update.idMAL) {
+                        val lookup = if (update.idMAL != null && update.mediaId == update.idMAL) {
                             val type = if (update.isAnime) "ANIME" else "MANGA"
-                            Anilist.query.getMedia(update.idMAL, mal = true, type = type)?.id
+                            Anilist.query.lookupMediaIdByMal(update.idMAL, type)
                         } else {
-                            update.mediaId
+                            ani.dantotsu.connections.anilist.AnilistQueries.MalLookupResult.Found(update.mediaId)
                         }
-                        when {
-                            anilistId != null -> Anilist.mutation.editList(
-                                mediaID = anilistId,
-                                progress = update.progress,
-                                score = update.score,
-                                repeat = update.rewatch,
-                                notes = update.notes,
-                                status = update.status,
-                                // false is also the field's default for queued player/reader progress,
-                                // which knows nothing about privacy: only ever send "make private".
-                                private = update.isPrivate.takeIf { it },
-                                startedAt = update.startDate,
-                                completedAt = update.endDate,
-                                customList = update.customLists,
-                            )
-                            Anilist.anilistDisabledSignal -> false
-                            // Not on AniList: nothing to send there.
-                            else -> true
+                        when (lookup) {
+                            is ani.dantotsu.connections.anilist.AnilistQueries.MalLookupResult.Found ->
+                                Anilist.mutation.editList(
+                                    mediaID = lookup.anilistId,
+                                    progress = update.progress,
+                                    score = update.score,
+                                    repeat = update.rewatch,
+                                    notes = update.notes,
+                                    status = update.status,
+                                    // false is also the field's default for queued player/reader progress,
+                                    // which knows nothing about privacy: only ever send "make private".
+                                    private = update.isPrivate.takeIf { it },
+                                    startedAt = update.startDate,
+                                    completedAt = update.endDate,
+                                    customList = update.customLists,
+                                )
+                            // HTTP 429 / network error: keep queued for retry instead of dropping.
+                            ani.dantotsu.connections.anilist.AnilistQueries.MalLookupResult.TransientError -> false
+                            // Confirmed HTTP 200 with Media == null: genuinely not on AniList.
+                            ani.dantotsu.connections.anilist.AnilistQueries.MalLookupResult.NotFound ->
+                                !Anilist.anilistDisabledSignal
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e

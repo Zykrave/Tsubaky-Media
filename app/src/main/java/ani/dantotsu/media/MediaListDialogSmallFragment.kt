@@ -243,11 +243,16 @@ class MediaListDialogSmallFragment : BottomSheetDialogFragment() {
             val malScore = scoreField.rawForMal()
             val status = statuses[selectedStatusIndex.coerceIn(0, statuses.lastIndex)]
             scope.launch {
+                var saveSucceeded = true
                 withContext(Dispatchers.IO) {
                     val progressVolumes = media.userProgressVolumes
                     val startD = media.userStartedAt
                     val endD = media.userCompletedAt
                     val rescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
+                    var anilistOk = true
+                    var malOk = true
+                    var anilistAttempted = false
+                    var malAttempted = false
                     if (rescueMode) {
                         val pending = PendingProgressUpdate(
                             mediaId = media.id,
@@ -263,7 +268,8 @@ class MediaListDialogSmallFragment : BottomSheetDialogFragment() {
                         val updated = existing.filterNot { it.mediaId == media.id } + pending
                         PrefManager.setVal(PrefName.PendingProgressUpdates, updated)
                     } else {
-                        Anilist.mutation.editList(
+                        anilistAttempted = true
+                        anilistOk = Anilist.mutation.editList(
                             mediaID = media.id,
                             progress = progress,
                             progressVolumes = progressVolumes,
@@ -272,15 +278,25 @@ class MediaListDialogSmallFragment : BottomSheetDialogFragment() {
                             private = media.isListPrivate
                         )
                     }
-                    if (ani.dantotsu.connections.malUpdatesEnabled()) MAL.query.editList(
-                        media.idMAL,
-                        media.anime != null,
-                        progress,
-                        malScore,
-                        status,
-                        start = startD,
-                        end = endD
-                    )
+                    if (ani.dantotsu.connections.malUpdatesEnabled()) {
+                        malAttempted = true
+                        malOk = MAL.query.editList(
+                            media.idMAL,
+                            media.anime != null,
+                            progress,
+                            malScore,
+                            status,
+                            start = startD,
+                            end = endD
+                        )
+                    }
+                    saveSucceeded = (!anilistAttempted && !malAttempted) ||
+                        (anilistAttempted && anilistOk) ||
+                        (malAttempted && malOk)
+                }
+                if (!saveSucceeded) {
+                    snackString(getString(R.string.list_update_failed))
+                    return@launch
                 }
                 if (remove == true) {
                     PrefManager.setCustomVal("removeList", removeList.plus(media.id.toString()))

@@ -565,7 +565,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                                 } else null
                             val activity = activity ?: currActivity()
                             val torrentUrl = selectedVideo?.file?.url?.takeIf {
-                                it.startsWith("magnet:") || it.endsWith(".torrent")
+                                ani.dantotsu.torrent.TorrentLinks.isTorrentSource(it)
                             }
                             val torrentManager = Injekt.get<TorrentServerManager>()
                             if (torrentUrl != null && !torrentManager.isAvailable()) {
@@ -1057,7 +1057,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                 it.server.name == ep.selectedExtractor
             }?.videos?.getOrNull(ep.selectedVideo)
             video?.file?.url?.let { url ->
-                if (url.startsWith("magnet:") || url.endsWith(".torrent")) {
+                if (ani.dantotsu.torrent.TorrentLinks.isTorrentSource(url)) {
                     val torrentManager = Injekt.get<TorrentServerManager>()
                     if (torrentManager.isAvailable()) {
                         val act = activity ?: currActivity()
@@ -2143,7 +2143,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                 return@startDownload
             }
             selectedVideo?.file?.url?.let { url ->
-                if (url.startsWith("magnet:") || url.endsWith(".torrent")) {
+                if (ani.dantotsu.torrent.TorrentLinks.isTorrentSource(url)) {
                     val torrentManager = Injekt.get<TorrentServerManager>()
                     if (!torrentManager.isAvailable()) {
                         toast(R.string.torrent_addon_not_available)

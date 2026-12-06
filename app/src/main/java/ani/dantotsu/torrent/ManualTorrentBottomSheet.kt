@@ -596,15 +596,8 @@ class ManualTorrentBottomSheet : BottomSheetDialogFragment() {
             try {
                 val manager = Injekt.get<TorrentServerManager>()
                 if (!manager.isAvailable()) throw IllegalStateException("torrent unavailable")
-                // Mirror the selector download path: retire any foreign
-                // active torrent, adopt this one, prebuffer, rewrite to the
-                // localhost relay link, then enqueue through the standard
-                // download service (queue/purge/remembered-URL included).
-                manager.activeTorrentHash?.let { active ->
-                    if (!active.equals(torrent.hash, ignoreCase = true)) {
-                        manager.removeTorrent(active)
-                    }
-                }
+                // Keep any previously active torrent alive: it may be playing (PiP)
+                // or downloading in the background service; idle cleanup retires unused ones.
                 manager.activeTorrentHash = torrent.hash
                 val result = manager.prebufferWithResult(torrent.hash!!, entry.index)
                 result.lease?.close()

@@ -114,9 +114,13 @@ object DiscordRpcPublisher {
             return
         }
         val ctx = context.applicationContext
+        val displayName = DiscordProgressText.resolveMediaName(media.userPreferredName, media.mainName())
+        if (displayName == null) {
+            synchronized(lock) { controller?.suppressClear(token) }
+            return
+        }
         val number = DiscordProgressText.number(episode.number)
-        val details = episode.title?.takeIf { it.isNotEmpty() }
-            ?: ctx.getString(R.string.episode_num, number)
+        val details = DiscordProgressText.distinctDetails(episode.title, number, isAnime = true)
         val episodeState = DiscordProgressText.progress("Episode", number, media.anime?.totalEpisodes)
         // paused shows only by the pause icon on the cover, not by text (owner/users 2026-11-19)
         val state = episodeState
@@ -128,11 +132,11 @@ object DiscordRpcPublisher {
         } else null to null
 
         val presence = DiscordPresenceMapper.animePresence(
-            name = media.userPreferredName,
+            name = displayName,
             details = details,
             state = state,
             largeImageKey = DiscordCoverResolver.resolveLargeImage(media.cover),
-            largeImageText = media.userPreferredName,
+            largeImageText = displayName,
             smallImageKey = if (isPlaying) DiscordPresenceMapper.ANIME_SMALL_IMAGE_URL
                 else DiscordPresenceMapper.ANIME_PAUSED_SMALL_IMAGE_URL,
             smallImageText = if (isPlaying) DiscordPresenceMapper.ANIME_SMALL_TEXT
@@ -172,18 +176,22 @@ object DiscordRpcPublisher {
             return
         }
         val ctx = context.applicationContext
+        val displayName = DiscordProgressText.resolveMediaName(media.userPreferredName, media.mainName())
+        if (displayName == null) {
+            synchronized(lock) { controller?.suppressClear(token) }
+            return
+        }
         val number = DiscordProgressText.number(chapter.number)
-        val details = chapter.title?.takeIf { it.isNotEmpty() }
-            ?: ctx.getString(R.string.chapter_num, number)
+        val details = DiscordProgressText.distinctDetails(chapter.title, number, isAnime = false)
         // Discord has no "Reading" activity type, so the card says it in the state line.
         val state = DiscordProgressText.progress("Reading chapter", number, media.manga?.totalChapters)
 
         val presence = DiscordPresenceMapper.mangaPresence(
-            name = media.userPreferredName,
+            name = displayName,
             details = details,
             state = state,
             largeImageKey = DiscordCoverResolver.resolveLargeImage(media.cover),
-            largeImageText = media.userPreferredName,
+            largeImageText = displayName,
             smallImageKey = DiscordPresenceMapper.MANGA_SMALL_IMAGE_URL,
             smallImageText = DiscordPresenceMapper.MANGA_SMALL_TEXT,
             buttons = DiscordButtonBuilder.mediaButtons(media.id, "manga", media.idMAL),

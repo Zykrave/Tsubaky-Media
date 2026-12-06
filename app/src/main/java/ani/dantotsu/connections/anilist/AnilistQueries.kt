@@ -166,6 +166,30 @@ class AnilistQueries {
         return true
     }
 
+    sealed interface MalLookupResult {
+        data class Found(val anilistId: Int) : MalLookupResult
+        data object NotFound : MalLookupResult
+        data object TransientError : MalLookupResult
+    }
+
+    /**
+     * Resolves a MAL id to its AniList id while distinguishing a genuine "not on AniList"
+     * (`data.Media == null` on HTTP 200) from a transient failure (HTTP 429, network error, 5xx).
+     */
+    suspend fun lookupMediaIdByMal(idMal: Int, type: String): MalLookupResult {
+        val response = executeQuery<Query.Media>(
+            """{Media(type: $type, idMal: $idMal){id}}""",
+            force = true,
+            cacheSpec = AnilistCacheSpec(
+                category = AnilistCacheCategory.MEDIA_DETAILS,
+                freshTtlMs = 2 * 60_000L,
+            )
+        )
+        if (response == null) return MalLookupResult.TransientError
+        val id = response.data?.media?.id ?: return MalLookupResult.NotFound
+        return MalLookupResult.Found(id)
+    }
+
     suspend fun getMedia(id: Int, mal: Boolean = false, type: String? = null): Media? {
         val typeArg = if (type != null) "type: $type," else ""
         val response = executeQuery<Query.Media>(

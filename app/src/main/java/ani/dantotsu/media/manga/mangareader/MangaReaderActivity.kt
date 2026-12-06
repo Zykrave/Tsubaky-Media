@@ -209,6 +209,25 @@ class MangaReaderActivity : AppCompatActivity() {
             binding.mangaReaderAutoScrollPlayBar.isVisible = true
             binding.autoScrollPlayPause.setImageResource(R.drawable.ic_round_play_arrow_24)
         }
+        // Re-publish Discord presence when returning to the reader after onStop cleared it.
+        if (::media.isInitialized && ::chapters.isInitialized && ::chaptersArr.isInitialized) {
+            val chap = chaptersArr.getOrNull(currentChapterIndex)?.let { chapters[it] }
+            if (chap != null) {
+                val offline: Boolean = PrefManager.getVal(PrefName.OfflineMode)
+                val incognito: Boolean = PrefManager.getVal(PrefName.Incognito)
+                val richPresenceEnabled: Boolean = PrefManager.getVal(PrefName.DiscordRichPresenceEnabled)
+                if (!DiscordRpcUtils.shouldSuppressForAdultMedia(media.isAdult) &&
+                    isOnline(this) && !offline && !incognito && richPresenceEnabled
+                ) {
+                    DiscordRpcPublisher.publishManga(discordToken, this, media, chap)
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        DiscordRpcPublisher.clearManga(discordToken)
     }
 
     override fun onDestroy() {

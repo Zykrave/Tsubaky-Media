@@ -35,7 +35,7 @@ object DiscordPresenceMapper {
 
     fun animePresence(
         name: String,
-        details: String,
+        details: String?,
         state: String,
         largeImageKey: String?,
         largeImageText: String?,
@@ -60,7 +60,7 @@ object DiscordPresenceMapper {
 
     fun mangaPresence(
         name: String,
-        details: String,
+        details: String?,
         state: String,
         largeImageKey: String?,
         largeImageText: String?,

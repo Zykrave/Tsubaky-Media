@@ -243,6 +243,8 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     private var subtitle: Subtitle? = null
 
     private var playbackPosition: Long = 0
+    private var torrentResolveJob: Job? = null
+
     private val playbackSession = EpisodePlaybackSession()
     private var isFullscreen: Int = 0
 
@@ -1145,9 +1147,12 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             episodeTitleArr.getOrNull(currentEpisodeIndex) ?: episode.number
         )
 
+        torrentResolveJob?.cancel()
+        torrentResolveJob = null
+
         val currentVideo = video
         val relay = currentVideo?.let { TorrentRelayLink.parse(it.file.url) }
-        if (currentVideo != null && (relay != null || currentVideo.file.url.startsWith("magnet:") || currentVideo.file.url.endsWith(".torrent"))) {
+        if (currentVideo != null && (relay != null || ani.dantotsu.torrent.TorrentLinks.isTorrentSource(currentVideo.file.url))) {
             val torrentManager = Injekt.get<ani.dantotsu.torrent.TorrentServerManager>()
             if (torrentManager.isAvailable()) {
                 // A relay link (set on this Video by the buffering dialog or the manual
@@ -1156,16 +1161,45 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 val url = relay?.let { torrentManager.sourceFor(it.hash) } ?: currentVideo.file.url
                 val index = relay?.index ?: ani.dantotsu.torrent.TorrentLinks.fileIndex(url)
                 val hash = relay?.hash ?: try {
-                    if (url.startsWith("magnet:")) torrentManager.parseMagnetHash(url) else ""
+                    if (url.startsWith("magnet:", ignoreCase = true)) torrentManager.parseMagnetHash(url) else ""
                 } catch (_: Exception) { "" }
 
-                // Warmup in background
-                torrentManager.prebufferTorrent(url, index, currentVideo.quality.toString())
-
-                // Played through a copy: the episode's Video keeps its magnet, so a later
-                // play of it (replay, re-pick, copy link) still has the real source.
                 if (hash.isNotBlank()) {
+                    // Warmup in background
+                    torrentManager.prebufferTorrent(url, index, currentVideo.quality.toString())
+
+                    // Played through a copy: the episode's Video keeps its magnet, so a later
+                    // play of it (replay, re-pick, copy link) still has the real source.
                     video = currentVideo.copy(file = currentVideo.file.copy(url = torrentManager.getLink(hash, index)))
+                } else {
+                    // http(s) .torrent or local .torrent source: resolve info-hash off the main
+                    // thread so mpv gets a localhost relay URL instead of a raw .torrent file.
+                    val expectedEpKey = selectedEpisodeKey()
+                    torrentResolveJob = lifecycleScope.launch(Dispatchers.IO) {
+                        val resolvedHash = try {
+                            torrentManager.addTorrent(url, currentVideo.quality.toString(), "", "", false).hash.orEmpty()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Logger.log("PlayerActivity: failed to resolve .torrent source: ${e.message}")
+                            ""
+                        }
+                        withContext(Dispatchers.Main) {
+                            if (isFinishing || isDestroyed || selectedEpisodeKey() != expectedEpKey) return@withContext
+                            if (resolvedHash.isBlank()) {
+                                toast(R.string.torrent_buffering_failed)
+                                return@withContext
+                            }
+                            torrentManager.prebufferTorrent(url, index, currentVideo.quality.toString())
+                            video = currentVideo.copy(file = currentVideo.file.copy(url = torrentManager.getLink(resolvedHash, index)))
+                            buildMpvPlayer()
+                            if (pendingOnlineRestore) {
+                                subtitleManager.restoreSavedOnlineSubtitle(media.id, episode.number)
+                            }
+                            checkSmartDownloadAnime()
+                        }
+                    }
+                    return
                 }
             }
         }
@@ -1314,6 +1348,8 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     }
 
     private fun releasePlayer() {
+        torrentResolveJob?.cancel()
+        torrentResolveJob = null
         stopTorrentBandPolling()
         playerManager.playbackEngine?.let { engine ->
             isPlayerPlaying = engine.isPlaying
@@ -1975,12 +2011,32 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 val bestVideo = findBestVideoForDownload(extractorToUse.videos, preferredResolutions)
                     ?: return@launch
 
+                val downloadVideo = if (ani.dantotsu.torrent.TorrentLinks.isTorrentSource(bestVideo.file.url)) {
+                    val torrentManager = Injekt.get<ani.dantotsu.torrent.TorrentServerManager>()
+                    if (!torrentManager.isAvailable()) return@launch
+                    val torrentUrl = bestVideo.file.url
+                    val index = ani.dantotsu.torrent.TorrentLinks.fileIndex(torrentUrl)
+                    val added = torrentManager.addTorrent(
+                        torrentUrl,
+                        bestVideo.quality.toString(),
+                        "",
+                        "",
+                        false,
+                    )
+                    val addedHash = added.hash ?: return@launch
+                    val prebuf = torrentManager.prebufferWithResult(addedHash, index)
+                    prebuf.lease?.close()
+                    bestVideo.copy(file = bestVideo.file.copy(url = torrentManager.getLink(added, index)))
+                } else {
+                    bestVideo
+                }
+
                 withContext(Dispatchers.Main) {
                     Helper.startAnimeDownloadService(
                         this@PlayerActivity,
                         media.mainName(),
                         nextEpisode.number,
-                        bestVideo,
+                        downloadVideo,
                         sourceMedia = media,
                         episodeImage = nextEpisode.thumb?.url ?: media.banner ?: media.cover
                     )
@@ -2310,6 +2366,9 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         if (!inPip) {
             if (this::aniSkipManager.isInitialized) aniSkipManager.stopTracking()
             if (this::progressManager.isInitialized) progressManager.stopTracking()
+            if (!themeMode && this::discordManager.isInitialized) {
+                discordManager.clear()
+            }
         }
         // Theme mode keeps playing in the background (AnimePlayerService); episodes pause.
         if (!themeMode && this::playerManager.isInitialized && playerManager.isInitialized && !inPip) {

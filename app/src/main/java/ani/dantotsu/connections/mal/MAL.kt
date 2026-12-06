@@ -261,6 +261,20 @@ object MAL {
             tokenStore.removeToken()
             MALOAuth.SessionStore.clear()
         }
+        // Clear pending MAL sync entries and WebView OAuth cookies on sign-out.
+        runCatching {
+            ani.dantotsu.connections.PendingProgressStore.update { list ->
+                list.mapNotNull { u ->
+                    if (!u.anilistDone) u.copy(malPending = false) else null
+                }
+            }
+        }
+        runCatching {
+            android.webkit.CookieManager.getInstance().apply {
+                removeAllCookies(null)
+                flush()
+            }
+        }
     }
 
     fun isLoggedIn(): Boolean {

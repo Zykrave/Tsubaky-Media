@@ -348,6 +348,19 @@ object Anilist {
         PrefManager.setVal(PrefName.UnreadSubscriptionNotifications, 0)
         PrefManager.setVal(PrefName.UnreadCommentNotifications, 0)
         Anilist.unreadNotificationCount = 0
+        // Clear pending AniList sync queues so a subsequent sign-in never replays old account edits.
+        ani.dantotsu.connections.PendingProgressStore.update { list ->
+            list.mapNotNull { u ->
+                if (u.malPending) u.copy(anilistDone = true) else null
+            }
+        }
+        PrefManager.setVal(PrefName.PendingDeletions, emptyList<ani.dantotsu.connections.PendingDeletion>())
+        runCatching {
+            android.webkit.CookieManager.getInstance().apply {
+                removeAllCookies(null)
+                flush()
+            }
+        }
         //logout from comments api
         CommentsAPI.logout()
 
