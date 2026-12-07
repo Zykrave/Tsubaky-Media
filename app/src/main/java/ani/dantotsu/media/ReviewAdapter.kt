@@ -4,6 +4,8 @@ package ani.dantotsu.media
 import android.content.Intent
 import android.view.View
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.R
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.anilist.api.Query
@@ -104,22 +106,21 @@ class ReviewAdapter(
 
     private fun rateReview(rating: String) {
         disableVote()
-        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        scope.launch {
+        val scope = binding.root.findViewTreeLifecycleOwner()?.lifecycleScope
+            ?: CoroutineScope(Dispatchers.IO + SupervisorJob())
+        scope.launch(Dispatchers.IO) {
             val result = Anilist.mutation.rateReview(review.id, rating)
-            if (result != null) {
-                withContext(Dispatchers.Main) {
+            withContext(Dispatchers.Main) {
+                if (!binding.root.isAttachedToWindow) return@withContext
+                if (result != null) {
                     val res = result.data.rateReview
                     review.rating = res.rating
                     review.ratingAmount = res.ratingAmount
                     review.userRating = res.userRating
-                    userVote(review.userRating)
                     binding.reviewTotalVotes.text = review.rating.toString()
                     userVote(review.userRating)
                     enableVote()
-                }
-            } else {
-                withContext(Dispatchers.Main) {
+                } else {
                     toast(
                         binding.root.context.getString(R.string.error_message, "response is null")
                     )

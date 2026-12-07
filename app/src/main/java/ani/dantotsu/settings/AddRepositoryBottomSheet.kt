@@ -13,6 +13,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import ani.dantotsu.BottomSheetDialogFragment
 import ani.dantotsu.R
@@ -51,11 +53,13 @@ class RepoItem(
         val initialMeta = ExtensionRepoMetaHelper.getCachedMeta(url)
         bindMeta(viewBinding, initialMeta)
 
-        CoroutineScope(Dispatchers.Main).launch {
+        val scope = viewBinding.root.findViewTreeLifecycleOwner()?.lifecycleScope
+            ?: CoroutineScope(Dispatchers.Main)
+        scope.launch(Dispatchers.Main) {
             val meta = withContext(Dispatchers.IO) {
                 ExtensionRepoMetaHelper.getMeta(url)
             }
-            if (viewBinding.root.tag == url) {
+            if (viewBinding.root.isAttachedToWindow && viewBinding.root.tag == url) {
                 bindMeta(viewBinding, meta)
             }
         }
