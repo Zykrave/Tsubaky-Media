@@ -193,6 +193,7 @@ object SourcesScreen : SettingsScreen("sources", R.string.settings_sources, R.dr
 
     private fun editUserAgent(host: SettingsHost) = with(host.activity) {
         val dialogView = DialogUserAgentBinding.inflate(layoutInflater)
+        dialogView.userAgentInputLayout.isHintEnabled = false
         val editText = dialogView.userAgentTextBox
         editText.setText(PrefManager.getVal<String>(PrefName.DefaultUserAgent))
         customAlertDialog().apply {

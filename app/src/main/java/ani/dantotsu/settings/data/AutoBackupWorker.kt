@@ -43,8 +43,9 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) :
         Logger.log("AutoBackupWorker: Starting auto-backup")
         PrefManager.init(applicationContext)
 
+        val forceRun = inputData.getBoolean(KEY_FORCE_RUN, false)
         val interval = PrefManager.getVal<Int>(PrefName.AutoBackupInterval)
-        if (interval <= 0) {
+        if (!forceRun && interval <= 0) {
             Logger.log("AutoBackupWorker: Auto-backup is disabled")
             return Result.success()
         }
@@ -181,8 +182,17 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) :
 
     companion object {
         const val WORK_NAME = "ani.dantotsu.settings.data.AutoBackupWorker"
+        private const val KEY_FORCE_RUN = "force_run"
 
         fun getIntervalHours(index: Int): Long = autoBackupIntervalHours(index)
+
+        fun runNow(context: Context) {
+            val request = androidx.work.OneTimeWorkRequestBuilder<AutoBackupWorker>()
+                .setInputData(androidx.work.workDataOf(KEY_FORCE_RUN to true))
+                .build()
+            WorkManager.getInstance(context).enqueue(request)
+            Logger.log("AutoBackupWorker: enqueued immediate run")
+        }
 
         fun schedule(context: Context, intervalIndex: Int) {
             val workManager = WorkManager.getInstance(context)

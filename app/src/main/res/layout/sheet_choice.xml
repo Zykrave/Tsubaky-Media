@@ -25,7 +25,7 @@
         android:layout_marginTop="16dp"
         android:accessibilityHeading="true"
         android:fontFamily="@font/poppins_bold"
-        android:paddingHorizontal="32dp"
+        android:paddingHorizontal="24dp"
         android:textColor="?attr/colorOnSurface"
         android:textSize="20sp"
         tools:ignore="UnusedAttribute"
@@ -37,7 +37,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:orientation="horizontal"
-        android:paddingHorizontal="32dp"
+        android:paddingHorizontal="24dp"
         android:visibility="gone">
 
         <ImageView
@@ -82,15 +82,19 @@
         android:paddingHorizontal="16dp"
         android:visibility="gone">
 
-        <ImageButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/choiceReset"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            style="@style/Widget.Material3.Button.TextButton.Icon"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:contentDescription="@string/reset"
+            android:fontFamily="@font/poppins_semi_bold"
+            android:minHeight="48dp"
+            android:text="@string/reset"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:visibility="gone"
-            app:srcCompat="@drawable/ic_round_refresh_24"
-            app:tint="?attr/colorOnSurfaceVariant" />
+            app:icon="@drawable/ic_round_refresh_24"
+            app:iconTint="?attr/colorOnSurfaceVariant" />
 
         <Space
             android:layout_width="0dp"

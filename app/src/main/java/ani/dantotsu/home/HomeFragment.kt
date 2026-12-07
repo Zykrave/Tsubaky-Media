@@ -804,7 +804,12 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                                         (activity as? MainActivity)?.serviceChanged()
                                             ?: MainActivity.accountChanged()
                                     }
-                                    setNegButton(R.string.no)
+                                    setNegButton(R.string.no) {
+                                        Anilist.anilistDisabledSignal = false
+                                    }
+                                    setOnCancelListener {
+                                        Anilist.anilistDisabledSignal = false
+                                    }
                                     show()
                                 }
                             }

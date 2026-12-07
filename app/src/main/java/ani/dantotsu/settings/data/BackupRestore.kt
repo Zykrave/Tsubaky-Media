@@ -53,7 +53,8 @@ object BackupRestore {
         )
         val checked = booleanArrayOf(true, true, false)
         ChoiceSheet.multi(
-            activity, activity.getString(R.string.backup_choose_title), labels.map { ChoiceOption(it) }, checked,
+            activity, activity.getString(R.string.backup_now), labels.map { ChoiceOption(it) }, checked,
+            note = activity.getString(R.string.backup_choose_title),
             confirm = ChoiceSheet.Confirm(R.string.button_backup, R.drawable.backup_restore) {
                 val sections = options.filterIndexed { i, _ -> checked[i] }.toSet() + BackupSection.Settings
                 if (BackupSection.Logins in sections) {
@@ -217,7 +218,7 @@ object BackupRestore {
         dialogView.subtitle.text = activity.getString(
             if (exporting) R.string.backup_password_hint else R.string.enter_password_to_decrypt_file
         )
-        AlertDialogBuilder.prepareExpressiveWindow(activity, dialog)
+        AlertDialogBuilder.prepareExpressiveWindow(activity, dialog, hasCustomView = true)
         dialog.setOnShowListener {
             AlertDialogBuilder.styleExpressiveDialog(activity, dialog, hasCustomView = true)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submit() }

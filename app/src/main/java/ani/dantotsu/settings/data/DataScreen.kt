@@ -194,8 +194,42 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
                         c.getString(R.string.last_auto_backup_never)
                     }
                 },
-                // Shows when the last automatic backup ran; the interval row above sets it up.
-                onClick = null),
+                onClick = { host, _ ->
+                    val act = host.activity
+                    val labels = intervalLabels(act)
+                    val currentInterval = PrefManager.getVal<Int>(PrefName.AutoBackupInterval).coerceIn(0, labels.lastIndex)
+                    val timestamp = PrefManager.getVal<Long>(PrefName.LastAutoBackupTimestamp)
+                    val lastText = if (timestamp > 0) {
+                        act.getString(
+                            R.string.last_auto_backup,
+                            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))
+                        )
+                    } else {
+                        act.getString(R.string.last_auto_backup_never)
+                    }
+                    act.customAlertDialog().apply {
+                        setTitle(R.string.auto_backup)
+                        setMessage("$lastText\n${act.getString(R.string.auto_backup_interval)}: ${labels[currentInterval]}")
+                        setPosButton(R.string.backup_now) {
+                            AutoBackupWorker.runNow(act)
+                            ani.dantotsu.snackString(act.getString(R.string.backup_now))
+                        }
+                        setNeutralButton(R.string.auto_backup_interval) {
+                            ani.dantotsu.settings.rows.ChoiceSheet.single(
+                                act,
+                                act.getString(R.string.auto_backup_interval),
+                                labels.map { ani.dantotsu.settings.rows.ChoiceOption(it) },
+                                currentInterval,
+                            ) { which ->
+                                PrefManager.setVal(PrefName.AutoBackupInterval, which)
+                                AutoBackupWorker.schedule(act, which)
+                                host.refresh()
+                            }
+                        }
+                        setNegButton(R.string.cancel)
+                        show()
+                    }
+                }),
         )),
         Section(R.string.settings_section_privacy, listOf(
             actionRow("app_lock", R.string.app_lock, R.string.app_lock_desc, R.drawable.ic_round_lock_open_24,

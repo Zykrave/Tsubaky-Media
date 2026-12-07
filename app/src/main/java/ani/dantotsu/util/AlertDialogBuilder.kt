@@ -230,13 +230,24 @@ class AlertDialogBuilder(private val context: Context) {
         }
         val hostActivity = context as? android.app.Activity
         if (hostActivity != null && (hostActivity.isFinishing || hostActivity.isDestroyed)) return
-        prepareExpressiveWindow(context, dialog)
+        prepareExpressiveWindow(context, dialog, hasCustomView = hasCustom)
         dialog.show()
     }
 
     companion object {
-        fun prepareExpressiveWindow(context: Context, dialog: AlertDialog) {
+        fun prepareExpressiveWindow(
+            context: Context,
+            dialog: AlertDialog,
+            hasCustomView: Boolean = false,
+        ) {
             dialog.window?.apply {
+                val screenWidth = context.resources.displayMetrics.widthPixels
+                val maxCardDp = if (hasCustomView) 520f else 400f
+                val maxWindowWidth = maxCardDp.px + 32f.px
+                if (hasCustomView || screenWidth > maxWindowWidth) {
+                    val targetWidth = minOf(screenWidth, maxWindowWidth)
+                    setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
                 val surfaceHigh = MaterialColors.getColor(
                     context,
                     com.google.android.material.R.attr.colorSurfaceContainerHigh,
@@ -277,7 +288,9 @@ class AlertDialogBuilder(private val context: Context) {
             val maxWindowWidth = maxCardDp.px + 32f.px
             if (hasCustomView || screenWidth > maxWindowWidth) {
                 val targetWidth = minOf(screenWidth, maxWindowWidth)
-                dialog.window?.setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+                if (dialog.window?.attributes?.width != targetWidth) {
+                    dialog.window?.setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
             }
 
             val poppinsBold = ResourcesCompat.getFont(context, R.font.poppins_bold)

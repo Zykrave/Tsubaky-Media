@@ -466,7 +466,13 @@ class NovelReaderActivity : AppCompatActivity() {
                 }
 
                 withContext(Dispatchers.Main) {
-                    if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved) return@withContext
+                    if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved) {
+                        pub.close()
+                        if (!isFinishing && !isDestroyed) {
+                            binding.progress.visibility = View.GONE
+                        }
+                        return@withContext
+                    }
                     onPublicationLoaded(pub)
                 }
             } catch (e: Exception) {
@@ -1385,10 +1391,14 @@ class NovelReaderActivity : AppCompatActivity() {
             if (wv != null) {
                 attachAutoScroll(wv)
             }
-            // Always start paused when reader is opened (matches MangaReader behavior)
-            autoScroll.stop()
             binding.novelReaderAutoScrollPlayBar.visibility = View.VISIBLE
-            binding.autoScrollPlayPause.setImageResource(R.drawable.ic_round_play_arrow_24)
+            if (autoScroll.isRunning) {
+                binding.autoScrollPlayPause.setImageResource(R.drawable.ic_round_pause_24)
+            } else {
+                // Always start paused when reader is opened (matches MangaReader behavior)
+                autoScroll.stop()
+                binding.autoScrollPlayPause.setImageResource(R.drawable.ic_round_play_arrow_24)
+            }
         } else {
             autoScroll.stop()
             binding.novelReaderAutoScrollPlayBar.visibility = View.GONE
@@ -1645,12 +1655,11 @@ class NovelReaderActivity : AppCompatActivity() {
         val a = context ?: currContext()
         try {
             if (a?.fileList() != null && fileName in a.fileList()) {
-                val fileIS: FileInputStream = a.openFileInput(fileName)
-                val objIS = ObjectInputStream(fileIS)
-                val data = objIS.readObject() as T
-                objIS.close()
-                fileIS.close()
-                return data
+                return a.openFileInput(fileName).use { fileIS ->
+                    ObjectInputStream(fileIS).use { objIS ->
+                        objIS.readObject() as T
+                    }
+                }
             }
         } catch (e: Exception) {
             if (toast) snackString(a?.getString(R.string.error_loading_data, fileName))
@@ -1669,11 +1678,11 @@ class NovelReaderActivity : AppCompatActivity() {
         tryWith {
             val a = context ?: currContext()
             if (a != null) {
-                val fos: FileOutputStream = a.openFileOutput(fileName, Context.MODE_PRIVATE)
-                val os = ObjectOutputStream(fos)
-                os.writeObject(data)
-                os.close()
-                fos.close()
+                a.openFileOutput(fileName, Context.MODE_PRIVATE).use { fos ->
+                    ObjectOutputStream(fos).use { os ->
+                        os.writeObject(data)
+                    }
+                }
             }
         }
     }

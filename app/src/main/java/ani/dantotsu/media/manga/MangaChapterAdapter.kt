@@ -196,10 +196,14 @@ class MangaChapterAdapter(
         RecyclerView.ViewHolder(binding.root) {
         private val activeCoroutines = mutableSetOf<String>()
         private var pendingDeleteIconRunnable: Runnable? = null
+        private var rotationJob: kotlinx.coroutines.Job? = null
 
         fun cancelPendingIconSwap() {
             pendingDeleteIconRunnable?.let { binding.itemDownload.removeCallbacks(it) }
             pendingDeleteIconRunnable = null
+            rotationJob?.cancel()
+            rotationJob = null
+            binding.itemDownload.animate().cancel()
         }
 
         fun bind(chapterNumber: String, progress: String?) {
@@ -249,19 +253,22 @@ class MangaChapterAdapter(
         private fun startOrContinueRotation(chapterNumber: String, resetRotation: () -> Unit) {
             if (!isRotationCoroutineRunningFor(chapterNumber)) {
                 val scope = fragment.lifecycle.coroutineScope
-                scope.launch {
+                rotationJob = scope.launch {
                     // Add chapter number to active coroutines set
                     activeCoroutines.add(chapterNumber)
-                    while (activeDownloads.contains(chapterNumber)) {
-                        binding.itemDownload.animate().rotationBy(360f).setDuration(1000)
-                            .setInterpolator(
-                                LinearInterpolator()
-                            ).start()
-                        delay(1000)
+                    try {
+                        while (activeDownloads.contains(chapterNumber)) {
+                            binding.itemDownload.animate().rotationBy(360f).setDuration(1000)
+                                .setInterpolator(
+                                    LinearInterpolator()
+                                ).start()
+                            delay(1000)
+                        }
+                    } finally {
+                        // Remove chapter number from active coroutines set
+                        activeCoroutines.remove(chapterNumber)
+                        resetRotation()
                     }
-                    // Remove chapter number from active coroutines set
-                    activeCoroutines.remove(chapterNumber)
-                    resetRotation()
                 }
             }
         }
@@ -369,6 +376,9 @@ class MangaChapterAdapter(
                 enterAnim.play(fragment.requireContext(), holder.binding.root, position)
                 binding.itemChapterNumber.text = ep.number
 
+                binding.itemChapterDateLayout.visibility = View.GONE
+                binding.itemChapterDate.text = ""
+                binding.itemChapterScan.text = ""
                 if (ep.date != null) {
                     binding.itemChapterDateLayout.visibility = View.VISIBLE
                     binding.itemChapterDate.text = formatDate(ep.date)
