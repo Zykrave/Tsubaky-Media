@@ -1940,7 +1940,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="upscaler_auto">Auto</string>
     <string name="upscaler_manual">Manual</string>
     <string name="upscaler_auto_value">Auto (%1$s)</string>
-    <string name="upscaler_auto_desc">Picks the best model for your GPU (currently %1$s)</string>
+    <string name="upscaler_auto_desc">Automatically picks the best model for your GPU</string>
     <string name="upscaler_fast">Fast</string>
     <string name="upscaler_balanced">Balanced</string>
     <string name="upscaler_quality">Quality</string>
@@ -1956,7 +1956,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="upscaler_group_models">Models</string>
     <string name="upscaler_group_models_desc">Lighter to heavier · runs when video is below screen resolution</string>
     <string name="upscaler_group_sharpen">Sharpen</string>
-    <string name="upscaler_group_sharpen_desc">Same models with denoising and extra line sharpening</string>
+    <string name="upscaler_group_sharpen_desc">Denoise and sharpen anime lines</string>
     <string name="upscaler_vulkan_not_in_build">Larger models require Vulkan rendering (not included in this build)</string>
     <string name="upscaler_vulkan_not_on_device">Larger models require Vulkan support on this device</string>
     <string name="upscaler_vulkan_failed_note">Vulkan failed to initialize — restart the app to retry larger models</string>

@@ -103,7 +103,7 @@ internal object UpscalerMenu {
 
     fun show(host: SettingsHost, provider: UpscalerProvider?) {
         val c = host.activity
-        if (c is Activity && (c.isFinishing || c.isDestroyed)) return
+        if (c.isFinishing || c.isDestroyed) return
         val list = entries(provider)
         val bundleAvailable = list.size > 1
         if (!bundleAvailable) snackString(c.getString(R.string.upscaler_unavailable))
@@ -137,8 +137,6 @@ internal object UpscalerMenu {
         }
 
         val autoNow = autoModel(provider)?.let { modelName(c, it) } ?: c.getString(R.string.upscaler_off)
-        b.upscalerAutoActive.text = c.getString(R.string.upscaler_auto_value, autoNow)
-        b.upscalerAutoSummary.text = c.getString(R.string.upscaler_auto_desc, autoNow)
         SettingsCards.apply(b.upscalerAutoCard, first = true, last = true, topMarginDp = 12, onSheet = true)
         SettingsCards.apply(b.upscalerSharpenRow, first = true, last = true, onSheet = true)
 
@@ -241,9 +239,25 @@ internal object UpscalerMenu {
         b.upscalerModeManual.isEnabled = bundleAvailable
 
         fun updateModeViews(checkedId: Int) {
-            b.upscalerAutoCard.isVisible = checkedId == R.id.upscalerModeAuto
-            b.upscalerManualScroll.isVisible = checkedId == R.id.upscalerModeManual
-            if (checkedId == R.id.upscalerModeManual) renderModels()
+            when (checkedId) {
+                R.id.upscalerModeOff -> {
+                    b.upscalerAutoCard.isVisible = true
+                    b.upscalerAutoActive.text = c.getString(R.string.upscaler_off)
+                    b.upscalerAutoSummary.text = "Standard playback · lowest battery use"
+                    b.upscalerManualScroll.isVisible = false
+                }
+                R.id.upscalerModeAuto -> {
+                    b.upscalerAutoCard.isVisible = true
+                    b.upscalerAutoActive.text = "Active: $autoNow"
+                    b.upscalerAutoSummary.text = c.getString(R.string.upscaler_auto_desc)
+                    b.upscalerManualScroll.isVisible = false
+                }
+                else -> {
+                    b.upscalerAutoCard.isVisible = false
+                    b.upscalerManualScroll.isVisible = true
+                    renderModels()
+                }
+            }
         }
 
         val initialCheckedId = when (currentEntry.kind) {

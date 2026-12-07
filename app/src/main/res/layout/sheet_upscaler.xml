@@ -104,10 +104,8 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:clipToPadding="false"
-        android:fadingEdgeLength="16dp"
         android:overScrollMode="ifContentScrolls"
-        android:paddingBottom="4dp"
-        android:requiresFadingEdge="vertical"
+        android:paddingBottom="8dp"
         android:visibility="gone">
 
         <LinearLayout
