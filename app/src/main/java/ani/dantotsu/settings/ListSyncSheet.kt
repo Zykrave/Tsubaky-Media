@@ -288,14 +288,14 @@ class ListSyncSheet : BottomSheetDialogFragment() {
         val changedCount = changes.size - missingCount
 
         val options = buildList {
-            add(Filter.ALL to "${getString(R.string.all)} (${changes.size})")
+            add(Filter.ALL to "${getString(R.string.all)} ${changes.size}")
             if (animeCount > 0 && mangaCount > 0) {
-                add(Filter.ANIME to "${getString(R.string.anime)} ($animeCount)")
-                add(Filter.MANGA to "${getString(R.string.manga)} ($mangaCount)")
+                add(Filter.ANIME to "${getString(R.string.anime)} $animeCount")
+                add(Filter.MANGA to "${getString(R.string.manga)} $mangaCount")
             }
             if (missingCount > 0 && changedCount > 0) {
-                add(Filter.MISSING to "Missing ($missingCount)")
-                add(Filter.CHANGED to "Out of sync ($changedCount)")
+                add(Filter.MISSING to "Missing $missingCount")
+                add(Filter.CHANGED to "Out of sync $changedCount")
             }
         }
         if (options.size <= 1) {

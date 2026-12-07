@@ -2016,8 +2016,8 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="list_sync_explain">Updates %1$s from %2$s without deleting existing entries</string>
     <string name="list_sync_auto">Daily background sync</string>
     <string name="list_sync_auto_desc">Automatically syncs once a day in this direction</string>
-    <string name="list_sync_group_missing">Missing on %1$s (%2$d)</string>
-    <string name="list_sync_group_changed">Out of sync (%1$d)</string>
+    <string name="list_sync_group_missing">Missing on %1$s · %2$d</string>
+    <string name="list_sync_group_changed">Out of sync · %1$d</string>
     <string name="list_sync_select_all">Select all</string>
     <string name="list_sync_selected">%1$d of %2$d selected</string>
     <string name="list_sync_update">Sync to %1$s</string>
