@@ -1982,13 +1982,18 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
             context: android.content.Context,
             pill: SourceRowPill,
         ): android.widget.TextView {
+            val density = context.resources.displayMetrics.density
             val tv = android.widget.TextView(context)
             tv.text = pill.text
             tv.setTextColor(pillTextColor(pill.kind))
             tv.setBackgroundResource(pillBackground(pill.kind))
-            val padH = (9 * context.resources.displayMetrics.density).toInt()
-            val padV = (3 * context.resources.displayMetrics.density).toInt()
-            tv.setPadding(padH, padV, padH, padV)
+            val padH = (9 * density).toInt()
+            val pillHeight = (22 * density).toInt()
+            tv.setPadding(padH, 0, padH, 0)
+            tv.minHeight = pillHeight
+            tv.height = pillHeight
+            tv.gravity = android.view.Gravity.CENTER
+            tv.includeFontPadding = false
             tv.textSize = 11f
             tv.typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.poppins_semi_bold)
             tv.maxLines = 1
