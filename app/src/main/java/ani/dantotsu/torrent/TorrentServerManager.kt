@@ -1024,12 +1024,12 @@ class TorrentServerManager(private val context: Context) {
             var handle = sessionManager.find(sha1) ?: return PrebufferResult(false, null)
 
             var waitTime = 0
-            while (waitTime < 300) {
+            while (waitTime < 1200) {
                 if (!sessionManager.isRunning) return PrebufferResult(false, null)
                 val isValidAndHasMeta = synchronized(lock) { handle.isValid && handle.torrentFile() != null }
                 if (isValidAndHasMeta) break
 
-                if (onProgress != null) {
+                if (onProgress != null && waitTime % 4 == 0) {
                     val status = try { synchronized(lock) { if (handle.isValid) handle.status() else null } } catch (_: Throwable) { null }
                     val shouldContinue = onProgress(
                         PrebufferProgress(
@@ -1044,7 +1044,7 @@ class TorrentServerManager(private val context: Context) {
                     )
                     if (!shouldContinue) return PrebufferResult(false, null)
                 }
-                Thread.sleep(100)
+                Thread.sleep(25)
                 handle = sessionManager.find(sha1) ?: return PrebufferResult(false, null)
                 waitTime++
             }
@@ -1109,13 +1109,13 @@ class TorrentServerManager(private val context: Context) {
                 registry.registerDeadline(tailPiece, sessionId, (50L + idx * 100L))
             }
 
-            // Fast start: wait up to 15s for the first requested piece
+            // Fast start: wait up to 15s for the first requested piece (25ms poll for snappy handoff)
             var waitCount = 0
-            while (waitCount < 150) {
+            while (waitCount < 600) {
                 if (!sessionManager.isRunning) break
                 val isFirstPieceReady = synchronized(lock) { if (handle.isValid) handle.havePiece(firstPiece) else false }
 
-                if (onProgress != null) {
+                if (onProgress != null && (isFirstPieceReady || waitCount % 4 == 0)) {
                     val status = try { synchronized(lock) { if (handle.isValid) handle.status() else null } } catch (_: Throwable) { null }
                     val dlRate = status?.downloadPayloadRate()?.toLong() ?: 0L
                     val peers = status?.numPeers() ?: 0
@@ -1141,7 +1141,7 @@ class TorrentServerManager(private val context: Context) {
                     transferredToResult = true
                     return PrebufferResult(true, createdLease)
                 }
-                Thread.sleep(100)
+                Thread.sleep(25)
                 waitCount++
             }
 

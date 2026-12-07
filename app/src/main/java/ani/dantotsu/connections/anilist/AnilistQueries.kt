@@ -1244,7 +1244,7 @@ class AnilistQueries {
             val candidate = keys.asSequence()
                 .mapNotNull { data[it] }
                 .flatten()
-                .filter { !it.isAdult }
+                .filter { !it.isAdult && if (type == "ANIME") it.anime != null else it.manga != null }
                 .mapNotNull { it.banner?.takeIf { url -> url.isNotBlank() && url != "null" } }
                 .toList()
                 .randomOrNull()
@@ -1254,7 +1254,7 @@ class AnilistQueries {
             }
         }
         trySeed("ANIME", listOf("currentAnime", "favoriteAnime", "watchNext", "recommendations"))
-        trySeed("MANGA", listOf("currentManga", "favoriteManga", "currentMangaPlanned"))
+        trySeed("MANGA", listOf("currentManga", "favoriteManga", "currentMangaPlanned", "recommendations"))
     }
 
     private suspend fun rescueBannerImage(type: String): String? {
