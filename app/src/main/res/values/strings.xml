@@ -1938,6 +1938,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="upscaler_off">Off</string>
     <string name="upscaler_profile">CuNNy %1$s</string>
     <string name="upscaler_auto">Auto</string>
+    <string name="upscaler_manual">Manual</string>
     <string name="upscaler_auto_value">Auto (%1$s)</string>
     <string name="upscaler_auto_desc">Picks the best model for your GPU (currently %1$s)</string>
     <string name="upscaler_fast">Fast</string>
