@@ -236,7 +236,12 @@ class RowAdapter(
                         if (slider.value != kind.get()) kind.set(host, slider.value)
                     }
                 })
-                b.rowSlider.addOnChangeListener { _, v, fromUser ->
+                b.rowSlider.addOnChangeListener { slider, v, fromUser ->
+                    if (fromUser) {
+                        slider.performHapticFeedback(
+                            androidx.core.view.HapticFeedbackConstantsCompat.SEGMENT_FREQUENT_TICK
+                        )
+                    }
                     b.rowValue.text = kind.format(context, v)
                     if (fromUser && !dragging) kind.set(host, v)
                 }
