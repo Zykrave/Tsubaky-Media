@@ -1,9 +1,13 @@
 package ani.dantotsu.settings
 
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -15,31 +19,33 @@ import ani.dantotsu.connections.mal.MalListSync.Side
 import ani.dantotsu.connections.mal.MalListSync.What
 import ani.dantotsu.databinding.BottomSheetListSyncBinding
 import ani.dantotsu.databinding.ItemListSyncChangeBinding
-import com.google.android.material.checkbox.MaterialCheckBox
+import ani.dantotsu.databinding.ItemListSyncHeaderBinding
 import ani.dantotsu.loadImage
-import android.widget.TextView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
-import com.google.android.material.bottomsheet.BottomSheetBehavior
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.checkbox.MaterialCheckBox
+import com.google.android.material.chip.Chip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * List sync: pick the direction, see every entry the other list would get and what changes on
- * it, untick what should stay as it is, then write the rest. Nothing is written before the
- * button is pressed.
+ * Full-height M3E list sync sheet: pick direction, filter by Anime / Manga / Missing / Out of sync,
+ * collapse sections, uncheck entries to skip, and sync the rest.
  */
 class ListSyncSheet : BottomSheetDialogFragment() {
+    private enum class Filter { ALL, ANIME, MANGA, MISSING, CHANGED }
+    private data class SectionHeader(val key: String, val title: String)
+
     private var _binding: BottomSheetListSyncBinding? = null
     private val binding get() = _binding!!
     private var main = Side.ANILIST
     private var changes: List<MalListSync.Change> = emptyList()
     private val skipped = HashSet<MalListSync.Change>()
+    private val collapsedSections = HashSet<String>()
+    private var activeFilter = Filter.ALL
     private var writing = false
     private var retrying = false
     private var job: Job? = null
@@ -54,6 +60,7 @@ class ListSyncSheet : BottomSheetDialogFragment() {
         binding.listSyncChanges.layoutManager = LinearLayoutManager(requireContext())
         binding.listSyncSwap.setOnClickListener {
             if (writing) return@setOnClickListener
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             main = other
             PrefManager.setVal(PrefName.ListSyncMain, if (main == Side.MAL) 1 else 0)
             compare()
@@ -66,12 +73,13 @@ class ListSyncSheet : BottomSheetDialogFragment() {
         binding.listSyncAutoRow.setOnClickListener { binding.listSyncAuto.toggle() }
         binding.listSyncSelect.setOnClickListener {
             if (writing) return@setOnClickListener
-            if (skipped.isEmpty()) skipped.addAll(changes) else skipped.clear()
+            val visible = filteredChanges()
+            val allVisibleSelected = visible.isNotEmpty() && visible.none { it in skipped }
+            if (allVisibleSelected) skipped.addAll(visible) else skipped.removeAll(visible.toSet())
             binding.listSyncChanges.adapter?.notifyDataSetChanged()
             showSelection()
         }
         binding.listSyncApply.setOnClickListener { write() }
-        // the button stays clear of the gesture bar
         val base = binding.listSyncRoot.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(binding.listSyncRoot) { v, insets ->
             v.updatePadding(bottom = base + insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom)
@@ -82,9 +90,11 @@ class ListSyncSheet : BottomSheetDialogFragment() {
 
     override fun onStart() {
         super.onStart()
-        // the list and the button are the point of the sheet: open at full height
-        (view?.parent as? View)?.let {
-            val behavior = BottomSheetBehavior.from(it)
+        val sheetHeight = (resources.displayMetrics.heightPixels * 0.88f).toInt()
+        (view?.parent as? View)?.let { sheet ->
+            sheet.layoutParams = sheet.layoutParams.apply { height = sheetHeight }
+            val behavior = BottomSheetBehavior.from(sheet)
+            behavior.peekHeight = sheetHeight
             behavior.skipCollapsed = true
             behavior.state = BottomSheetBehavior.STATE_EXPANDED
         }
@@ -94,15 +104,27 @@ class ListSyncSheet : BottomSheetDialogFragment() {
     private val other get() = if (main == Side.MAL) Side.ANILIST else Side.MAL
     private val selected get() = changes.filterNot { it in skipped }
 
+    private fun filteredChanges(): List<MalListSync.Change> = when (activeFilter) {
+        Filter.ALL -> changes
+        Filter.ANIME -> changes.filter { it.isAnime }
+        Filter.MANGA -> changes.filter { !it.isAnime }
+        Filter.MISSING -> changes.filter { it.target == null }
+        Filter.CHANGED -> changes.filter { it.target != null }
+    }
+
     private fun compare() {
         job?.cancel()
         retrying = false
+        activeFilter = Filter.ALL
+        collapsedSections.clear()
         binding.listSyncFrom.text = name(main)
         binding.listSyncTo.text = name(other)
         binding.listSyncExplain.text = getString(R.string.list_sync_explain, name(other), name(main))
         binding.listSyncStatus.setText(R.string.list_sync_comparing)
         binding.listSyncApply.visibility = View.GONE
+        binding.listSyncDivider.visibility = View.GONE
         binding.listSyncSelect.visibility = View.GONE
+        binding.listSyncFilterScroll.visibility = View.GONE
         binding.listSyncLoading.visibility = View.VISIBLE
         show(emptyList())
         job = viewLifecycleOwner.lifecycleScope.launch {
@@ -123,20 +145,22 @@ class ListSyncSheet : BottomSheetDialogFragment() {
                 binding.listSyncStatus.text = getString(R.string.list_sync_same, name(other), name(main))
             } else {
                 binding.listSyncSelect.visibility = View.VISIBLE
+                binding.listSyncDivider.visibility = View.VISIBLE
                 binding.listSyncApply.visibility = View.VISIBLE
                 showSelection()
             }
         }
     }
 
-    /** the count lives on the selection line; the header checkbox is all, none or some of the rows */
     private fun showSelection() {
         val count = selected.size
         val total = changes.size
         if (!retrying) binding.listSyncStatus.text = getString(R.string.list_sync_selected, count, total)
+        val visible = filteredChanges()
+        val visibleSelected = visible.count { it !in skipped }
         binding.listSyncSelect.checkedState = when {
-            skipped.isEmpty() -> MaterialCheckBox.STATE_CHECKED
-            count == 0 -> MaterialCheckBox.STATE_UNCHECKED
+            visible.isEmpty() || visibleSelected == 0 -> MaterialCheckBox.STATE_UNCHECKED
+            visibleSelected == visible.size -> MaterialCheckBox.STATE_CHECKED
             else -> MaterialCheckBox.STATE_INDETERMINATE
         }
         binding.listSyncApply.isEnabled = count > 0 && !writing
@@ -154,6 +178,7 @@ class ListSyncSheet : BottomSheetDialogFragment() {
         writing = true
         binding.listSyncApply.isEnabled = false
         binding.listSyncSelect.visibility = View.GONE
+        binding.listSyncFilterScroll.visibility = View.GONE
         isCancelable = false
         job = viewLifecycleOwner.lifecycleScope.launch {
             val failed = ArrayList<MalListSync.Change>()
@@ -165,14 +190,18 @@ class ListSyncSheet : BottomSheetDialogFragment() {
             }
             writing = false
             isCancelable = true
+            activeFilter = Filter.ALL
+            collapsedSections.clear()
             show(failed)
             if (failed.isEmpty()) {
                 binding.listSyncStatus.text = getString(R.string.list_sync_done, todo.size, name(other))
                 binding.listSyncApply.visibility = View.GONE
+                binding.listSyncDivider.visibility = View.GONE
             } else {
                 retrying = true
                 binding.listSyncStatus.text =
                     getString(R.string.list_sync_done_failed, todo.size - failed.size, failed.size)
+                binding.listSyncSelect.visibility = View.VISIBLE
                 showSelection()
             }
         }
@@ -181,17 +210,71 @@ class ListSyncSheet : BottomSheetDialogFragment() {
     private fun show(list: List<MalListSync.Change>) {
         changes = list
         skipped.clear()
+        updateFilterChips()
+        rebuildList()
+    }
+
+    private fun updateFilterChips() {
+        val group = binding.listSyncFilterGroup
+        group.removeAllViews()
+        if (changes.isEmpty()) {
+            binding.listSyncFilterScroll.visibility = View.GONE
+            return
+        }
+        val animeCount = changes.count { it.isAnime }
+        val mangaCount = changes.size - animeCount
+        val missingCount = changes.count { it.target == null }
+        val changedCount = changes.size - missingCount
+
+        val options = buildList {
+            add(Filter.ALL to "${getString(R.string.all)} (${changes.size})")
+            if (animeCount > 0 && mangaCount > 0) {
+                add(Filter.ANIME to "${getString(R.string.anime)} ($animeCount)")
+                add(Filter.MANGA to "${getString(R.string.manga)} ($mangaCount)")
+            }
+            if (missingCount > 0 && changedCount > 0) {
+                add(Filter.MISSING to "Missing ($missingCount)")
+                add(Filter.CHANGED to "Out of sync ($changedCount)")
+            }
+        }
+        if (options.size <= 1) {
+            binding.listSyncFilterScroll.visibility = View.GONE
+            return
+        }
+        binding.listSyncFilterScroll.visibility = View.VISIBLE
+        val ctx = requireContext()
+        options.forEach { (filter, label) ->
+            val chip = Chip(ctx, null, com.google.android.material.R.attr.chipStyle).apply {
+                id = View.generateViewId()
+                text = label
+                isCheckable = true
+                isChecked = filter == activeFilter
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    if (activeFilter != filter) {
+                        activeFilter = filter
+                        rebuildList()
+                        showSelection()
+                    }
+                }
+            }
+            group.addView(chip)
+        }
+    }
+
+    private fun rebuildList() {
+        val list = filteredChanges()
         binding.listSyncChanges.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
         val missing = list.filter { it.target == null }
         val different = list.filter { it.target != null }
         val rows = ArrayList<Any>()
         if (missing.isNotEmpty()) {
-            rows.add(getString(R.string.list_sync_group_missing, name(other), missing.size))
-            rows.addAll(missing)
+            rows.add(SectionHeader("missing", getString(R.string.list_sync_group_missing, name(other), missing.size)))
+            if ("missing" !in collapsedSections) rows.addAll(missing)
         }
         if (different.isNotEmpty()) {
-            rows.add(getString(R.string.list_sync_group_changed, different.size))
-            rows.addAll(different)
+            rows.add(SectionHeader("changed", getString(R.string.list_sync_group_changed, different.size)))
+            if ("changed" !in collapsedSections) rows.addAll(different)
         }
         binding.listSyncChanges.adapter = Adapter(rows)
     }
@@ -210,7 +293,6 @@ class ListSyncSheet : BottomSheetDialogFragment() {
     private fun detail(change: MalListSync.Change): String {
         if (change.target == null) {
             val st = status(change.main.status, change.isAnime)
-            // a new entry carries its score too: say so, or it looks like the score is left behind
             return if (change.main.score > 0) getString(R.string.list_sync_missing_scored, st, change.progress, change.main.score)
             else getString(R.string.list_sync_missing, st, change.progress)
         }
@@ -230,16 +312,16 @@ class ListSyncSheet : BottomSheetDialogFragment() {
         }
     }
 
-    /** [rows] holds section titles (String) and entries (Change), in display order */
+    /** [rows] holds collapsible [SectionHeader]s and [MalListSync.Change] entries in display order. */
     private inner class Adapter(private val rows: List<Any>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         inner class Row(val b: ItemListSyncChangeBinding) : RecyclerView.ViewHolder(b.root)
-        inner class Header(val text: TextView) : RecyclerView.ViewHolder(text)
+        inner class Header(val b: ItemListSyncHeaderBinding) : RecyclerView.ViewHolder(b.root)
 
-        override fun getItemViewType(position: Int) = if (rows[position] is String) 0 else 1
+        override fun getItemViewType(position: Int) = if (rows[position] is SectionHeader) 0 else 1
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val inflater = LayoutInflater.from(parent.context)
-            return if (viewType == 0) Header(inflater.inflate(R.layout.item_list_sync_header, parent, false) as TextView)
+            return if (viewType == 0) Header(ItemListSyncHeaderBinding.inflate(inflater, parent, false))
             else Row(ItemListSyncChangeBinding.inflate(inflater, parent, false))
         }
 
@@ -248,7 +330,15 @@ class ListSyncSheet : BottomSheetDialogFragment() {
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val row = rows[position]
             if (holder is Header) {
-                holder.text.text = row as String
+                val section = row as SectionHeader
+                val collapsed = section.key in collapsedSections
+                holder.b.listSyncHeaderTitle.text = section.title
+                holder.b.listSyncHeaderChevron.rotation = if (collapsed) -90f else 0f
+                holder.b.root.setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    if (!collapsedSections.remove(section.key)) collapsedSections.add(section.key)
+                    rebuildList()
+                }
                 return
             }
             val change = row as MalListSync.Change
