@@ -491,7 +491,8 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         playerManager = PlayerManager(this, playerView, subtitleManager, client)
         gestureManager = PlayerGestureManager(
             this, playerView, exoBrightnessCont, exoVolumeCont, exoBrightness, exoVolume,
-            { playerManager.playbackEngine }, { playerManager.isInitialized }
+            { playerManager.playbackEngine }, { playerManager.isInitialized },
+            onSeekCommitted = { targetMs -> notifyDiscordSeek(targetMs) }
         )
         playerView.autoHide = { gestureManager.handleController() }
         aniSkipManager = PlayerAniSkipManager(
@@ -1469,6 +1470,49 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             discordManager.updatePresence(media, episode, positionMs, durationMs, true)
         }
         if (!themeMode) updateNowPlaying(positionMs)
+    }
+
+    private fun notifyDiscordSeek(targetMs: Long) {
+        if (!this::episode.isInitialized) return
+        if (discordThrottle.onScrubStop(targetMs)) {
+            discordManager.updatePresence(
+                media,
+                episode,
+                targetMs,
+                playerManager.playbackEngine?.durationMs ?: lastDurationMs,
+                isPlayerPlaying
+            )
+        }
+    }
+
+    private var progressPillHideRunnable: Runnable? = null
+
+    fun showProgressSavedBadge(episodeNumber: Int) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed || !this::binding.isInitialized) return@runOnUiThread
+            val pill = binding.progressSavedPill
+            binding.progressSavedText.text = getString(R.string.progress_saved_episode, episodeNumber)
+            progressPillHideRunnable?.let { pill.removeCallbacks(it) }
+            pill.animate().cancel()
+            pill.alpha = 0f
+            pill.translationY = -24f
+            pill.visibility = View.VISIBLE
+            pill.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(220L)
+                .start()
+            val hide = Runnable {
+                pill.animate()
+                    .alpha(0f)
+                    .translationY(-16f)
+                    .setDuration(200L)
+                    .withEndAction { pill.visibility = View.GONE }
+                    .start()
+            }
+            progressPillHideRunnable = hide
+            pill.postDelayed(hide, 2200L)
+        }
     }
 
     private fun stopTorrentBandPolling() {

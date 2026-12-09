@@ -48,7 +48,8 @@ class PlayerGestureManager(
     private val exoBrightness: Slider,
     private val exoVolume: Slider,
     private val getEngine: () -> PlaybackEngine?,
-    private val isPlayerInitialized: () -> Boolean
+    private val isPlayerInitialized: () -> Boolean,
+    private val onSeekCommitted: ((Long) -> Unit)? = null
 ) {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -58,6 +59,7 @@ class PlayerGestureManager(
     private var isFastForwarding = false
     private var seekTimesF = 0
     private var seekTimesR = 0
+    private var pendingSeekTargetMs = -1L
     private val seekTimerF = ResettableTimer()
     private val seekTimerR = ResettableTimer()
 
@@ -180,6 +182,13 @@ class PlayerGestureManager(
         val fastForwardCard = playerView.findViewById<View>(R.id.exo_fast_forward)
         val fastRewindCard = playerView.findViewById<View>(R.id.exo_fast_rewind)
 
+        val deltaMs = if (forward) seekTime * 1000L else -seekTime * 1000L
+        val maxDur = engine.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+        if (!isSeeking || pendingSeekTargetMs < 0L) {
+            pendingSeekTargetMs = engine.positionMs.coerceAtLeast(0L)
+        }
+        pendingSeekTargetMs = (pendingSeekTargetMs + deltaMs).coerceIn(0L, maxDur)
+
         val (card, text) = if (forward) {
             val t = "+${seekTime * ++seekTimesF}"
             forwardText.text = t
@@ -222,18 +231,28 @@ class PlayerGestureManager(
         if (forward) {
             seekTimerR.reset(
                 {
+                    val committedTarget = pendingSeekTargetMs
+                    pendingSeekTargetMs = -1L
                     isSeeking = false
                     stopAnim()
                     seekTimesF = 0
+                    if (committedTarget >= 0L) {
+                        handler.post { onSeekCommitted?.invoke(committedTarget) }
+                    }
                 },
                 850
             )
         } else {
             seekTimerF.reset(
                 {
+                    val committedTarget = pendingSeekTargetMs
+                    pendingSeekTargetMs = -1L
                     isSeeking = false
                     stopAnim()
                     seekTimesR = 0
+                    if (committedTarget >= 0L) {
+                        handler.post { onSeekCommitted?.invoke(committedTarget) }
+                    }
                 },
                 850
             )

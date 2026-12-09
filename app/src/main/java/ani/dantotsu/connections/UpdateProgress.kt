@@ -118,8 +118,10 @@ fun updateProgress(media: Media, number: String) {
                         // Upstream aa98472a anti-regression: userProgress advances
                         // only after the primary tracker accepted the update.
                         media.userProgress = a
-                        // no toast over the player: it updates mid-episode, the list shows it
-                        if (currActivity() !is ani.dantotsu.media.anime.PlayerActivity) {
+                        val active = currActivity()
+                        if (active is ani.dantotsu.media.anime.PlayerActivity) {
+                            active.showProgressSavedBadge(a)
+                        } else {
                             toast(currContext()?.getString(R.string.setting_progress, a))
                         }
                     } else {
