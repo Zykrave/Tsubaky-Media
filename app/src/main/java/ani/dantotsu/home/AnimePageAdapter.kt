@@ -31,6 +31,7 @@ class AnimePageAdapter : RecyclerView.Adapter<AnimePageAdapter.AnimePageViewHold
     val ready = MutableLiveData(false)
     lateinit var binding: ItemAnimePageBinding
     private val chrome = TrendingPageChrome()
+    private var selectedSeasonIndex = 1
     var trendingViewPager: ViewPager2? = null
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AnimePageViewHolder {
@@ -48,13 +49,25 @@ class AnimePageAdapter : RecyclerView.Adapter<AnimePageAdapter.AnimePageViewHold
             ready = ready.value == true,
         )
 
-        listOf(
+        val seasonButtons = listOf(
             binding.animePreviousSeason,
             binding.animeThisSeason,
             binding.animeNextSeason,
-        ).forEachIndexed { i, it ->
-            it.setSafeOnClickListener { onSeasonClick.invoke(i) }
-            it.setOnLongClickListener { onSeasonLongClick.invoke(i) }
+        )
+        binding.animeSeasonsCont.clearOnButtonCheckedListeners()
+        binding.animeSeasonsCont.check(seasonButtons[selectedSeasonIndex.coerceIn(0, 2)].id)
+        binding.animeSeasonsCont.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val index = seasonButtons.indexOfFirst { it.id == checkedId }
+            if (index >= 0 && index != selectedSeasonIndex) {
+                selectedSeasonIndex = index
+                if (this::onSeasonClick.isInitialized) onSeasonClick.invoke(index)
+            }
+        }
+        seasonButtons.forEachIndexed { i, it ->
+            it.setOnLongClickListener {
+                if (this::onSeasonLongClick.isInitialized) onSeasonLongClick.invoke(i) else false
+            }
         }
 
         binding.animeGenreImage.loadImage("https://s4.anilist.co/file/anilistcdn/media/anime/banner/16498-8jpFCOcDmneX.jpg")

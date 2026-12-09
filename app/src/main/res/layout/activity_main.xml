@@ -23,6 +23,15 @@
         android:id="@+id/included_navbar"
         layout="@layout/item_navbar" />
 
+    <include
+        android:id="@+id/themeMiniBar"
+        layout="@layout/view_theme_mini_player"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginBottom="92dp" />
+
     <!-- M3 Expressive startup banner docked cleanly above the floating nav pill -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/extensionUpdateBanner"

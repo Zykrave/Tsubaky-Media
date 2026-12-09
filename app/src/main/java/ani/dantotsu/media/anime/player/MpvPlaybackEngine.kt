@@ -531,7 +531,7 @@ class MpvPlaybackEngine(
                 loadMediaInternal(reqToLoad)
             }
 
-            if (pendingPlayIntent == true && !releaseRequested.get() && !isAwaitingExternalAudioAttach()) {
+            if (pendingPlayIntent == true && !releaseRequested.get() && !isAwaitingRequiredExternalTracks()) {
                 playInternal()
             }
         } catch (t: Throwable) {
@@ -562,15 +562,17 @@ class MpvPlaybackEngine(
             updateSnapshot(currentSnapshot.copy(userPlayIntent = true))
             notifyPlayWhenReadyChanged(true)
             pendingPlayIntent = true
-            if (isInitialized && !releaseRequested.get() && !isAwaitingExternalAudioAttach()) {
+            if (isInitialized && !releaseRequested.get() && !isAwaitingRequiredExternalTracks()) {
                 playInternal()
             }
         }
     }
 
-    private fun isAwaitingExternalAudioAttach(): Boolean {
+    private fun isAwaitingRequiredExternalTracks(): Boolean {
         val op = activeOperation ?: return false
-        return op.request.externalAudioTracks.isNotEmpty() && !op.externalAudioAttached
+        val needsAudio = op.request.externalAudioTracks.isNotEmpty() && !op.externalAudioAttached
+        val needsSub = op.request.externalSubtitles.any { it.selected } && !op.externalSubtitlesAttached
+        return needsAudio || needsSub
     }
 
     private fun attachExternalAudioTrack(audio: ExternalAudioTrack, flag: String) {
@@ -1048,9 +1050,9 @@ class MpvPlaybackEngine(
             val combinedOptions = listOf(perFileOptions, extraOptions)
                 .filter { it.isNotBlank() }
                 .joinToString(",")
-            // Keep playback paused until FILE_LOADED attaches the primary external audio
-            // track, so video-only HLS streams do not start playing silently while audio loads.
-            if (request.externalAudioTracks.isNotEmpty()) {
+            // Keep playback paused until FILE_LOADED attaches primary external audio and/or
+            // selected external subtitle(s), so video does not run ahead of audio or subs.
+            if (request.externalAudioTracks.isNotEmpty() || request.externalSubtitles.any { it.selected }) {
                 pauseInternal()
             }
 

@@ -46,6 +46,7 @@ data class ThemeAudioState(
     val hasPrev: Boolean = false,
     val radio: Boolean = false,
     val error: String? = null,
+    val artworkUrl: String? = null,
 ) {
     fun matches(other: ThemeTrack): Boolean =
         active && track != null && track.themeId == other.themeId && track.entryId == other.entryId
@@ -74,7 +75,9 @@ object ThemeAudioSession {
     private var radio: Boolean = false
     private var consecutiveFailures: Int = 0
     private var loadJob: Job? = null
+    private var artworkJob: Job? = null
     private var progressJob: Job? = null
+    private var currentArtworkUrl: String? = null
 
     /**
      * Single entry point for Themes screens: plays via background audio when Audio-Only is enabled,
@@ -174,6 +177,15 @@ object ThemeAudioSession {
                 index--
                 loadTrackAt(index)
             }
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        runOnMain {
+            val p = player ?: return@runOnMain
+            val clamped = positionMs.coerceAtLeast(0L)
+            p.seekTo(clamped)
+            _state.value = _state.value.copy(positionMs = clamped)
         }
     }
 
@@ -285,12 +297,14 @@ object ThemeAudioSession {
     private fun loadTrackAt(targetIndex: Int) {
         val track = queue.getOrNull(targetIndex) ?: return
         loadJob?.cancel()
+        artworkJob?.cancel()
         // Stop the old track immediately so it cannot keep playing or fire STATE_ENDED while ThemeReach checks.
         player?.let { exo ->
             exo.stop()
             exo.clearMediaItems()
         }
         val titleForTrack = track.showTitle.ifBlank { showTitle }
+        currentArtworkUrl = track.coverUrl?.takeIf { it.isNotBlank() }
         _state.value = ThemeAudioState(
             active = true,
             track = track,
@@ -302,7 +316,29 @@ object ThemeAudioSession {
             hasNext = canGoNext(targetIndex, queue.size, radio),
             hasPrev = targetIndex > 0,
             radio = radio,
+            artworkUrl = currentArtworkUrl,
         )
+
+        artworkJob = scope.launch {
+            val app = appContext ?: return@launch
+            val offline = PrefManager.getVal<Boolean>(PrefName.OfflineMode) || !isOnline(app)
+            val resolved = ThemeArtworkResolver.resolve(track, offline = offline)
+            if (resolved != null && _state.value.matches(track) && resolved != currentArtworkUrl) {
+                currentArtworkUrl = resolved
+                _state.value = _state.value.copy(artworkUrl = resolved)
+                val exo = player
+                val currentItem = exo?.currentMediaItem
+                if (exo != null && currentItem != null && currentItem.mediaId == "${track.themeId}:${track.entryId}") {
+                    val updatedMeta = currentItem.mediaMetadata.buildUpon()
+                        .setArtworkUri(Uri.parse(resolved))
+                        .build()
+                    exo.replaceMediaItem(
+                        exo.currentMediaItemIndex,
+                        currentItem.buildUpon().setMediaMetadata(updatedMeta).build(),
+                    )
+                }
+            }
+        }
 
         loadJob = scope.launch {
             val app = appContext ?: return@launch
@@ -342,12 +378,13 @@ object ThemeAudioSession {
                 return@launch
             }
 
-            val metadata = MediaMetadata.Builder()
+            val metadataBuilder = MediaMetadata.Builder()
                 .setTitle(track.songTitle.ifBlank { track.tag })
                 .setArtist(track.artist.ifBlank { titleForTrack })
                 .setAlbumTitle(titleForTrack)
                 .setDisplayTitle(ThemeQueue.label(track))
-                .build()
+            currentArtworkUrl?.let { metadataBuilder.setArtworkUri(Uri.parse(it)) }
+            val metadata = metadataBuilder.build()
             val item = MediaItem.Builder()
                 .setUri(Uri.parse(chosenUrl))
                 .setMediaId("${track.themeId}:${track.entryId}")
@@ -436,6 +473,7 @@ object ThemeAudioSession {
             hasPrev = index > 0,
             radio = radio,
             error = null,
+            artworkUrl = currentArtworkUrl,
         )
     }
 
@@ -459,6 +497,9 @@ object ThemeAudioSession {
     private fun releaseInternal() {
         loadJob?.cancel()
         loadJob = null
+        artworkJob?.cancel()
+        artworkJob = null
+        currentArtworkUrl = null
         progressJob?.cancel()
         progressJob = null
         mediaSession?.let { session ->

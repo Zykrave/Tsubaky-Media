@@ -24,9 +24,10 @@ data class ThemeTrack(
     /** AnimeThemes .ogg of this version; null when AnimeThemes has none (or the cache predates v3). */
     val audioUrl: String? = null,
     val isEnding: Boolean = false,
-    /** AniList id and title of the show; set by the screen that builds the queue. */
+    /** AniList id, title, and cover of the show; set by the screen that builds the queue. */
     val mediaId: Int = 0,
     val showTitle: String = "",
+    val coverUrl: String? = null,
 )
 
 /** One theme on the details strip: its playable versions and the one the selector prefers. */
@@ -51,9 +52,14 @@ object ThemeQueue {
     ): List<ThemeChoice> = (data.openings + data.endings).mapNotNull { choice(it, prefs) }
 
     /** [choice] with every version tagged with its show, for queues that mix shows. */
-    fun withShow(choice: ThemeChoice, mediaId: Int, title: String): ThemeChoice = choice.copy(
-        versions = choice.versions.map { it.copy(mediaId = mediaId, showTitle = title) },
-        auto = choice.auto.copy(mediaId = mediaId, showTitle = title),
+    fun withShow(
+        choice: ThemeChoice,
+        mediaId: Int,
+        title: String,
+        coverUrl: String? = null,
+    ): ThemeChoice = choice.copy(
+        versions = choice.versions.map { it.copy(mediaId = mediaId, showTitle = title, coverUrl = coverUrl ?: it.coverUrl) },
+        auto = choice.auto.copy(mediaId = mediaId, showTitle = title, coverUrl = coverUrl ?: choice.auto.coverUrl),
     )
 
     fun track(theme: ThemeUiModel, prefs: ThemePlaybackPreferences = ThemePlaybackPreferences()): ThemeTrack? =

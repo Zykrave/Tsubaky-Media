@@ -296,22 +296,33 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
+            var lastEffectiveBottom = navBarHeight
+            var miniBarVisible = false
+            fun updateFloatingBottomMargins() {
+                binding.themeMiniBar.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    bottomMargin = lastEffectiveBottom + 92f.px
+                }
+                binding.extensionUpdateBanner.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    bottomMargin = lastEffectiveBottom + (if (miniBarVisible) 172f.px else 96f.px)
+                }
+            }
             binding.includedNavbar.navbarContainer.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 bottomMargin = navBarHeight
             }
-            binding.extensionUpdateBanner.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                bottomMargin = navBarHeight + 96f.px
+            updateFloatingBottomMargins()
+            ani.dantotsu.animethemes.ThemeMiniPlayerBar.bind(this, binding.themeMiniBar) { visible ->
+                miniBarVisible = visible
+                updateFloatingBottomMargins()
             }
             ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
                 val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
                 val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
                 val effectiveBottom = if (navBottom > 0) navBottom else navBarHeight
+                lastEffectiveBottom = effectiveBottom
                 binding.includedNavbar.navbarContainer.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                     bottomMargin = effectiveBottom
                 }
-                binding.extensionUpdateBanner.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    bottomMargin = effectiveBottom + 96f.px
-                }
+                updateFloatingBottomMargins()
                 updateNavbarForIme(imeVisible)
                 insets
             }

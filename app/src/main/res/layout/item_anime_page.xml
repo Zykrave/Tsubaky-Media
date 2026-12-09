@@ -11,59 +11,40 @@
 
     <include layout="@layout/layout_trending" />
 
-    <ani.dantotsu.FadingEdgeHorizontalScrollView
-        android:id="@+id/animeSeasons"
-        android:layout_width="wrap_content"
+    <ani.dantotsu.others.ExpressiveSegmentGroup
+        android:id="@+id/animeSeasonsCont"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:clipToPadding="false"
-        android:fadingEdgeLength="24dp"
-        android:fillViewport="true"
-        android:paddingStart="16dp"
-        android:paddingEnd="8dp"
-        android:requiresFadingEdge="horizontal"
-        android:scrollbarSize="0dp">
+        android:layout_marginHorizontal="24dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        app:selectionRequired="true"
+        app:singleSelection="true">
 
-        <LinearLayout
-            android:id="@+id/animeSeasonsCont"
-            android:layout_width="wrap_content"
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/animePreviousSeason"
+            style="@style/Widget.Editotsu.Segment"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
-        
-            <com.google.android.material.chip.Chip
-                android:id="@+id/animePreviousSeason"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:text="@string/previous_season"
-                android:textAppearance="@style/Suffix"
-                app:chipStrokeColor="?attr/colorOutlineVariant"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent" />
-        
-            <com.google.android.material.chip.Chip
-                android:id="@+id/animeThisSeason"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:text="@string/this_season"
-                android:textAppearance="@style/Suffix"
-                app:chipStrokeColor="?attr/colorOutlineVariant"
-                app:layout_constraintBaseline_toBaselineOf="@+id/animeNextSeason"
-                app:layout_constraintEnd_toStartOf="@+id/animeNextSeason"
-                app:layout_constraintStart_toStartOf="parent" />
-        
-            <com.google.android.material.chip.Chip
-                android:id="@+id/animeNextSeason"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:text="@string/next_season"
-                android:textAppearance="@style/Suffix"
-                app:chipStrokeColor="?attr/colorOutlineVariant" />
-        </LinearLayout>
+            android:layout_weight="1"
+            android:text="@string/season_prev" />
 
-    </ani.dantotsu.FadingEdgeHorizontalScrollView>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/animeThisSeason"
+            style="@style/Widget.Editotsu.Segment"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/this_season" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/animeNextSeason"
+            style="@style/Widget.Editotsu.Segment"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/season_next" />
+    </ani.dantotsu.others.ExpressiveSegmentGroup>
 
 
     <ani.dantotsu.others.ExpressiveRowLayout

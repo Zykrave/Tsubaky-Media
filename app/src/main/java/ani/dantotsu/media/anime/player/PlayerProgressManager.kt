@@ -133,7 +133,7 @@ class PlayerProgressManager(
         val episode0 = currentEpisodeIndex == 0 && PrefManager.getVal<Boolean>(PrefName.ChapterZeroPlayer)
 
         if (!incognito && (episodeEnd || episode0) &&
-            (Anilist.userid != null || PrefManager.getVal<Boolean>(PrefName.RescueMode))) {
+            (Anilist.token != null || Anilist.userid != null || PrefManager.getVal<Boolean>(PrefName.RescueMode))) {
             val saveProgress = if (PrefManager.getVal(PrefName.AskIndividualPlayer)) {
                 PrefManager.getCustomVal("${m.id}_save_progress", true)
             } else true

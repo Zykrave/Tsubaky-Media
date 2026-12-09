@@ -675,6 +675,11 @@
     <string name="this_season">This season</string>
     <string name="next_season">Next season</string>
     <string name="previous_season">Previous season</string>
+    <string name="season_prev">Previous</string>
+    <string name="season_next">Next</string>
+    <string name="theme_watch_video">Watch video</string>
+    <string name="theme_now_playing">Now playing</string>
+    <string name="theme_favourite">Favourite</string>
     <string name="include_media_in_list">Include list</string>
     <string name="release_calendar">Calendar</string>
     <string name="planned_anime">Planned anime</string>

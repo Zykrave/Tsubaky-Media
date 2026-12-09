@@ -91,5 +91,6 @@
         layout="@layout/view_theme_mini_player"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom" />
+        android:layout_gravity="bottom"
+        android:layout_marginHorizontal="12dp" />
 </FrameLayout>

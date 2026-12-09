@@ -10,9 +10,10 @@
     android:layout_marginBottom="8dp"
     android:visibility="gone"
     app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-    app:cardCornerRadius="16dp"
-    app:cardElevation="0dp"
-    app:strokeWidth="0dp"
+    app:cardCornerRadius="20dp"
+    app:cardElevation="3dp"
+    app:strokeColor="?attr/colorOutlineVariant"
+    app:strokeWidth="1dp"
     tools:visibility="visible">
 
     <LinearLayout
@@ -20,18 +21,9 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <com.google.android.material.progressindicator.LinearProgressIndicator
-            android:id="@+id/themeMiniProgress"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="1000"
-            app:indicatorColor="?attr/colorPrimary"
-            app:trackColor="?attr/colorSecondaryContainer"
-            app:trackThickness="2dp" />
-
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="64dp"
+            android:layout_height="62dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="12dp"
@@ -39,20 +31,29 @@
 
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Material3.CardView.Filled"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
                 app:cardBackgroundColor="?attr/colorSecondaryContainer"
-                app:cardCornerRadius="20dp"
+                app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
                 <ImageView
+                    android:id="@+id/themeMiniIconFallback"
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:layout_gravity="center"
                     android:importantForAccessibility="no"
                     app:srcCompat="@drawable/ic_round_audiotrack_24"
                     app:tint="?attr/colorOnSecondaryContainer" />
+
+                <ImageView
+                    android:id="@+id/themeMiniCover"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
             </com.google.android.material.card.MaterialCardView>
 
             <LinearLayout
@@ -137,5 +138,18 @@
                 app:icon="@drawable/ic_round_close_24"
                 app:iconTint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/themeMiniProgress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="4dp"
+            android:max="1000"
+            app:indicatorColor="?attr/colorPrimary"
+            app:trackColor="?attr/colorSecondaryContainer"
+            app:trackCornerRadius="2dp"
+            app:trackStopIndicatorSize="0dp"
+            app:trackThickness="2.5dp" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

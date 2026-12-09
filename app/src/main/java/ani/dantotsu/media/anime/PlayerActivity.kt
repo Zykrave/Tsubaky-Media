@@ -932,7 +932,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             return
         }
 
-        if (!incognito && showProgressDialog && Anilist.userid != null &&
+        if (!incognito && showProgressDialog && (Anilist.token != null || Anilist.userid != null) &&
             !media.isUnlinkedPlayback() &&
             (if (media.isAdult) PrefManager.getVal(PrefName.UpdateForHPlayer) else true)
         ) {

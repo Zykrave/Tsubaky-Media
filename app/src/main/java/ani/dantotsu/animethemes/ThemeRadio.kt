@@ -18,7 +18,7 @@ enum class ThemeKinds(val value: Int) {
 }
 
 /** A show the shuffle can draw from. */
-data class RadioShow(val mediaId: Int, val idMal: Int?, val title: String)
+data class RadioShow(val mediaId: Int, val idMal: Int?, val title: String, val coverUrl: String? = null)
 
 /** Pure parts of the shuffle, so the order and the picks can be tested with a seeded [Random]. */
 object ThemeRadio {
@@ -100,7 +100,7 @@ object ThemeRadioSession {
             }
             cursor++
             if (data == null) continue
-            val choices = ThemeQueue.choices(data, prefs).map { ThemeQueue.withShow(it, show.mediaId, show.title) }
+            val choices = ThemeQueue.choices(data, prefs).map { ThemeQueue.withShow(it, show.mediaId, show.title, show.coverUrl) }
             ThemeRadio.pick(choices, kinds, random)?.let { return it }
         }
         if (cursor >= order.size) active = false

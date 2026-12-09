@@ -162,7 +162,7 @@ class ThemesActivity : AppCompatActivity() {
             }.getOrNull() ?: return@launch setStatus(getString(R.string.themes_list_failed))
             val shows = lists["All"].orEmpty()
                 .filter { it.userStatus == "COMPLETED" }
-                .map { RadioShow(it.id, it.idMAL, it.userPreferredName) }
+                .map { RadioShow(it.id, it.idMAL, it.userPreferredName, it.cover) }
             if (shows.isEmpty()) return@launch setStatus(getString(R.string.themes_no_completed))
             ThemeRadioSession.start(shows, kinds, MediaThemesFragment.themePrefs())
             val first = ThemeRadioSession.next()

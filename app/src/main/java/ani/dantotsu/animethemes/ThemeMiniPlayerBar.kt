@@ -8,6 +8,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import ani.dantotsu.R
 import ani.dantotsu.databinding.ViewThemeMiniPlayerBinding
+import com.bumptech.glide.Glide
 import kotlinx.coroutines.launch
 
 /**
@@ -24,9 +25,14 @@ object ThemeMiniPlayerBar {
         binding.themeMiniPlayPause.setOnClickListener { ThemeAudioSession.togglePlayPause() }
         binding.themeMiniNext.setOnClickListener { ThemeAudioSession.next() }
         binding.themeMiniClose.setOnClickListener { ThemeAudioSession.stop(binding.root.context) }
-        binding.themeMiniTextArea.setOnClickListener { ThemeAudioSession.openInVideoPlayer(binding.root.context) }
+        binding.themeMiniTextArea.setOnClickListener {
+            if (!ThemeNowPlayingSheet.show(binding.root.context)) {
+                ThemeAudioSession.openInVideoPlayer(binding.root.context)
+            }
+        }
 
         var lastVisible = false
+        var lastArtworkUrl: String? = null
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 ThemeAudioSession.state.collect { state ->
@@ -44,6 +50,19 @@ object ThemeMiniPlayerBar {
                         state.showTitle.takeIf { it.isNotBlank() },
                     ).joinToString(" · ")
                     binding.themeMiniSubtitle.text = subtitle
+                    if (lastArtworkUrl != state.artworkUrl) {
+                        lastArtworkUrl = state.artworkUrl
+                        val art = state.artworkUrl
+                        if (art.isNullOrBlank()) {
+                            Glide.with(binding.themeMiniCover).clear(binding.themeMiniCover)
+                            binding.themeMiniCover.isVisible = false
+                            binding.themeMiniIconFallback.isVisible = true
+                        } else {
+                            binding.themeMiniCover.isVisible = true
+                            binding.themeMiniIconFallback.isVisible = false
+                            Glide.with(binding.themeMiniCover).load(art).centerCrop().into(binding.themeMiniCover)
+                        }
+                    }
 
                     binding.themeMiniBuffering.isVisible = state.buffering
                     binding.themeMiniPlayPause.visibility = if (state.buffering) View.INVISIBLE else View.VISIBLE

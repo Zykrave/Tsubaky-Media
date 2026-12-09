@@ -102,7 +102,7 @@ class MediaThemesFragment : Fragment(), ani.dantotsu.others.TabScrollable {
             when (result) {
                 is ThemesLookup.Found -> {
                     val choices = ThemeQueue.choices(result.data, prefs)
-                        .map { ThemeQueue.withShow(it, media.id, media.userPreferredName) }
+                        .map { ThemeQueue.withShow(it, media.id, media.userPreferredName, media.cover) }
                     if (choices.isEmpty()) showAniListText(media) else showList(media, choices)
                 }
                 ThemesLookup.NoMatch -> showAniListText(media)
