@@ -531,7 +531,7 @@ class MpvPlaybackEngine(
                 loadMediaInternal(reqToLoad)
             }
 
-            if (pendingPlayIntent == true && !releaseRequested.get()) {
+            if (pendingPlayIntent == true && !releaseRequested.get() && !isAwaitingExternalAudioAttach()) {
                 playInternal()
             }
         } catch (t: Throwable) {
@@ -562,10 +562,62 @@ class MpvPlaybackEngine(
             updateSnapshot(currentSnapshot.copy(userPlayIntent = true))
             notifyPlayWhenReadyChanged(true)
             pendingPlayIntent = true
-            if (isInitialized && !releaseRequested.get()) {
+            if (isInitialized && !releaseRequested.get() && !isAwaitingExternalAudioAttach()) {
                 playInternal()
             }
         }
+    }
+
+    private fun isAwaitingExternalAudioAttach(): Boolean {
+        val op = activeOperation ?: return false
+        return op.request.externalAudioTracks.isNotEmpty() && !op.externalAudioAttached
+    }
+
+    private fun attachExternalAudioTrack(audio: ExternalAudioTrack, flag: String) {
+        try {
+            applyAuxTransportOptions(audio.headers)
+            mpvClient.command("audio-add", audio.url, flag, audio.title ?: "", audio.language ?: "")
+            ani.dantotsu.util.Logger.log(
+                MpvNetworkOptions.auxAttachLogLine("audio-add", audio.url, audio.headers)
+            )
+        } catch (_: Exception) {}
+    }
+
+    private fun attachExternalSubtitleTrack(sub: ExternalSubtitle, flag: String) {
+        try {
+            applyAuxTransportOptions(sub.headers)
+            mpvClient.command("sub-add", sub.url, flag, sub.title ?: "", sub.language ?: "")
+            ani.dantotsu.util.Logger.log(
+                MpvNetworkOptions.auxAttachLogLine("sub-add", sub.url, sub.headers)
+            )
+        } catch (_: Exception) {}
+    }
+
+    private fun scheduleDeferredAuxTracks(
+        op: LoadOperation,
+        deferredAudio: List<ExternalAudioTrack>,
+        deferredSubs: List<ExternalSubtitle>
+    ) {
+        deferredAudio.forEach { audio ->
+            engineDispatcher.post {
+                if (!isOperationActiveForDeferredAttach(op)) return@post
+                attachExternalAudioTrack(audio, "auto")
+            }
+        }
+        deferredSubs.forEach { sub ->
+            engineDispatcher.post {
+                if (!isOperationActiveForDeferredAttach(op)) return@post
+                attachExternalSubtitleTrack(sub, "auto")
+            }
+        }
+    }
+
+    private fun isOperationActiveForDeferredAttach(op: LoadOperation): Boolean {
+        if (releaseRequested.get()) return false
+        val current = activeOperation ?: return false
+        return current.generationId == op.generationId &&
+            current.state != LoadOperationState.ENDED &&
+            current.state != LoadOperationState.CANCELLED
     }
 
     private fun playInternal() {
@@ -996,6 +1048,12 @@ class MpvPlaybackEngine(
             val combinedOptions = listOf(perFileOptions, extraOptions)
                 .filter { it.isNotBlank() }
                 .joinToString(",")
+            // Keep playback paused until FILE_LOADED attaches the primary external audio
+            // track, so video-only HLS streams do not start playing silently while audio loads.
+            if (request.externalAudioTracks.isNotEmpty()) {
+                pauseInternal()
+            }
+
             cacheEndMs = 0L
             if (combinedOptions.isNotBlank()) {
                 mpvClient.command("loadfile", loadUri, "replace", "-1", combinedOptions)
@@ -1953,44 +2011,32 @@ class MpvPlaybackEngine(
                             op.initialLoadedPositionMs = op.request.startPositionMs
                         }
 
-                        // Attach external subtitles for this operation once.
-                        // Beta03: apply the track's source transport context first
-                        // so header-gated softsubs (SourceZed) fetch correctly.
-                        if (!op.externalSubtitlesAttached) {
-                            op.externalSubtitlesAttached = true
-                            if (op.request.externalSubtitles.isNotEmpty()) stageExtensionFonts()
-                            op.request.externalSubtitles.forEach { sub ->
-                                val flag = if (sub.selected) "select" else "auto"
-                                try {
-                                    applyAuxTransportOptions(sub.headers)
-                                    mpvClient.command("sub-add", sub.url, flag, sub.title ?: "", sub.language ?: "")
-                                    ani.dantotsu.util.Logger.log(
-                                        MpvNetworkOptions.auxAttachLogLine("sub-add", sub.url, sub.headers)
-                                    )
-                                } catch (_: Exception) {}
+                        // Attach the primary external audio track FIRST (with "select") and
+                        // selected external subtitle(s) SECOND so video, audio, and the active
+                        // subtitle start together in sync. Unselected subtitles and secondary
+                        // audio tracks are deferred after playInternal() so a slow subtitle host
+                        // with many languages cannot stall audio startup or block engine events.
+                        val deferredAudio = mutableListOf<ExternalAudioTrack>()
+                        if (!op.externalAudioAttached) {
+                            op.externalAudioAttached = true
+                            val audioTracks = op.request.externalAudioTracks
+                            if (audioTracks.isNotEmpty()) {
+                                attachExternalAudioTrack(audioTracks.first(), "select")
+                                if (audioTracks.size > 1) {
+                                    deferredAudio.addAll(audioTracks.drop(1))
+                                }
                             }
                         }
 
-                        // Attach external audio tracks for this operation once.
-                        // Beta03: same transport treatment as subtitles.
-                        // Beta04: the FIRST external audio is attached with
-                        // "select" (the rest "auto"). mpv never auto-selects
-                        // tracks added with "auto", so a video-only HLS master
-                        // (or a dead auto-picked rendition) would otherwise
-                        // stay silent even though the extension's audio
-                        // fetched fine (SourceZed: video played, no audio).
-                        if (!op.externalAudioAttached) {
-                            op.externalAudioAttached = true
-                            op.request.externalAudioTracks.forEachIndexed { index, audio ->
-                                val audioFlag = if (index == 0) "select" else "auto"
-                                try {
-                                    applyAuxTransportOptions(audio.headers)
-                                    mpvClient.command("audio-add", audio.url, audioFlag, audio.title ?: "", audio.language ?: "")
-                                    ani.dantotsu.util.Logger.log(
-                                        MpvNetworkOptions.auxAttachLogLine("audio-add", audio.url, audio.headers)
-                                    )
-                                } catch (_: Exception) {}
+                        val deferredSubs = mutableListOf<ExternalSubtitle>()
+                        if (!op.externalSubtitlesAttached) {
+                            op.externalSubtitlesAttached = true
+                            if (op.request.externalSubtitles.isNotEmpty()) stageExtensionFonts()
+                            val (selectedSubs, unselectedSubs) = op.request.externalSubtitles.partition { it.selected }
+                            selectedSubs.forEach { sub ->
+                                attachExternalSubtitleTrack(sub, "select")
                             }
+                            deferredSubs.addAll(unselectedSubs)
                         }
 
                         // Execute generation-bound pending seek if recorded
@@ -2033,6 +2079,10 @@ class MpvPlaybackEngine(
                         // advancing does if PLAYBACK_RESTART never arrives.
                         maybeMarkPlaybackStarted(op)
                         computeAndPublishPlayingState()
+
+                        if (deferredAudio.isNotEmpty() || deferredSubs.isNotEmpty()) {
+                            scheduleDeferredAuxTracks(op, deferredAudio, deferredSubs)
+                        }
                     }
                 }
 

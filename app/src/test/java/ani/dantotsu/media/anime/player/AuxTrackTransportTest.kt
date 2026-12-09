@@ -144,6 +144,64 @@ class AuxTrackTransportTest {
     }
 
     @Test
+    fun `primary audio and selected subtitle attach before unselected tracks`() {
+        val request = sourceZedLikeRequest().copy(
+            externalSubtitles = listOf(
+                ExternalSubtitle("https://cdn.example/subs/ar.ass", "Arabic", "ara", selected = false, headers = sourceHeaders),
+                ExternalSubtitle("https://cdn.example/subs/en.ass", "English", "eng", selected = true, headers = sourceHeaders),
+                ExternalSubtitle("https://cdn.example/subs/de.ass", "German", "ger", selected = false, headers = sourceHeaders)
+            ),
+            externalAudioTracks = listOf(
+                ExternalAudioTrack("https://cdn.example/audio/ja.m3u8", "Japanese", "Japanese", sourceHeaders),
+                ExternalAudioTrack("https://cdn.example/audio/en.m3u8", "English", "English", sourceHeaders)
+            )
+        )
+        loadAndBind(request)
+
+        val auxCmds = fakeClient.executedCommands.filter {
+            it.firstOrNull() == "audio-add" || it.firstOrNull() == "sub-add"
+        }
+        assertEquals(5, auxCmds.size)
+        // Primary audio ("select") first, selected subtitle ("select") second
+        assertEquals("audio-add", auxCmds[0][0])
+        assertEquals("https://cdn.example/audio/ja.m3u8", auxCmds[0][1])
+        assertEquals("select", auxCmds[0][2])
+
+        assertEquals("sub-add", auxCmds[1][0])
+        assertEquals("https://cdn.example/subs/en.ass", auxCmds[1][1])
+        assertEquals("select", auxCmds[1][2])
+
+        // Secondary audio and unselected subtitles follow as "auto"
+        assertEquals("audio-add", auxCmds[2][0])
+        assertEquals("auto", auxCmds[2][2])
+        assertEquals("sub-add", auxCmds[3][0])
+        assertEquals("auto", auxCmds[3][2])
+        assertEquals("sub-add", auxCmds[4][0])
+        assertEquals("auto", auxCmds[4][2])
+    }
+
+    @Test
+    fun `play before file loaded holds pause until external audio attaches`() {
+        engine.loadMedia(sourceZedLikeRequest())
+        engine.play()
+        Thread.sleep(150)
+
+        // Still paused while waiting for FILE_LOADED to attach external audio
+        assertEquals(true, fakeClient.booleanProperties["pause"])
+
+        fakeClient.emitEvent(MpvPlaybackEngine.MPV_EVENT_START_FILE, playlistEntryId = 10L)
+        Thread.sleep(100)
+        assertEquals(true, fakeClient.booleanProperties["pause"])
+
+        fakeClient.emitEvent(MpvPlaybackEngine.MPV_EVENT_FILE_LOADED, playlistEntryId = 10L)
+        Thread.sleep(200)
+
+        // Unpaused only after external audio has been attached
+        assertEquals(false, fakeClient.booleanProperties["pause"])
+        assertTrue(fakeClient.executedCommands.any { it.firstOrNull() == "audio-add" })
+    }
+
+    @Test
     fun `aux attach log line never leaks header values`() {
         val line = MpvNetworkOptions.auxAttachLogLine(
             kind = "sub-add",
