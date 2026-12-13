@@ -26,7 +26,7 @@
             style="@style/Widget.Editotsu.Segment"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_weight="0.95"
             android:text="@string/season_prev" />
 
         <com.google.android.material.button.MaterialButton
@@ -34,7 +34,7 @@
             style="@style/Widget.Editotsu.Segment"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_weight="1.25"
             android:text="@string/this_season" />
 
         <com.google.android.material.button.MaterialButton
@@ -42,7 +42,7 @@
             style="@style/Widget.Editotsu.Segment"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_weight="0.8"
             android:text="@string/season_next" />
     </ani.dantotsu.others.ExpressiveSegmentGroup>
 
