@@ -72,7 +72,8 @@ class ThemesActivity : AppCompatActivity() {
         controls = ThemeDownloadControls(this) { adapter.notifyDataSetChanged() }
         baseBottomPadding = navBarHeight + binding.themesList.paddingBottom
         binding.themesList.updatePadding(top = statusBarHeight, bottom = baseBottomPadding)
-        binding.themesList.layoutManager = LinearLayoutManager(this)
+        binding.themesList.layoutManager = ani.dantotsu.settings.SafeLinearLayoutManager(this)
+        binding.themesList.itemAnimator = null
         binding.themesList.adapter = adapter
         val extraMiniPad = (84 * resources.displayMetrics.density).toInt()
         binding.themeMiniBar.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
@@ -89,7 +90,11 @@ class ThemesActivity : AppCompatActivity() {
                     val changed = audioState.track != st.track || audioState.playing != st.playing || audioState.active != st.active
                     audioState = st
                     if (changed && visibleFavourites.isNotEmpty()) {
-                        adapter.notifyItemRangeChanged(1, visibleFavourites.size)
+                        binding.themesList.post {
+                            if (visibleFavourites.isNotEmpty()) {
+                                adapter.notifyItemRangeChanged(1, visibleFavourites.size)
+                            }
+                        }
                     }
                 }
             }
@@ -97,7 +102,7 @@ class ThemesActivity : AppCompatActivity() {
         lifecycleScope.launch {
             ThemeFavourites.flow.collect { list ->
                 favourites = list.orEmpty()
-                adapter.notifyDataSetChanged()
+                binding.themesList.post { adapter.notifyDataSetChanged() }
                 refreshStates()
             }
         }

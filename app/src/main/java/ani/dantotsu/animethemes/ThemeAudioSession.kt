@@ -183,7 +183,8 @@ object ThemeAudioSession {
     fun seekTo(positionMs: Long) {
         runOnMain {
             val p = player ?: return@runOnMain
-            val clamped = positionMs.coerceAtLeast(0L)
+            val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET }
+            val clamped = if (dur != null) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
             p.seekTo(clamped)
             _state.value = _state.value.copy(positionMs = clamped)
         }
@@ -197,7 +198,14 @@ object ThemeAudioSession {
         val currentRadio = radio
         stop(context)
         if (currentQueue.isNotEmpty()) {
-            PlayerActivity.openThemes(context, currentQueue, currentIndex, currentTitle, radio = currentRadio)
+            PlayerActivity.openThemes(
+                context,
+                currentQueue,
+                currentIndex,
+                currentTitle,
+                radio = currentRadio,
+                forceVideo = true,
+            )
         }
     }
 

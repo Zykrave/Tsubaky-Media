@@ -271,6 +271,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     private var themeJob: Job? = null
     /** Shuffle from completed shows: the queue grows from [ThemeRadioSession]. */
     private var themeRadio = false
+    private var themeForceVideo = false
     private var themeRadioJob: Job? = null
     private lateinit var themeFailedPanel: View
     private lateinit var themeCenter: View
@@ -367,12 +368,20 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         private const val EXTRA_THEME_START = "themeStart"
         private const val EXTRA_THEME_ANIME = "themeAnime"
         private const val EXTRA_THEME_RADIO = "themeRadio"
+        private const val EXTRA_THEME_FORCE_VIDEO = "themeForceVideo"
 
         /**
          * Plays AnimeThemes openings/endings in this player, starting at [start]. With
          * [radio] the queue keeps growing from [ThemeRadioSession] when it runs out.
          */
-        fun openThemes(context: Context, tracks: List<ThemeTrack>, start: Int, animeTitle: String, radio: Boolean = false) {
+        fun openThemes(
+            context: Context,
+            tracks: List<ThemeTrack>,
+            start: Int,
+            animeTitle: String,
+            radio: Boolean = false,
+            forceVideo: Boolean = false,
+        ) {
             if (tracks.isEmpty()) return
             context.startActivity(
                 Intent(context, PlayerActivity::class.java)
@@ -381,6 +390,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                     .putExtra(EXTRA_THEME_START, start)
                     .putExtra(EXTRA_THEME_ANIME, animeTitle)
                     .putExtra(EXTRA_THEME_RADIO, radio)
+                    .putExtra(EXTRA_THEME_FORCE_VIDEO, forceVideo)
             )
         }
     }
@@ -2546,6 +2556,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             return
         }
         themeRadio = intent.getBooleanExtra(EXTRA_THEME_RADIO, false)
+        themeForceVideo = intent.getBooleanExtra(EXTRA_THEME_FORCE_VIDEO, false)
         themeAnime = intent.getStringExtra(EXTRA_THEME_ANIME).orEmpty()
         title = themeAnime
         animeTitle.text = themeAnime
@@ -2712,8 +2723,9 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         if (themeRadio && index >= themeTracks.lastIndex) radioNext(play = false)
         themeJob = lifecycleScope.launch {
             if (attempt == 0) {
-                // Audio only is chosen in the theme lists (Themes tab, Themes screen).
-                val audioOnly = PrefManager.getVal<Boolean>(PrefName.AnimeThemesAudioOnly)
+                // Audio only is chosen in the theme lists (Themes tab, Themes screen),
+                // unless the user explicitly tapped "Watch video" from the audio player.
+                val audioOnly = !themeForceVideo && PrefManager.getVal<Boolean>(PrefName.AnimeThemesAudioOnly)
                 val (savedAudio, savedVideo) = withContext(Dispatchers.IO) {
                     runCatching {
                         val downloads = ThemeDownloads(this@PlayerActivity)

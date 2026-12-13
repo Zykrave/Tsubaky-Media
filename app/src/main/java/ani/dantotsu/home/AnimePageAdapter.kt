@@ -126,7 +126,7 @@ class AnimePageAdapter : RecyclerView.Adapter<AnimePageAdapter.AnimePageViewHold
     }
 
     fun updateTrending(adaptor: MediaAdaptor) {
-        chrome.updateTrending(adaptor, binding.animeListContainer, binding.animeSeasonsCont)
+        chrome.updateTrending(adaptor, binding.animeListContainer)
     }
 
     fun updateRecent(adaptor: MediaAdaptor, media: MutableList<Media>) {

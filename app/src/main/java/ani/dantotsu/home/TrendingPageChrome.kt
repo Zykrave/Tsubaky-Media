@@ -49,6 +49,7 @@ internal class TrendingPageChrome {
     private var trendHandler: Handler? = null
     private var trendRun: Runnable? = null
     private var trendCallback: ViewPager2.OnPageChangeCallback? = null
+    private var entranceAnimated = false
 
     fun bindHeader(
         root: View,
@@ -151,8 +152,11 @@ internal class TrendingPageChrome {
         })
 
         tb.trendingViewPager.layoutAnimation = LayoutAnimationController(setSlideIn(), 0.25f)
-        animatedContainers.forEach { container ->
-            container.layoutAnimation = LayoutAnimationController(setSlideIn(), 0.25f)
+        if (!entranceAnimated) {
+            entranceAnimated = true
+            animatedContainers.forEach { container ->
+                container.layoutAnimation = LayoutAnimationController(setSlideIn(), 0.25f)
+            }
         }
     }
 
