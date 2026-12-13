@@ -2,10 +2,12 @@ package ani.dantotsu.animethemes
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.drawable.Animatable
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
@@ -34,6 +36,8 @@ class ThemeNowPlayingSheet : BottomSheetDialogFragment() {
     private var lastArtworkUrl: String? = null
     private var lastTrack: ThemeTrack? = null
     private var lastShowTitle: String = ""
+    private var lastPlaying: Boolean? = null
+    private var lastBuffering: Boolean = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -116,11 +120,29 @@ class ThemeNowPlayingSheet : BottomSheetDialogFragment() {
                     }
 
                     binding.nowPlayingBuffering.isVisible = state.buffering
-                    binding.nowPlayingPlayPause.setIconResource(
-                        if (state.buffering) 0
-                        else if (state.playing) R.drawable.ic_round_pause_24
-                        else R.drawable.ic_round_play_arrow_24,
-                    )
+                    if (state.buffering) {
+                        if (!lastBuffering) {
+                            lastBuffering = true
+                            binding.nowPlayingPlayPause.icon = null
+                        }
+                    } else if (lastBuffering || lastPlaying != state.playing) {
+                        val wasBuffering = lastBuffering
+                        val prev = lastPlaying
+                        lastBuffering = false
+                        lastPlaying = state.playing
+                        if (prev == null || wasBuffering) {
+                            binding.nowPlayingPlayPause.setIconResource(
+                                if (state.playing) R.drawable.ic_round_pause_24 else R.drawable.ic_round_play_arrow_24,
+                            )
+                        } else {
+                            val avd = AppCompatResources.getDrawable(
+                                requireContext(),
+                                if (state.playing) R.drawable.anim_play_to_pause else R.drawable.anim_pause_to_play,
+                            )
+                            binding.nowPlayingPlayPause.icon = avd
+                            (avd as? Animatable)?.start()
+                        }
+                    }
                     binding.nowPlayingPrev.isEnabled = state.hasPrev || state.positionMs > 3_000L
                     binding.nowPlayingPrev.alpha = if (binding.nowPlayingPrev.isEnabled) 1f else 0.4f
                     binding.nowPlayingNext.isEnabled = state.hasNext

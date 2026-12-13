@@ -1,6 +1,8 @@
 package ani.dantotsu.animethemes
 
+import android.graphics.drawable.Animatable
 import android.view.View
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -25,7 +27,7 @@ object ThemeMiniPlayerBar {
         binding.themeMiniPlayPause.setOnClickListener { ThemeAudioSession.togglePlayPause() }
         binding.themeMiniNext.setOnClickListener { ThemeAudioSession.next() }
         binding.themeMiniClose.setOnClickListener { ThemeAudioSession.stop(binding.root.context) }
-        binding.themeMiniTextArea.setOnClickListener {
+        binding.root.setOnClickListener {
             if (!ThemeNowPlayingSheet.show(binding.root.context)) {
                 ThemeAudioSession.openInVideoPlayer(binding.root.context)
             }
@@ -33,6 +35,7 @@ object ThemeMiniPlayerBar {
 
         var lastVisible = false
         var lastArtworkUrl: String? = null
+        var lastPlaying: Boolean? = null
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 ThemeAudioSession.state.collect { state ->
@@ -66,9 +69,22 @@ object ThemeMiniPlayerBar {
 
                     binding.themeMiniBuffering.isVisible = state.buffering
                     binding.themeMiniPlayPause.visibility = if (state.buffering) View.INVISIBLE else View.VISIBLE
-                    binding.themeMiniPlayPause.setIconResource(
-                        if (state.playing) R.drawable.ic_round_pause_24 else R.drawable.ic_round_play_arrow_24
-                    )
+                    if (lastPlaying != state.playing) {
+                        val prev = lastPlaying
+                        lastPlaying = state.playing
+                        if (prev == null) {
+                            binding.themeMiniPlayPause.setIconResource(
+                                if (state.playing) R.drawable.ic_round_pause_24 else R.drawable.ic_round_play_arrow_24
+                            )
+                        } else {
+                            val avd = AppCompatResources.getDrawable(
+                                binding.root.context,
+                                if (state.playing) R.drawable.anim_play_to_pause else R.drawable.anim_pause_to_play,
+                            )
+                            binding.themeMiniPlayPause.icon = avd
+                            (avd as? Animatable)?.start()
+                        }
+                    }
 
                     binding.themeMiniNext.isVisible = state.hasNext
                     if (state.buffering) {

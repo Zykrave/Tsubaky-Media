@@ -28,7 +28,14 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="0.95"
-            android:text="@string/season_prev" />
+            android:ellipsize="end"
+            android:fontFamily="@font/poppins_semi_bold"
+            android:maxLines="1"
+            android:minWidth="0dp"
+            android:paddingHorizontal="12dp"
+            android:text="@string/season_prev"
+            android:textAllCaps="false"
+            android:textSize="14sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/animeThisSeason"
@@ -36,7 +43,14 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1.25"
-            android:text="@string/this_season" />
+            android:ellipsize="end"
+            android:fontFamily="@font/poppins_semi_bold"
+            android:maxLines="1"
+            android:minWidth="0dp"
+            android:paddingHorizontal="12dp"
+            android:text="@string/this_season"
+            android:textAllCaps="false"
+            android:textSize="14sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/animeNextSeason"
@@ -44,7 +58,14 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="0.8"
-            android:text="@string/season_next" />
+            android:ellipsize="end"
+            android:fontFamily="@font/poppins_semi_bold"
+            android:maxLines="1"
+            android:minWidth="0dp"
+            android:paddingHorizontal="12dp"
+            android:text="@string/season_next"
+            android:textAllCaps="false"
+            android:textSize="14sp" />
     </ani.dantotsu.others.ExpressiveSegmentGroup>
 
 
