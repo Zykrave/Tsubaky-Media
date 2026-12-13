@@ -108,6 +108,9 @@ class App : Application() {
 
         initializeNetwork()
 
+        // Restores the Cloudstream plugins and their sources on every start.
+        ani.dantotsu.cloudstream.CloudstreamExtensionManager.init(this)
+
         // MAX MERGE M3 (upstream e954d9f1): re-assert auto-backup cadence
         // on cold start (idempotent UPDATE; cancels when OFF).
         try {

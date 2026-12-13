@@ -9,8 +9,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.lifecycle.findViewTreeLifecycleOwner
@@ -25,6 +27,7 @@ import ani.dantotsu.media.MediaType
 import ani.dantotsu.parsers.ExtensionRepoMeta
 import ani.dantotsu.parsers.ExtensionRepoMetaHelper
 import ani.dantotsu.parsers.novel.NovelExtensionManager
+import ani.dantotsu.settings.rows.SettingsCards
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.util.customAlertDialog
@@ -174,6 +177,7 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
         adapter.addAll(repositories.map { RepoItem(it, mediaType, ::onRepositoryRemoved) })
         binding.repositoriesRecyclerView.addItemDecoration(ExtensionCardDecoration())
         updateRepoSectionVisibility()
+        setupPrivateInstallToggle()
 
         binding.repositoryInput.hint = getString(R.string.add_repository_hint)
         binding.repositoryInput.addTextChangedListener(object : TextWatcher {
@@ -216,6 +220,60 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
             }
             false
         }
+    }
+
+    /**
+     * The install-mode switch for anime and manga extensions, drawn with the same row as the
+     * "NSFW extensions" setting: same Material switch, type, spacing and animation, on a card
+     * like the repository rows. Hidden for novels.
+     */
+    private fun setupPrivateInstallToggle() {
+        val row = binding.privateInstallRow
+        val titleRes = when (mediaType) {
+            MediaType.ANIME -> R.string.install_anime_extensions_privately
+            MediaType.MANGA -> R.string.install_manga_extensions_privately
+            MediaType.NOVEL -> null
+        }
+        val summaryRes = when (mediaType) {
+            MediaType.ANIME -> R.string.install_anime_extensions_privately_desc
+            MediaType.MANGA -> R.string.install_manga_extensions_privately_desc
+            MediaType.NOVEL -> null
+        }
+        val pref = when (mediaType) {
+            MediaType.ANIME -> PrefName.InstallAnimeExtensionsPrivately
+            MediaType.MANGA -> PrefName.InstallMangaExtensionsPrivately
+            MediaType.NOVEL -> null
+        }
+        row.root.isVisible = titleRes != null && summaryRes != null && pref != null
+        if (titleRes == null || summaryRes == null || pref == null) return
+
+        // Same card and ripple as the settings screens; the sheet already has the side inset.
+        SettingsCards.apply(row.root, first = true, last = true, topMarginDp = PRIVATE_TOGGLE_TOP_DP)
+        (row.root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
+            params.marginStart = 0
+            params.marginEnd = 0
+            row.root.layoutParams = params
+        }
+
+        row.rowIcon.isVisible = false
+        row.rowTitle.setText(titleRes)
+        row.rowSummary.text = getString(summaryRes)
+        row.rowSwitch.isVisible = true
+        row.rowSwitch.isChecked = PrefManager.getVal(pref)
+        row.root.setOnClickListener {
+            val checked = !row.rowSwitch.isChecked
+            row.rowSwitch.isChecked = checked
+            PrefManager.setVal(pref, checked)
+            row.root.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED)
+        }
+        ViewCompat.setAccessibilityDelegate(row.root, object : AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = android.widget.Switch::class.java.name
+                info.isCheckable = true
+                info.isChecked = row.rowSwitch.isChecked
+            }
+        })
     }
 
     private fun updateRepoSectionVisibility() {
@@ -294,6 +352,8 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
     }
 
     companion object {
+        private const val PRIVATE_TOGGLE_TOP_DP = 16
+
         fun addRepoWarning(context: Context, onRepositoryAdded: () -> Unit) {
             context.customAlertDialog()
                 .setTitle(R.string.warning)

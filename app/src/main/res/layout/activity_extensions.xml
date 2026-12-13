@@ -47,6 +47,20 @@
             tools:ignore="UnusedAttribute" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/extensionsPlatformLogo"
+            style="@style/Widget.Editotsu.IconButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/extensions_platform_switch"
+            android:tooltipText="@string/extensions_platform_switch"
+            app:icon="@drawable/ic_platform_aniyomi"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp"
+            app:iconSize="28dp"
+            app:iconTint="@null"
+            tools:ignore="UnusedAttribute" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/extensionsReposButton"
             style="@style/Widget.Editotsu.IconButton"
             android:layout_width="48dp"

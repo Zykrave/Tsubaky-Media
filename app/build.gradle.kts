@@ -470,6 +470,10 @@ dependencies {
     // Core libs
     implementation(libs.bundles.misc)
 
+    // Official Cloudstream plugin API (library module). Cloudstream .cs3 plugins link against
+    // these classes, so the same classes must be on our runtime classpath.
+    implementation("com.github.recloudstream.cloudstream:library-android:4.9.1")
+
     // Shizuku
     implementation(libs.bundles.shizuku)
 

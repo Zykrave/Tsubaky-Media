@@ -811,6 +811,18 @@ class MediaDetailsViewModel : ViewModel() {
         ani.dantotsu.snackString(context.resources.getQuantityString(plural, count, count))
     }
 
+    private val subDubCounts = MutableLiveData(0 to 0)
+    fun getSubDubCounts(): LiveData<Pair<Int, Int>> = subDubCounts
+    fun updateSubDubCounts(episodesMap: Map<String, Episode>?) {
+        if (episodesMap.isNullOrEmpty()) {
+            subDubCounts.postValue(0 to 0)
+            return
+        }
+        val subCount = episodesMap.values.count { it.hasSub }
+        val dubCount = episodesMap.values.count { it.hasDub }
+        subDubCounts.postValue(subCount to dubCount)
+    }
+
     suspend fun loadEpisodes(media: Media, i: Int, invalidate: Boolean = false) {
         val isOffline = watchSources?.get(i) is OfflineAnimeParser
         if (!epsLoaded.containsKey(i) || invalidate || isOffline) {
@@ -820,12 +832,14 @@ class MediaDetailsViewModel : ViewModel() {
                     shown = cached
                     epsLoaded[i] = cached
                     episodes.postValue(epsLoaded)
+                    updateSubDubCounts(cached)
                 }
             val fresh = watchSources?.loadEpisodesFromMedia(i, media, onCached) ?: mutableMapOf()
             epsLoaded[i] = fresh
             announceNew(ListCache.newKeys(shown, fresh).size, R.plurals.new_episodes_found)
         }
         episodes.postValue(epsLoaded)
+        updateSubDubCounts(epsLoaded[i])
     }
 
     /**
@@ -840,6 +854,7 @@ class MediaDetailsViewModel : ViewModel() {
     suspend fun forceLoadEpisode(media: Media, i: Int) {
         epsLoaded[i] = watchSources?.loadEpisodesFromMedia(i, media) ?: mutableMapOf()
         episodes.postValue(epsLoaded)
+        updateSubDubCounts(epsLoaded[i])
     }
 
     suspend fun overrideEpisodes(i: Int, source: ShowResponse, id: Int) {
@@ -854,6 +869,7 @@ class MediaDetailsViewModel : ViewModel() {
         epsLoaded[i] =
             watchSources?.loadEpisodes(i, source.link, source.extra, source.sAnime) ?: return
         episodes.postValue(epsLoaded)
+        updateSubDubCounts(epsLoaded[i])
     }
 
     private var episode = MutableLiveData<Episode?>(null)

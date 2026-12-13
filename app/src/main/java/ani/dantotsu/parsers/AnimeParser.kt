@@ -241,7 +241,9 @@ data class Episode(
     val extra: Map<String, String>? = null,
 
     //SEpisode from Aniyomi
-    val sEpisode: SEpisode? = null
+    val sEpisode: SEpisode? = null,
+    val hasSub: Boolean = false,
+    val hasDub: Boolean = false,
 ) {
     constructor(
         number: String,

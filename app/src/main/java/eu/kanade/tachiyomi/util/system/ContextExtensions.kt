@@ -175,10 +175,33 @@ val Context.hasMiuiPackageInstaller get() = isPackageInstalled("com.miui.package
 val Context.isShizukuInstalled get() = isPackageInstalled("moe.shizuku.privileged.api") || rikka.sui.Sui.isSui()
 
 
+/**
+ * Returns the icon of [pkgName], falling back to the apk stored in the private extension
+ * storage when the package is not registered with the system (private extension installs).
+ */
 fun Context.getApplicationIcon(pkgName: String): Drawable? {
     return try {
         packageManager.getApplicationIcon(pkgName)
     } catch (e: PackageManager.NameNotFoundException) {
+        getPrivateExtensionIcon(pkgName)
+    }
+}
+
+private fun Context.getPrivateExtensionIcon(pkgName: String): Drawable? {
+    val apk = File(File(filesDir, PRIVATE_EXTENSION_DIR), "$pkgName.$PRIVATE_EXTENSION_SUFFIX")
+    if (!apk.isFile) return null
+    return try {
+        val appInfo = packageManager.getPackageArchiveInfo(apk.absolutePath, 0)?.applicationInfo
+            ?: return null
+        if (appInfo.icon == 0) return null
+        appInfo.sourceDir = apk.absolutePath
+        appInfo.publicSourceDir = apk.absolutePath
+        packageManager.getApplicationIcon(appInfo)
+    } catch (e: Exception) {
+        Logger.log("Failed to load icon of private extension $pkgName: $e")
         null
     }
 }
+
+private const val PRIVATE_EXTENSION_DIR = "exts"
+private const val PRIVATE_EXTENSION_SUFFIX = "ext"

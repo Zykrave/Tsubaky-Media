@@ -473,6 +473,7 @@ class DynamicAnimeParser(extension: AnimeExtension.Installed) : AnimeParser() {
             } else {
                 sEpisode.episode_number
             }
+        val audioInfo = ani.dantotsu.media.anime.EpisodeAudioHelper.parseSubDub(sEpisode)
         return Episode(
             if (episodeNumberInt.toInt() != -1) {
                 if (sEpisode.episode_number % 1 == 0f) {
@@ -489,7 +490,9 @@ class DynamicAnimeParser(extension: AnimeExtension.Installed) : AnimeParser() {
             null,
             false,
             null,
-            sEpisode
+            sEpisode,
+            hasSub = audioInfo.hasSub,
+            hasDub = audioInfo.hasDub,
         )
     }
 

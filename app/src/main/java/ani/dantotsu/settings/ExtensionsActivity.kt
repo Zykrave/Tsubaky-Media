@@ -42,6 +42,8 @@ import ani.dantotsu.themes.ThemeManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.tabs.TabLayout
+import ani.dantotsu.cloudstream.CloudstreamExtensionManager
+import ani.dantotsu.cloudstream.ExtensionPlatform
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import kotlinx.coroutines.launch
@@ -55,6 +57,9 @@ class ExtensionsActivity : AppCompatActivity() {
     // Predictive back needs the callback disabled unless it will clear an active search query.
     private lateinit var clearSearchBackCallback: OnBackPressedCallback
     private var currentType: MediaType = MediaType.ANIME
+    private var platform: ExtensionPlatform = ExtensionPlatform.ANIYOMI
+    private lateinit var statusPagerAdapter: StatusPagerAdapter
+    private var cloudstreamAdapter: CloudstreamPagerAdapter? = null
 
     private var swipeAxis = ExtensionPages.SwipeAxis.NONE
     private var swipePointerId = MotionEvent.INVALID_POINTER_ID
@@ -72,6 +77,12 @@ class ExtensionsActivity : AppCompatActivity() {
         setContentView(binding.root)
         initActivity(this)
 
+        // Cloudstream plugins load their sources through the official plugin API.
+        CloudstreamExtensionManager.init(this)
+        platform = ExtensionPlatform.fromId(
+            PrefManager.getVal<String>(PrefName.ExtensionPlatform),
+        )
+
         supportFragmentManager.addOnBackStackChangedListener {
             val hasPrefFragment = supportFragmentManager.findFragmentById(R.id.fragmentExtensionsContainer) != null
             if (!hasPrefFragment) showSourcePreferences(false, null)
@@ -88,7 +99,8 @@ class ExtensionsActivity : AppCompatActivity() {
         // fragments' parentFragmentManager transaction onto R.id.fragmentExtensionsContainer;
         // (c) a GestureDetector fling, which lacks live finger-tracking and fights list touches.
         val viewPager = binding.viewPager
-        val pagerAdapter = StatusPagerAdapter(this, currentType)
+        statusPagerAdapter = StatusPagerAdapter(this, currentType)
+        val pagerAdapter = statusPagerAdapter
         viewPager.offscreenPageLimit = 1
         viewPager.isUserInputEnabled = true
         viewPager.adapter = pagerAdapter
@@ -119,6 +131,15 @@ class ExtensionsActivity : AppCompatActivity() {
         }
 
         fun selectPage(smoothStatusSwitch: Boolean) {
+            if (platform == ExtensionPlatform.CLOUDSTREAM) {
+                val installed = binding.extensionsStatusToggle.checkedButtonId !=
+                    R.id.extensionsStatusAvailable
+                val target = if (installed) 0 else 1
+                if (viewPager.currentItem != target) {
+                    viewPager.setCurrentItem(target, smoothStatusSwitch)
+                }
+                return
+            }
             val type = ExtensionPages.typeForTab(tabs.selectedTabPosition)
             val installed = binding.extensionsStatusToggle.checkedButtonId != R.id.extensionsStatusAvailable
             val statusIndex = ExtensionPages.statusIndexOf(installed)
@@ -156,6 +177,18 @@ class ExtensionsActivity : AppCompatActivity() {
 
         viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
+                if (platform == ExtensionPlatform.CLOUDSTREAM) {
+                    val installed = position == 0
+                    val targetButton = if (installed) {
+                        R.id.extensionsStatusInstalled
+                    } else {
+                        R.id.extensionsStatusAvailable
+                    }
+                    if (binding.extensionsStatusToggle.checkedButtonId != targetButton) {
+                        binding.extensionsStatusToggle.check(targetButton)
+                    }
+                    return
+                }
                 val installed = ExtensionPages.isInstalledStatusIndex(position)
                 val targetButton = if (installed) {
                     R.id.extensionsStatusInstalled
@@ -194,6 +227,9 @@ class ExtensionsActivity : AppCompatActivity() {
             openRepositories(currentType)
         }
         binding.extensionsMenuButton.setOnClickListener { showMenu(it) }
+        binding.extensionsPlatformLogo.setOnClickListener {
+            ExtensionPlatformPicker.show(this, platform) { picked -> switchPlatform(picked) }
+        }
 
         clearSearchBackCallback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
@@ -238,6 +274,9 @@ class ExtensionsActivity : AppCompatActivity() {
         binding.extensionsBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
         observeUpdateBadges()
+        if (platform == ExtensionPlatform.CLOUDSTREAM) {
+            showPlatformChrome(startInstalled)
+        }
 
         // A source's settings open before a recreate are restored by the fragment manager; show them.
         if (supportFragmentManager.findFragmentById(R.id.fragmentExtensionsContainer) != null) {
@@ -316,7 +355,70 @@ class ExtensionsActivity : AppCompatActivity() {
         ExtensionPages.pageOfStatus(currentType, binding.viewPager.currentItem)
 
     private fun currentPageFragment(): Fragment? =
-        supportFragmentManager.findFragmentByTag("f${currentPage()}")
+        if (platform == ExtensionPlatform.CLOUDSTREAM) {
+            supportFragmentManager.findFragmentByTag(
+                "f${CloudstreamPagerAdapter.ID_BASE + binding.viewPager.currentItem}",
+            )
+        } else {
+            supportFragmentManager.findFragmentByTag("f${currentPage()}")
+        }
+
+    /** Switches between the Aniyomi and the Cloudstream ecosystem; the choice is kept. */
+    private fun switchPlatform(picked: ExtensionPlatform) {
+        if (picked == platform) return
+        platform = picked
+        PrefManager.setVal(PrefName.ExtensionPlatform, picked.id)
+        val installed = binding.extensionsStatusToggle.checkedButtonId !=
+            R.id.extensionsStatusAvailable
+        binding.searchViewText.setText("")
+        binding.searchViewText.clearFocus()
+        showPlatformChrome(installed)
+    }
+
+    /** Applies the chrome of the selected platform: tabs, hint, logo and pager. */
+    private fun showPlatformChrome(installed: Boolean) {
+        val cloud = platform == ExtensionPlatform.CLOUDSTREAM
+        binding.extensionsPlatformLogo.setIconResource(
+            if (cloud) R.drawable.ic_platform_cloudstream else R.drawable.ic_platform_aniyomi,
+        )
+        binding.extensionsTypeTabs.isVisible = !cloud
+        binding.extensionsTabsDivider.isVisible = !cloud
+        binding.extensionsLanguageChip.isVisible = !cloud && !installed
+        binding.extensionsCount.isVisible = false
+        binding.extensionsUpdateAll.isVisible = false
+        binding.searchViewText.hint = if (cloud) {
+            getString(R.string.cloudstream_search)
+        } else {
+            getString(searchHint(currentType))
+        }
+        if (cloud) {
+            val adapter = cloudstreamAdapter
+                ?: CloudstreamPagerAdapter(this).also { cloudstreamAdapter = it }
+            if (binding.viewPager.adapter !== adapter) binding.viewPager.adapter = adapter
+            binding.viewPager.setCurrentItem(if (installed) 0 else 1, false)
+        } else {
+            if (binding.viewPager.adapter !== statusPagerAdapter) {
+                binding.viewPager.adapter = statusPagerAdapter
+            }
+            binding.viewPager.setCurrentItem(ExtensionPages.statusIndexOf(installed), false)
+            binding.extensionsLanguageChip.isVisible = !installed
+            if (!installed) updateLanguageChip()
+            updateInstalledBar(currentType, installed)
+        }
+    }
+
+    /** The Installed Cloudstream page reports its count here. */
+    internal fun showCloudstreamInstalled(count: Int) {
+        if (platform != ExtensionPlatform.CLOUDSTREAM) return
+        val installedPage = binding.viewPager.currentItem == 0
+        binding.extensionsCount.isVisible = installedPage && count > 0
+        binding.extensionsUpdateAll.isVisible = false
+        if (count > 0) {
+            binding.extensionsCount.text = resources.getQuantityString(
+                R.plurals.cloudstream_installed_count, count, count,
+            )
+        }
+    }
 
     private fun updatePagerUserInput() {
         binding.viewPager.isUserInputEnabled = !reorderDragging && !verticalSwipeLocked
@@ -396,15 +498,21 @@ class ExtensionsActivity : AppCompatActivity() {
     private fun showMenu(anchor: View) {
         val page = currentPage()
         val type = ExtensionPages.typeOf(page)
+        val cloud = platform == ExtensionPlatform.CLOUDSTREAM
         PopupMenu(this, anchor).apply {
             menu.add(0, MENU_REFRESH, 0, R.string.extensions_menu_refresh)
-            if (!ExtensionPages.isInstalled(page)) {
+            if (!cloud && !ExtensionPages.isInstalled(page)) {
                 menu.add(0, MENU_LANGUAGE, 1, R.string.extensions_menu_language)
             }
-            menu.add(0, MENU_TEST, 2, R.string.extensions_menu_test)
+            if (!cloud) menu.add(0, MENU_TEST, 2, R.string.extensions_menu_test)
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
-                    MENU_REFRESH -> ExtensionRefresh.refresh(this@ExtensionsActivity, this@ExtensionsActivity, type)
+                    MENU_REFRESH -> if (cloud) {
+                        CloudstreamExtensionManager.requestRefresh()
+                        (currentPageFragment() as? SearchQueryHandler)?.notifyDataChanged()
+                    } else {
+                        ExtensionRefresh.refresh(this@ExtensionsActivity, this@ExtensionsActivity, type)
+                    }
                     MENU_LANGUAGE -> chooseLanguage()
                     MENU_TEST -> ContextCompat.startActivity(
                         this@ExtensionsActivity,
@@ -481,6 +589,10 @@ class ExtensionsActivity : AppCompatActivity() {
     }
 
     fun openRepositories(type: MediaType) {
+        if (platform == ExtensionPlatform.CLOUDSTREAM) {
+            CloudstreamRepositoriesBottomSheet().show(supportFragmentManager, "cloudstream_repos")
+            return
+        }
         AddRepositoryBottomSheet.newInstance(
             type,
             ExtensionEmptyState.repositories(type).toList(),
@@ -500,6 +612,7 @@ class ExtensionsActivity : AppCompatActivity() {
         binding.extensionsTabsDivider.isVisible = !show
         binding.extensionsFilterBar.isVisible = !show
         binding.extensionsReposButton.isVisible = !show
+        binding.extensionsPlatformLogo.isVisible = !show
         binding.extensionsMenuButton.isVisible = !show
         binding.fragmentExtensionsContainer.isGone = !show
         binding.extensions.text = if (show && title != null) title else getString(R.string.extensions)
@@ -564,6 +677,27 @@ class ExtensionsActivity : AppCompatActivity() {
         const val MENU_REFRESH = 1
         const val MENU_LANGUAGE = 2
         const val MENU_TEST = 3
+    }
+}
+
+/**
+ * The two Cloudstream pages (Installed, Available). Their item ids are out of the Aniyomi range,
+ * so both pager adapters can share the activity's fragment manager without tag clashes.
+ */
+private class CloudstreamPagerAdapter(activity: AppCompatActivity) : FragmentStateAdapter(activity) {
+
+    override fun getItemCount(): Int = 2
+
+    override fun getItemId(position: Int): Long = (ID_BASE + position).toLong()
+
+    override fun containsItem(itemId: Long): Boolean =
+        itemId == ID_BASE.toLong() || itemId == (ID_BASE + 1).toLong()
+
+    override fun createFragment(position: Int): Fragment =
+        if (position == 0) CloudstreamInstalledFragment() else CloudstreamExtensionsFragment()
+
+    companion object {
+        const val ID_BASE = 100
     }
 }
 

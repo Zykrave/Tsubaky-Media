@@ -118,6 +118,51 @@ class MediaInfoFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         parent.addView(row.root)
     }
 
+    private fun bindSubDubFactsRow(parent: android.widget.LinearLayout, counts: Pair<Int, Int>?) {
+        val tag = "sub_dub_fact_row"
+        parent.findViewWithTag<View>(tag)?.let { parent.removeView(it) }
+        val (subCount, dubCount) = counts ?: return
+        if (subCount <= 0 && dubCount <= 0) return
+
+        val ctx = context ?: return
+        val tint = MaterialColors.getColor(parent, com.google.android.material.R.attr.colorOnSurface)
+        val iconSize = 16f.px
+        val sb = android.text.SpannableStringBuilder()
+        fun appendIcon(resId: Int) {
+            val d = ContextCompat.getDrawable(ctx, resId)?.mutate() ?: return
+            d.setBounds(0, 0, iconSize, iconSize)
+            d.setTint(tint)
+            val start = sb.length
+            sb.append(" ")
+            sb.setSpan(
+                android.text.style.ImageSpan(d, android.text.style.ImageSpan.ALIGN_CENTER),
+                start,
+                sb.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+        if (subCount > 0) {
+            appendIcon(R.drawable.ic_sub_cc_outline_24)
+            sb.append(" $subCount")
+        }
+        if (subCount > 0 && dubCount > 0) {
+            sb.append("  |  ")
+        }
+        if (dubCount > 0) {
+            appendIcon(R.drawable.ic_dub_mic_outline_24)
+            sb.append(" $dubCount")
+        }
+        val plain = buildString {
+            if (subCount > 0) append("Sub $subCount")
+            if (subCount > 0 && dubCount > 0) append(" | ")
+            if (dubCount > 0) append("Dub $dubCount")
+        }
+        addInfoRow(parent, getString(R.string.sub_dub_label), plain)
+        val added = parent.getChildAt(parent.childCount - 1)
+        added.tag = tag
+        added.findViewById<TextView>(R.id.infoRowValue).text = sb
+    }
+
     /**
      * Every name the show goes by except the one the page title already shows: the other main
      * title first in bold, then the synonyms. Plain text, not chips: tapping a title copies it.
@@ -302,6 +347,12 @@ class MediaInfoFragment : Fragment(), ani.dantotsu.others.TabScrollable {
             if (it) binding.mediaInfoScroll.scrollTo(0, 0)
         }
 
+        model.getSubDubCounts().observe(viewLifecycleOwner) { counts ->
+            val b = _binding ?: return@observe
+            bindSubDubFactsRow(b.mediaInfoFactsList, counts)
+            b.mediaInfoFactsCard.isVisible = b.mediaInfoFactsList.childCount > 0
+        }
+
         model.getMedia().observe(viewLifecycleOwner) { media ->
             if (media != null) {
                 loaded = true
@@ -421,6 +472,7 @@ class MediaInfoFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                 fact(R.string.season, MediaInfoFormatter.formatSeason(media.anime?.season, media.anime?.seasonYear))
                 fact(R.string.start_date, MediaInfoFormatter.formatFuzzyDate(media.startDate))
                 fact(R.string.end_date, MediaInfoFormatter.formatFuzzyDate(media.endDate))
+                bindSubDubFactsRow(factsBox, model.getSubDubCounts().value)
                 binding.mediaInfoFactsCard.isVisible = factsBox.childCount > 0
 
 

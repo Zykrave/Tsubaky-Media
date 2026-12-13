@@ -162,6 +162,11 @@ class EpisodeAdapter(
                 binding.itemEpisodeFiller.isVisible = ep.filler
                 binding.itemEpisodeFillerView.isVisible = ep.filler
                 bindRatingAndDate(binding.itemEpisodeRating, binding.itemEpisodeDate, ep)
+                val showSub = ep.hasSub
+                val showDub = ep.hasDub
+                binding.itemEpisodeSubDubContainer.isVisible = showSub || showDub
+                binding.itemEpisodeSubIcon.isVisible = showSub
+                binding.itemEpisodeDubIcon.isVisible = showDub
 
                 binding.itemEpisodeDesc.isVisible = !desc.isNullOrBlank()
                 binding.itemEpisodeDesc.text = desc ?: ""

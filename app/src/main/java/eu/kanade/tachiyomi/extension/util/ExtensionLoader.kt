@@ -168,6 +168,9 @@ internal object ExtensionLoader {
         }
     }
 
+    fun isPrivateExtensionInstalled(context: Context, pkgName: String): Boolean =
+        File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION").isFile
+
     private fun selectExtensionPackage(shared: ExtensionInfo?, private: ExtensionInfo?): ExtensionInfo? {
         if (shared == null) return private
         if (private == null) return shared

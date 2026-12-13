@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.FileUrl
 import ani.dantotsu.R
+import ani.dantotsu.cloudstream.CloudstreamAnimeParser
 import ani.dantotsu.currActivity
 import ani.dantotsu.currContext
 import ani.dantotsu.databinding.CustomDialogLayoutBinding
@@ -160,7 +161,16 @@ class AnimeWatchAdapter(
             fragment.getString(R.string.source),
             icon = { i ->
                 watchSources.names.indexOf(displayNames.getOrNull(i)).takeIf { it >= 0 }
-                    ?.let { (watchSources[it] as? DynamicAnimeParser)?.extension?.icon }
+                    ?.let { index ->
+                        val parser = watchSources[index]
+                        (parser as? DynamicAnimeParser)?.extension?.icon
+                            ?: if (parser is CloudstreamAnimeParser) {
+                                ContextCompat.getDrawable(
+                                    fragment.requireContext(),
+                                    R.drawable.ic_platform_cloudstream,
+                                )
+                            } else null
+                    }
             },
             onOpen = { autoSelect = false },
         )

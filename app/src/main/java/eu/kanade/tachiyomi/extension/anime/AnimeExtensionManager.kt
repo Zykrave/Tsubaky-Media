@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.extension.util.ExtensionInstallReceiver
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import eu.kanade.tachiyomi.util.preference.plusAssign
+import eu.kanade.tachiyomi.util.system.getApplicationIcon
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,7 +78,7 @@ class AnimeExtensionManager(
             _installedAnimeExtensionsFlow.value.find { ext -> ext.sources.any { it.id == sourceId } }?.pkgName
         if (pkgName != null) {
             return iconMap[pkgName]
-                ?: iconMap.getOrPut(pkgName) { context.packageManager.getApplicationIcon(pkgName) }
+                ?: context.getApplicationIcon(pkgName)?.also { iconMap[pkgName] = it }
         }
         return null
     }
@@ -287,7 +288,7 @@ class AnimeExtensionManager(
      * @param pkgName The package name of the application to uninstall.
      */
     fun uninstallExtension(pkgName: String) {
-        installer.uninstallApk(pkgName)
+        installer.uninstallApk(pkgName, MediaType.ANIME)
     }
 
     /**
