@@ -197,3 +197,16 @@
 # runtime + registrar; no new dontwarn (missing classes must stay loud).
 -keep class com.google.mlkit.common.sdkinternal.** { *; }
 -keep class com.google.mlkit.common.internal.CommonComponentRegistrar { *; }
+
+#############################################
+# Cloudstream plugin API & Rhino JS runtime
+#############################################
+# Cloudstream .cs3 plugins are loaded dynamically at runtime and link
+# against the host's com.lagradost.** API classes and Rhino runtime.
+-keep class com.lagradost.** { *; }
+-dontwarn com.lagradost.**
+-keep class org.mozilla.javascript.** { *; }
+-dontwarn org.mozilla.javascript.**
+# Rhino bundles a JSR-223 ScriptEngineFactory referencing desktop javax.script.*,
+# which does not exist on Android.
+-dontwarn javax.script.**
