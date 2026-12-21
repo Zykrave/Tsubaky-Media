@@ -208,6 +208,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
         setContentView(binding.root)
         screenWidth = resources.displayMetrics.widthPixels.toFloat()
         navBar = binding.mediaBottomBar
+        navBar.setBrushStrokeEnabled(false)
 
         supportFragmentManager.addOnBackStackChangedListener {
             syncExtensionPrefsUi()

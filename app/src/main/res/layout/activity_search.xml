@@ -156,6 +156,15 @@
             android:visibility="gone"
             tools:listitem="@layout/item_media_compact" />
 
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/searchRefreshIndicator"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:indeterminate="true"
+            android:visibility="gone"
+            app:trackThickness="3dp" />
+
         <androidx.core.widget.NestedScrollView
             android:id="@+id/searchIdleScroll"
             android:layout_width="match_parent"

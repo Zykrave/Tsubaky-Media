@@ -193,6 +193,14 @@
 
                 </LinearLayout>
 
+                <include
+                    android:id="@+id/itemSubDubBadges"
+                    layout="@layout/view_sub_dub_badges"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="4dp" />
+
             </LinearLayout>
         </FrameLayout>
 

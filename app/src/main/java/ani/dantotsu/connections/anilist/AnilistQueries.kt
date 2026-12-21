@@ -219,7 +219,11 @@ class AnilistQueries {
         }
     }
 
-    fun mediaDetails(media: Media): Media {
+    fun mediaDetails(
+        media: Media,
+        bypassCache: Boolean = false,
+        includeMal: Boolean = true,
+    ): Media {
         media.cameFromContinue = false
         runBlocking {
             val anilist = async {
@@ -229,7 +233,12 @@ class AnilistQueries {
                     mediaId = media.id,
                 )
                 var response =
-                    executeQuery<Query.Media>(fullMediaInformation(media.id), force = true, cacheSpec = mediaCacheSpec)
+                    executeQuery<Query.Media>(
+                        fullMediaInformation(media.id),
+                        force = true,
+                        cacheSpec = mediaCacheSpec,
+                        bypassCache = bypassCache,
+                    )
                 if (response != null) {
                     fun parse() {
                         val fetchedMedia = response?.data?.media ?: return
@@ -555,20 +564,24 @@ class AnilistQueries {
                     }
                 }
             }
-            val mal = async {
-                // Upstream e5f41fe9: backfill idMAL before scraping so
-                // intro/outro links resolve even when the ID is missing.
-                if (media.idMAL == null) {
-                    anilist.await()
+            if (includeMal) {
+                val mal = async {
+                    // Upstream e5f41fe9: backfill idMAL before scraping so
+                    // intro/outro links resolve even when the ID is missing.
+                    if (media.idMAL == null) {
+                        anilist.await()
+                    }
+                    if (media.idMAL == null && media.id != 0) {
+                        media.idMAL = ani.dantotsu.others.IdMappers.getMalId(media.id)
+                    }
+                    if (media.idMAL != null) {
+                        MalScraper.loadMedia(media)
+                    }
                 }
-                if (media.idMAL == null && media.id != 0) {
-                    media.idMAL = ani.dantotsu.others.IdMappers.getMalId(media.id)
-                }
-                if (media.idMAL != null) {
-                    MalScraper.loadMedia(media)
-                }
+                awaitAll(anilist, mal)
+            } else {
+                anilist.await()
             }
-            awaitAll(anilist, mal)
         }
         return media
     }
@@ -1628,7 +1641,8 @@ class AnilistQueries {
         season: String? = null,
         id: Int? = null,
         hd: Boolean = false,
-        adultOnly: Boolean = false
+        adultOnly: Boolean = false,
+        bypassCache: Boolean = false,
     ): AniMangaSearchResults? {
         val effectiveAdult = if (adultOnly) true else isAdult
         val variables = """{"type":"$type","isAdult":$effectiveAdult
@@ -1682,7 +1696,8 @@ class AnilistQueries {
             cacheSpec = AnilistCacheSpec(
                 category = AnilistCacheCategory.SEARCH,
                 freshTtlMs = 2 * 60_000L,
-            )
+            ),
+            bypassCache = bypassCache,
         )?.data?.page
         if (response?.media != null) {
             val responseArray = arrayListOf<Media>()

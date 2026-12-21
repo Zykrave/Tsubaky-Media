@@ -600,6 +600,10 @@
     <string name="dubbed">Dubbed</string>
     <string name="subbed">Subbed</string>
     <string name="prefer_dub">Prefer dubbed anime</string>
+    <string name="prefer_audio_default">Preferred Audio Language</string>
+    <string name="prefer_sub_option">Prefer Sub</string>
+    <string name="prefer_dub_option">Prefer Dub</string>
+    <string name="settings_section_playback">Playback</string>
     <string name="none">None</string>
     <string name="add_custom_list">Add list</string>
     <string name="selected_dns">Selected DNS</string>

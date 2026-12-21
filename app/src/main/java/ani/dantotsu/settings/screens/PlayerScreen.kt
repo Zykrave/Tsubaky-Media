@@ -187,8 +187,22 @@ object PlayerScreen : SettingsScreen("player", R.string.settings_player, R.drawa
         }
     }
 
+    fun preferredAudioLanguageRow() = segmentsRow(
+        id = PrefName.SettingsPreferDub.name,
+        title = R.string.prefer_audio_default,
+        icon = R.drawable.ic_round_audiotrack_24,
+        keys = listOf(PrefName.SettingsPreferDub),
+        options = listOf(
+            textSegment(R.string.prefer_sub_option),
+            textSegment(R.string.prefer_dub_option),
+        ),
+        get = { if (PrefManager.getVal(PrefName.SettingsPreferDub)) 1 else 0 },
+        set = { _, index -> PrefManager.setVal(PrefName.SettingsPreferDub, index == 1) },
+    )
+
     override fun sections() = listOf(
         Section(R.string.video, listOf(
+            preferredAudioLanguageRow(),
             // Speed new episodes start at; the player's speed button overrides it per show.
             speedRow(),
             // 50x playback, for the brave. Both lists have 1x at a different index.
@@ -369,8 +383,6 @@ object PlayerScreen : SettingsScreen("player", R.string.settings_player, R.drawa
             segmentedRow(PrefName.AnimeDefaultView, R.string.default_ep_view, R.drawable.view_list_24, listOf(
                 textSegment(R.string.list), textSegment(R.string.grid), textSegment(R.string.compact),
             )),
-            switchRow(PrefName.SettingsPreferDub, R.string.prefer_dub, R.string.prefer_dub_desc,
-                R.drawable.ic_round_audiotrack_24),
             switchRow(PrefName.ShowYtButton, R.string.show_yt, R.string.show_yt_desc, R.drawable.ic_round_play_circle_24),
             switchRow(PrefName.IncludeAnimeList, R.string.include_list, R.string.include_list_anime_desc,
                 R.drawable.view_list_24, onChange = { _, _ -> MainActivity.accountChanged() }),

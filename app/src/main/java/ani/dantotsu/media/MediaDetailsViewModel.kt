@@ -164,7 +164,7 @@ class MediaDetailsViewModel : ViewModel() {
 
                     if (mappedId != 0) {
                         val newMedia = m.copy(id = mappedId)
-                        val fetchedMedia = Anilist.query.mediaDetails(newMedia)
+                        val fetchedMedia = Anilist.query.mediaDetails(newMedia, includeMal = false)
                         fetchedMedia?.format = m.format 
                         
                         // Cache
@@ -173,7 +173,9 @@ class MediaDetailsViewModel : ViewModel() {
 
                         fetchedMedia?.folderName = m.folderName ?: m.name
                         fetchedMedia?.selected = m.selected
+                        activeMediaId = fetchedMedia.id
                         media.postValue(fetchedMedia)
+                        launchMalEnrichment(fetchedMedia)
                     }
                 } else if (m.id == 0) {
                     m.folderName = m.folderName ?: m.name
@@ -245,7 +247,10 @@ class MediaDetailsViewModel : ViewModel() {
                 } else if (rescueMode) {
                     media.postValue(m)
                 } else {
-                    media.postValue(Anilist.query.mediaDetails(m))
+                    activeMediaId = m.id
+                    val fetched = Anilist.query.mediaDetails(m, includeMal = false)
+                    media.postValue(fetched)
+                    launchMalEnrichment(fetched)
                 }
                 loading = false
             }
@@ -437,6 +442,51 @@ class MediaDetailsViewModel : ViewModel() {
             }
 
             mapJikanReviews(media, reviewsDeferred.await(), isAnime, malId)
+        }
+    }
+
+    @Volatile
+    private var activeMediaId: Int = 0
+    private var malEnrichmentJob: kotlinx.coroutines.Job? = null
+    private val enrichedMalIds = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+
+    /**
+     * Runs MAL ID backfill and [ani.dantotsu.others.MalScraper.loadMedia] asynchronously after
+     * primary AniList details have already been posted. Only publishes back if the same media
+     * is still active and at least one MAL-derived field changed.
+     */
+    private fun launchMalEnrichment(target: Media) {
+        if (target.id <= 0) return
+        if (enrichedMalIds.contains(target.id)) return
+        malEnrichmentJob?.cancel()
+        val targetId = target.id
+        malEnrichmentJob = viewModelScope.launch(Dispatchers.IO) {
+            val prevMalId = target.idMAL
+            val prevNameMal = target.nameMAL
+            val prevTypeMal = target.typeMAL
+            val prevOpSize = target.anime?.op?.size ?: 0
+            val prevEdSize = target.anime?.ed?.size ?: 0
+            try {
+                if (target.idMAL == null) {
+                    target.idMAL = ani.dantotsu.others.IdMappers.getMalId(targetId)
+                }
+                if (target.idMAL != null) {
+                    ani.dantotsu.others.MalScraper.loadMedia(target)
+                    enrichedMalIds.add(targetId)
+                }
+                val changed = target.idMAL != prevMalId ||
+                    target.nameMAL != prevNameMal ||
+                    target.typeMAL != prevTypeMal ||
+                    (target.anime?.op?.size ?: 0) != prevOpSize ||
+                    (target.anime?.ed?.size ?: 0) != prevEdSize
+                if (changed && activeMediaId == targetId && media.value?.id == targetId) {
+                    media.postValue(target)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ani.dantotsu.util.Logger.log(e)
+            }
         }
     }
 
@@ -813,18 +863,40 @@ class MediaDetailsViewModel : ViewModel() {
 
     private val subDubCounts = MutableLiveData(0 to 0)
     fun getSubDubCounts(): LiveData<Pair<Int, Int>> = subDubCounts
-    fun updateSubDubCounts(episodesMap: Map<String, Episode>?) {
-        if (episodesMap.isNullOrEmpty()) {
-            subDubCounts.postValue(0 to 0)
-            return
+    fun updateSubDubCounts(episodesMap: Map<String, Episode>?, sourceIndex: Int? = null, fresh: Boolean = false) {
+        val parser = sourceIndex?.let { watchSources?.get(it) }
+        val sourceKey = parser?.let { it.saveName.ifBlank { it.name } }
+        val observed = if (fresh) {
+            (parser as? ani.dantotsu.cloudstream.CloudstreamAnimeParser)?.lastObservedSubDubCounts
+        } else null
+        val subCount: Int
+        val dubCount: Int
+        if (observed != null) {
+            subCount = observed.subCount
+            dubCount = observed.dubCount
+        } else if (episodesMap.isNullOrEmpty()) {
+            subCount = 0
+            dubCount = 0
+        } else {
+            subCount = episodesMap.values.count { it.hasSub }
+            dubCount = episodesMap.values.count { it.hasDub }
         }
-        val subCount = episodesMap.values.count { it.hasSub }
-        val dubCount = episodesMap.values.count { it.hasDub }
         subDubCounts.postValue(subCount to dubCount)
+        val mediaId = media.value?.id ?: shownMedia?.id ?: 0
+        if (mediaId > 0 && sourceKey != null && parser !is OfflineAnimeParser) {
+            ani.dantotsu.media.anime.SubDubAvailability.record(
+                mediaId = mediaId,
+                sourceKey = sourceKey,
+                subCount = subCount,
+                dubCount = dubCount,
+                invalidateIfEmpty = fresh,
+            )
+        }
     }
 
     suspend fun loadEpisodes(media: Media, i: Int, invalidate: Boolean = false) {
         val isOffline = watchSources?.get(i) is OfflineAnimeParser
+        var loadedFresh = false
         if (!epsLoaded.containsKey(i) || invalidate || isOffline) {
             var shown: Map<String, Episode>? = null
             val onCached: ((MutableMap<String, Episode>) -> Unit)? =
@@ -832,14 +904,15 @@ class MediaDetailsViewModel : ViewModel() {
                     shown = cached
                     epsLoaded[i] = cached
                     episodes.postValue(epsLoaded)
-                    updateSubDubCounts(cached)
+                    updateSubDubCounts(cached, sourceIndex = i, fresh = false)
                 }
             val fresh = watchSources?.loadEpisodesFromMedia(i, media, onCached) ?: mutableMapOf()
             epsLoaded[i] = fresh
+            loadedFresh = fresh.isNotEmpty()
             announceNew(ListCache.newKeys(shown, fresh).size, R.plurals.new_episodes_found)
         }
         episodes.postValue(epsLoaded)
-        updateSubDubCounts(epsLoaded[i])
+        updateSubDubCounts(epsLoaded[i], sourceIndex = i, fresh = loadedFresh)
     }
 
     /**
@@ -852,9 +925,10 @@ class MediaDetailsViewModel : ViewModel() {
     }
 
     suspend fun forceLoadEpisode(media: Media, i: Int) {
-        epsLoaded[i] = watchSources?.loadEpisodesFromMedia(i, media) ?: mutableMapOf()
+        val loaded = watchSources?.loadEpisodesFromMedia(i, media) ?: mutableMapOf()
+        epsLoaded[i] = loaded
         episodes.postValue(epsLoaded)
-        updateSubDubCounts(epsLoaded[i])
+        updateSubDubCounts(epsLoaded[i], sourceIndex = i, fresh = loaded.isNotEmpty())
     }
 
     suspend fun overrideEpisodes(i: Int, source: ShowResponse, id: Int) {
@@ -866,10 +940,10 @@ class MediaDetailsViewModel : ViewModel() {
             }
         }
         watchSources?.saveResponse(i, id, source)
-        epsLoaded[i] =
-            watchSources?.loadEpisodes(i, source.link, source.extra, source.sAnime) ?: return
+        val loaded = watchSources?.loadEpisodes(i, source.link, source.extra, source.sAnime) ?: return
+        epsLoaded[i] = loaded
         episodes.postValue(epsLoaded)
-        updateSubDubCounts(epsLoaded[i])
+        updateSubDubCounts(epsLoaded[i], sourceIndex = i, fresh = loaded.isNotEmpty())
     }
 
     private var episode = MutableLiveData<Episode?>(null)

@@ -945,25 +945,44 @@ class AnilistSearch : ViewModel() {
         }
     }
 
+    private val activeSearchTokens =
+        java.util.concurrent.ConcurrentHashMap<SearchType, java.util.concurrent.atomic.AtomicLong>()
+
+    private fun tokenFor(type: SearchType): java.util.concurrent.atomic.AtomicLong {
+        val streamKey = if (type == SearchType.MANGA) SearchType.ANIME else type
+        return activeSearchTokens.getOrPut(streamKey) { java.util.concurrent.atomic.AtomicLong(0L) }
+    }
+
+    private fun <T> MutableLiveData<T?>.postIfLatest(type: SearchType, requestId: Long, value: T?) {
+        if (tokenFor(type).get() == requestId) postValue(value)
+    }
+
+    /** Invalidates any in-flight search request for [type] so its late response cannot post. */
+    fun cancelPendingSearch(type: SearchType) {
+        tokenFor(type).incrementAndGet()
+    }
+
     suspend fun loadSearch(type: SearchType) {
+        val requestId = tokenFor(type).incrementAndGet()
         when (type) {
-            SearchType.ALL -> loadMixedSearch(mixedSearchResults)
-            SearchType.ANIME, SearchType.MANGA -> loadAniMangaSearch(aniMangaSearchResults)
-            SearchType.CHARACTER -> loadCharacterSearch(characterSearchResults)
-            SearchType.STUDIO -> loadStudiosSearch(studioSearchResults)
-            SearchType.STAFF -> loadStaffSearch(staffSearchResults)
-            SearchType.USER -> loadUserSearch(userSearchResults)
+            SearchType.ALL -> loadMixedSearch(mixedSearchResults, requestId)
+            SearchType.ANIME, SearchType.MANGA -> loadAniMangaSearch(aniMangaSearchResults, type, requestId)
+            SearchType.CHARACTER -> loadCharacterSearch(characterSearchResults, requestId)
+            SearchType.STUDIO -> loadStudiosSearch(studioSearchResults, requestId)
+            SearchType.STAFF -> loadStaffSearch(staffSearchResults, requestId)
+            SearchType.USER -> loadUserSearch(userSearchResults, requestId)
         }
     }
 
     suspend fun loadNextPage(type: SearchType) {
+        val requestId = tokenFor(type).get()
         when (type) {
             SearchType.ALL -> Unit
-            SearchType.ANIME, SearchType.MANGA -> loadNextAniMangaPage(aniMangaSearchResults)
-            SearchType.CHARACTER -> loadNextCharacterPage(characterSearchResults)
-            SearchType.STUDIO -> loadNextStudiosPage(studioSearchResults)
-            SearchType.STAFF -> loadNextStaffPage(staffSearchResults)
-            SearchType.USER -> loadNextUserPage(userSearchResults)
+            SearchType.ANIME, SearchType.MANGA -> loadNextAniMangaPage(aniMangaSearchResults, type, requestId)
+            SearchType.CHARACTER -> loadNextCharacterPage(characterSearchResults, requestId)
+            SearchType.STUDIO -> loadNextStudiosPage(studioSearchResults, requestId)
+            SearchType.STAFF -> loadNextStaffPage(staffSearchResults, requestId)
+            SearchType.USER -> loadNextUserPage(userSearchResults, requestId)
         }
     }
 
@@ -1011,10 +1030,10 @@ class AnilistSearch : ViewModel() {
         }
     }
 
-    private suspend fun loadMixedSearch(r: MixedSearchResults) {
+    private suspend fun loadMixedSearch(r: MixedSearchResults, requestId: Long) {
         val search = r.search?.trim().orEmpty()
         if (search.isEmpty()) {
-            mixedResult.postValue(MixedSearchResults(search = null))
+            mixedResult.postIfLatest(SearchType.ALL, requestId, MixedSearchResults(search = null))
             return
         }
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
@@ -1071,20 +1090,22 @@ class AnilistSearch : ViewModel() {
                     users = userJob.await().toMutableList(),
                 )
             }
-            mixedResult.postValue(result)
+            mixedResult.postIfLatest(SearchType.ALL, requestId, result)
             return
         }
-        mixedResult.postValue(Anilist.query.searchAll(search, isAdult = false))
+        mixedResult.postIfLatest(SearchType.ALL, requestId, Anilist.query.searchAll(search, isAdult = false))
     }
 
-    private suspend fun loadAniMangaSearch(r: AniMangaSearchResults) =
-        fetchAniMangaSearch(r, page = r.page, allowMalTokenSearch = true)
+    private suspend fun loadAniMangaSearch(r: AniMangaSearchResults, type: SearchType, requestId: Long) =
+        fetchAniMangaSearch(r, type, requestId, page = r.page, allowMalTokenSearch = true)
 
-    private suspend fun loadNextAniMangaPage(r: AniMangaSearchResults) =
-        fetchAniMangaSearch(r, page = r.page + 1, allowMalTokenSearch = false)
+    private suspend fun loadNextAniMangaPage(r: AniMangaSearchResults, type: SearchType, requestId: Long) =
+        fetchAniMangaSearch(r, type, requestId, page = r.page + 1, allowMalTokenSearch = false)
 
     private suspend fun fetchAniMangaSearch(
         r: AniMangaSearchResults,
+        type: SearchType,
+        requestId: Long,
         page: Int,
         allowMalTokenSearch: Boolean,
     ) {
@@ -1096,7 +1117,9 @@ class AnilistSearch : ViewModel() {
                     if (isAnime) MAL.query.searchAnime(r.search!!, limit = 25)
                     else MAL.query.searchManga(r.search!!, limit = 25)
                 }
-                aniMangaResult.postValue(
+                aniMangaResult.postIfLatest(
+                    type,
+                    requestId,
                     AniMangaSearchResults(
                         type = r.type,
                         isAdult = r.isAdult,
@@ -1155,7 +1178,9 @@ class AnilistSearch : ViewModel() {
                 endDate = endDate,
                 sfw = !r.isAdult,
             )
-            aniMangaResult.postValue(
+            aniMangaResult.postIfLatest(
+                type,
+                requestId,
                 AniMangaSearchResults(
                     type = r.type,
                     isAdult = r.isAdult,
@@ -1173,7 +1198,9 @@ class AnilistSearch : ViewModel() {
             )
             return
         }
-        aniMangaResult.postValue(
+        aniMangaResult.postIfLatest(
+            type,
+            requestId,
             Anilist.query.searchAniManga(
                 r.type,
                 page,
@@ -1197,16 +1224,18 @@ class AnilistSearch : ViewModel() {
         )
     }
 
-    private suspend fun loadCharacterSearch(r: CharacterSearchResults) =
-        fetchCharacterSearch(r.search, r.page)
+    private suspend fun loadCharacterSearch(r: CharacterSearchResults, requestId: Long) =
+        fetchCharacterSearch(r.search, r.page, requestId)
 
-    private suspend fun loadNextCharacterPage(r: CharacterSearchResults) =
-        fetchCharacterSearch(r.search, r.page + 1)
+    private suspend fun loadNextCharacterPage(r: CharacterSearchResults, requestId: Long) =
+        fetchCharacterSearch(r.search, r.page + 1, requestId)
 
-    private suspend fun fetchCharacterSearch(search: String?, page: Int) {
+    private suspend fun fetchCharacterSearch(search: String?, page: Int, requestId: Long) {
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
             val res = if (!search.isNullOrBlank()) MAL.jikan.searchCharacters(search, page) else null
-            characterResult.postValue(
+            characterResult.postIfLatest(
+                SearchType.CHARACTER,
+                requestId,
                 CharacterSearchResults(
                     search = search,
                     page = page,
@@ -1218,19 +1247,21 @@ class AnilistSearch : ViewModel() {
             )
             return
         }
-        characterResult.postValue(Anilist.query.searchCharacters(page, search))
+        characterResult.postIfLatest(SearchType.CHARACTER, requestId, Anilist.query.searchCharacters(page, search))
     }
 
-    private suspend fun loadStudiosSearch(r: StudioSearchResults) =
-        fetchStudiosSearch(r.search, r.page)
+    private suspend fun loadStudiosSearch(r: StudioSearchResults, requestId: Long) =
+        fetchStudiosSearch(r.search, r.page, requestId)
 
-    private suspend fun loadNextStudiosPage(r: StudioSearchResults) =
-        fetchStudiosSearch(r.search, r.page + 1)
+    private suspend fun loadNextStudiosPage(r: StudioSearchResults, requestId: Long) =
+        fetchStudiosSearch(r.search, r.page + 1, requestId)
 
-    private suspend fun fetchStudiosSearch(search: String?, page: Int) {
+    private suspend fun fetchStudiosSearch(search: String?, page: Int, requestId: Long) {
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
             val res = if (!search.isNullOrBlank()) MAL.jikan.searchStudios(search, page) else null
-            studioResult.postValue(
+            studioResult.postIfLatest(
+                SearchType.STUDIO,
+                requestId,
                 StudioSearchResults(
                     search = search,
                     page = page,
@@ -1242,19 +1273,21 @@ class AnilistSearch : ViewModel() {
             )
             return
         }
-        studioResult.postValue(Anilist.query.searchStudios(page, search))
+        studioResult.postIfLatest(SearchType.STUDIO, requestId, Anilist.query.searchStudios(page, search))
     }
 
-    private suspend fun loadStaffSearch(r: StaffSearchResults) =
-        fetchStaffSearch(r.search, r.page)
+    private suspend fun loadStaffSearch(r: StaffSearchResults, requestId: Long) =
+        fetchStaffSearch(r.search, r.page, requestId)
 
-    private suspend fun loadNextStaffPage(r: StaffSearchResults) =
-        fetchStaffSearch(r.search, r.page + 1)
+    private suspend fun loadNextStaffPage(r: StaffSearchResults, requestId: Long) =
+        fetchStaffSearch(r.search, r.page + 1, requestId)
 
-    private suspend fun fetchStaffSearch(search: String?, page: Int) {
+    private suspend fun fetchStaffSearch(search: String?, page: Int, requestId: Long) {
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
             val res = if (!search.isNullOrBlank()) MAL.jikan.searchStaff(search, page) else null
-            staffResult.postValue(
+            staffResult.postIfLatest(
+                SearchType.STAFF,
+                requestId,
                 StaffSearchResults(
                     search = search,
                     page = page,
@@ -1266,16 +1299,21 @@ class AnilistSearch : ViewModel() {
             )
             return
         }
-        staffResult.postValue(Anilist.query.searchStaff(page, search))
+        staffResult.postIfLatest(SearchType.STAFF, requestId, Anilist.query.searchStaff(page, search))
     }
 
-    private suspend fun loadUserSearch(r: UserSearchResults) =
-        fetchUserSearch(r.search, r.page, allowExactFallback = true)
+    private suspend fun loadUserSearch(r: UserSearchResults, requestId: Long) =
+        fetchUserSearch(r.search, r.page, requestId, allowExactFallback = true)
 
-    private suspend fun loadNextUserPage(r: UserSearchResults) =
-        fetchUserSearch(r.search, r.page + 1, allowExactFallback = false)
+    private suspend fun loadNextUserPage(r: UserSearchResults, requestId: Long) =
+        fetchUserSearch(r.search, r.page + 1, requestId, allowExactFallback = false)
 
-    private suspend fun fetchUserSearch(search: String?, page: Int, allowExactFallback: Boolean) {
+    private suspend fun fetchUserSearch(
+        search: String?,
+        page: Int,
+        requestId: Long,
+        allowExactFallback: Boolean,
+    ) {
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
             if (!search.isNullOrBlank()) {
                 val res = MAL.jikan.searchUsers(search, page)
@@ -1301,7 +1339,9 @@ class AnilistSearch : ViewModel() {
                         )
                     }
                 }
-                userResult.postValue(
+                userResult.postIfLatest(
+                    SearchType.USER,
+                    requestId,
                     UserSearchResults(
                         search = search,
                         page = page,
@@ -1310,7 +1350,9 @@ class AnilistSearch : ViewModel() {
                     )
                 )
             } else {
-                userResult.postValue(
+                userResult.postIfLatest(
+                    SearchType.USER,
+                    requestId,
                     UserSearchResults(
                         search = search,
                         page = page,
@@ -1321,7 +1363,7 @@ class AnilistSearch : ViewModel() {
             }
             return
         }
-        userResult.postValue(Anilist.query.searchUsers(page, search))
+        userResult.postIfLatest(SearchType.USER, requestId, Anilist.query.searchUsers(page, search))
     }
 
     private companion object {

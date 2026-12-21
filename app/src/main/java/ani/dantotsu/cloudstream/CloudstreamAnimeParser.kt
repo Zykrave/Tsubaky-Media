@@ -65,20 +65,51 @@ class CloudstreamAnimeParser(
         }
     }
 
+    @Volatile
+    var lastObservedSubDubCounts: ani.dantotsu.media.anime.SubDubAvailability.Counts? = null
+        private set
+
     override suspend fun loadEpisodes(
         animeLink: String,
         extra: Map<String, String>?,
         sAnime: SAnime,
     ): List<Episode> {
+        lastObservedSubDubCounts = null
         val response = api.load(animeLink) ?: return emptyList()
+        var resolvedHasSub = false
+        var resolvedHasDub = false
         val episodes: List<com.lagradost.cloudstream3.Episode> = when (response) {
             // Most anime providers use this type. Its episodes are grouped by sub/dub, so the
             // map must be flattened; reading only TvSeriesLoadResponse gave one false episode.
             is AnimeLoadResponse -> {
                 val byStatus = response.episodes
-                byStatus[DubStatus.Subbed].orEmpty()
-                    .ifEmpty { byStatus[DubStatus.Dubbed].orEmpty() }
-                    .ifEmpty { byStatus.values.flatten() }
+                val subEps = byStatus[DubStatus.Subbed].orEmpty()
+                val dubEps = byStatus[DubStatus.Dubbed].orEmpty()
+                // Record both independent counts from the single response before selecting
+                // which list to play, so Prefer Sub / Prefer Dub never hides the other count.
+                lastObservedSubDubCounts = ani.dantotsu.media.anime.SubDubAvailability.Counts(
+                    subCount = subEps.size,
+                    dubCount = dubEps.size,
+                )
+                when {
+                    selectDub && dubEps.isNotEmpty() -> {
+                        resolvedHasDub = true
+                        dubEps
+                    }
+                    !selectDub && subEps.isNotEmpty() -> {
+                        resolvedHasSub = true
+                        subEps
+                    }
+                    subEps.isNotEmpty() -> {
+                        resolvedHasSub = true
+                        subEps
+                    }
+                    dubEps.isNotEmpty() -> {
+                        resolvedHasDub = true
+                        dubEps
+                    }
+                    else -> byStatus.values.flatten()
+                }
             }
             is TvSeriesLoadResponse -> response.episodes
             else -> emptyList()
@@ -101,7 +132,17 @@ class CloudstreamAnimeParser(
                 name = response.name.orEmpty().ifBlank { "1" }
                 episode_number = 1f
             }
-            return listOf(Episode(number = "1", link = url, title = response.name, sEpisode = sEpisode))
+            val audioInfo = ani.dantotsu.media.anime.EpisodeAudioHelper.parseSubDub(null, response.name)
+            return listOf(
+                Episode(
+                    number = "1",
+                    link = url,
+                    title = response.name,
+                    sEpisode = sEpisode,
+                    hasSub = audioInfo.hasSub,
+                    hasDub = audioInfo.hasDub,
+                )
+            )
         }
         Logger.log("Cloudstream: ${api.name} returned ${episodes.size} episodes for $animeLink")
         return episodes.mapIndexed { index, episode ->
@@ -115,13 +156,18 @@ class CloudstreamAnimeParser(
                 summary = episode.description
                 preview_url = episode.posterUrl
             }
+            val parsedAudio = if (!resolvedHasSub && !resolvedHasDub) {
+                ani.dantotsu.media.anime.EpisodeAudioHelper.parseSubDub(null, episode.name)
+            } else null
             Episode(
                 number = number,
                 link = episode.data,
                 title = episode.name,
-                thumbnail = episode.posterUrl ?: "",
+                thumbnail = episode.posterUrl?.takeIf { it.isNotBlank() }?.let(::FileUrl),
                 description = episode.description,
                 sEpisode = sEpisode,
+                hasSub = resolvedHasSub || (parsedAudio?.hasSub == true),
+                hasDub = resolvedHasDub || (parsedAudio?.hasDub == true),
             )
         }
     }

@@ -158,7 +158,9 @@ class CommentNotificationTask : Task {
                             PrefManager.removeCustomVal("genre_thumb")
                             PrefManager.removeCustomVal("banner_ANIME_time")
                             PrefManager.removeCustomVal("banner_MANGA_time")
-                            PrefManager.setVal(PrefName.ImageUrl, it.content ?: "")
+                            val imageUrlOverride = it.content ?: ""
+                            PrefManager.setVal(PrefName.ImageUrl, imageUrlOverride)
+                            ani.dantotsu.setCachedImageUrlOverride(imageUrlOverride)
                             null
                         }
 

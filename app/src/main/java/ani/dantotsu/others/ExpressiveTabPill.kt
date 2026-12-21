@@ -104,6 +104,19 @@ class ExpressiveTabPill @JvmOverloads constructor(
         )
     }
 
+    /**
+     * Enables or disables the Cream Ink brush-stroke accent on the active indicator pill.
+     * Defaults to enabled so secondary floating tab bars keep their accent unless opted out.
+     */
+    fun setBrushStrokeEnabled(enabled: Boolean) {
+        val d = resources.displayMetrics.density
+        if (enabled) {
+            ExpressivePillHelper.applyTabIndicatorBackground(this, indicator, d)
+        } else {
+            ExpressivePillHelper.applyNavIndicatorBackground(this, indicator, d)
+        }
+    }
+
     /** Populates the pill with [specs]. Equal-width slots sized cleanly to fit every label. */
     fun setTabs(specs: List<TabSpec>, initialIndex: Int = 0) {
         indicatorSpring?.cancel()

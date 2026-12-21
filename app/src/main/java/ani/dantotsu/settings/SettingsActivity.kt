@@ -267,6 +267,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     private fun homeSections() = listOf(
         Section(R.string.settings_section_account, listOf(TrackingScreen, NotificationsScreen).map(::screenRow)),
+        Section(R.string.settings_section_playback, listOf(PlayerScreen.preferredAudioLanguageRow())),
         Section(R.string.settings_section_media_sources, listOf(PlayerScreen, ReaderScreen, SourcesScreen).map(::screenRow)),
         Section(R.string.app, listOf(AppearanceScreen, DataScreen, AboutScreen).map(::screenRow)),
     )

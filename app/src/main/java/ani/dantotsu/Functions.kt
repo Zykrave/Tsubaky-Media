@@ -953,6 +953,24 @@ private fun createPersonPlaceholderDrawable(context: Context): Drawable {
     }
 }
 
+@Volatile
+private var cachedImageUrlOverride: String? = null
+
+internal fun getCachedImageUrlOverride(): String {
+    return cachedImageUrlOverride ?: PrefManager.getVal<String>(PrefName.ImageUrl).also {
+        cachedImageUrlOverride = it
+    }
+}
+
+internal fun setCachedImageUrlOverride(value: String?) {
+    cachedImageUrlOverride = value
+}
+
+private fun isRemoteOrContentUri(url: String): Boolean =
+    url.startsWith("http://", ignoreCase = true) ||
+        url.startsWith("https://", ignoreCase = true) ||
+        url.startsWith("content://", ignoreCase = true)
+
 fun ImageView.loadImage(url: String?, size: Int = 0) {
     if (isAnilistDefaultPersonImage(url)) {
         tryWith { Glide.with(this.context).clear(this) }
@@ -960,17 +978,21 @@ fun ImageView.loadImage(url: String?, size: Int = 0) {
         return
     }
     if (!url.isNullOrEmpty()) {
-        val localFile = File(url)
-        if (localFile.exists()) {
-            loadLocalImage(localFile, size)
-        } else {
+        if (isRemoteOrContentUri(url)) {
             loadImage(FileUrl(url), size)
+        } else {
+            val localFile = File(url)
+            if (localFile.exists()) {
+                loadLocalImage(localFile, size)
+            } else {
+                loadImage(FileUrl(url), size)
+            }
         }
     }
 }
 
 fun ImageView.loadImage(file: FileUrl?, size: Int = 0) {
-    file?.url = PrefManager.getVal<String>(PrefName.ImageUrl).ifEmpty { file.url }
+    file?.url = getCachedImageUrlOverride().ifEmpty { file.url }
     if (isAnilistDefaultPersonImage(file?.url)) {
         tryWith { Glide.with(this.context).clear(this) }
         setImageDrawable(createPersonPlaceholderDrawable(this.context))
@@ -991,7 +1013,7 @@ fun ImageView.loadImage(file: FileUrl?, size: Int = 0) {
 }
 
 fun ImageView.loadImage(file: FileUrl?, width: Int = 0, height: Int = 0) {
-    file?.url = PrefManager.getVal<String>(PrefName.ImageUrl).ifEmpty { file.url }
+    file?.url = getCachedImageUrlOverride().ifEmpty { file.url }
     if (isAnilistDefaultPersonImage(file?.url)) {
         tryWith { Glide.with(this.context).clear(this) }
         setImageDrawable(createPersonPlaceholderDrawable(this.context))
@@ -1793,7 +1815,7 @@ fun blurImage(imageView: ImageView, banner: String?) {
         val sampling = PrefManager.getVal<Float>(PrefName.BlurSampling).toInt()
         val context = imageView.context
         if (!(context as Activity).isDestroyed) {
-            val url = PrefManager.getVal<String>(PrefName.ImageUrl).ifEmpty { banner }
+            val url = getCachedImageUrlOverride().ifEmpty { banner }
             if (PrefManager.getVal(PrefName.BlurBanners)) {
                 Glide.with(context as Context)
                     .load(

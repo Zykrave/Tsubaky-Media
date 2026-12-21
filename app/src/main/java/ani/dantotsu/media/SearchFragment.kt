@@ -474,12 +474,21 @@ class SearchFragment : Fragment(), SearchHost {
                 hasNextPage = it.hasNextPage
             }
 
-            val prev = model.aniMangaSearchResults.results.size
             val newResults = it.results.distinctBy { item -> item.id }
-                .filter { newItem -> model.aniMangaSearchResults.results.none { oldItem -> oldItem.id == newItem.id } }
-            if (newResults.isNotEmpty()) {
+            if (pendingReplace) {
+                model.aniMangaSearchResults.results.clear()
                 model.aniMangaSearchResults.results.addAll(newResults)
-                mediaAdaptor.notifyItemRangeInserted(prev, newResults.size)
+                @SuppressLint("NotifyDataSetChanged")
+                mediaAdaptor.notifyDataSetChanged()
+                binding.searchRecyclerView.scrollToPosition(0)
+            } else {
+                val prev = model.aniMangaSearchResults.results.size
+                val added = newResults
+                    .filter { newItem -> model.aniMangaSearchResults.results.none { oldItem -> oldItem.id == newItem.id } }
+                if (added.isNotEmpty()) {
+                    model.aniMangaSearchResults.results.addAll(added)
+                    mediaAdaptor.notifyItemRangeInserted(prev, added.size)
+                }
             }
             finishEmission(model.aniMangaSearchResults.results.size, it.hasNextPage)
         }
@@ -497,12 +506,21 @@ class SearchFragment : Fragment(), SearchHost {
                 hasNextPage = it.hasNextPage
             }
 
-            val prev = model.characterSearchResults.results.size
             val newResults = it.results.distinctBy { item -> item.id }
-                .filter { newItem -> model.characterSearchResults.results.none { oldItem -> oldItem.id == newItem.id } }
-            if (newResults.isNotEmpty()) {
+            if (pendingReplace) {
+                model.characterSearchResults.results.clear()
                 model.characterSearchResults.results.addAll(newResults)
-                characterAdaptor.notifyItemRangeInserted(prev, newResults.size)
+                @SuppressLint("NotifyDataSetChanged")
+                characterAdaptor.notifyDataSetChanged()
+                binding.searchRecyclerView.scrollToPosition(0)
+            } else {
+                val prev = model.characterSearchResults.results.size
+                val added = newResults
+                    .filter { newItem -> model.characterSearchResults.results.none { oldItem -> oldItem.id == newItem.id } }
+                if (added.isNotEmpty()) {
+                    model.characterSearchResults.results.addAll(added)
+                    characterAdaptor.notifyItemRangeInserted(prev, added.size)
+                }
             }
             finishEmission(model.characterSearchResults.results.size, it.hasNextPage)
         }
@@ -520,12 +538,21 @@ class SearchFragment : Fragment(), SearchHost {
                 hasNextPage = it.hasNextPage
             }
 
-            val prev = model.studioSearchResults.results.size
             val newResults = it.results.distinctBy { item -> item.id }
-                .filter { newItem -> model.studioSearchResults.results.none { oldItem -> oldItem.id == newItem.id } }
-            if (newResults.isNotEmpty()) {
+            if (pendingReplace) {
+                model.studioSearchResults.results.clear()
                 model.studioSearchResults.results.addAll(newResults)
-                studioAdaptor.notifyItemRangeInserted(prev, newResults.size)
+                @SuppressLint("NotifyDataSetChanged")
+                studioAdaptor.notifyDataSetChanged()
+                binding.searchRecyclerView.scrollToPosition(0)
+            } else {
+                val prev = model.studioSearchResults.results.size
+                val added = newResults
+                    .filter { newItem -> model.studioSearchResults.results.none { oldItem -> oldItem.id == newItem.id } }
+                if (added.isNotEmpty()) {
+                    model.studioSearchResults.results.addAll(added)
+                    studioAdaptor.notifyItemRangeInserted(prev, added.size)
+                }
             }
             finishEmission(model.studioSearchResults.results.size, it.hasNextPage)
         }
@@ -543,12 +570,21 @@ class SearchFragment : Fragment(), SearchHost {
                 hasNextPage = it.hasNextPage
             }
 
-            val prev = model.staffSearchResults.results.size
             val newResults = it.results.distinctBy { item -> item.id }
-                .filter { newItem -> model.staffSearchResults.results.none { oldItem -> oldItem.id == newItem.id } }
-            if (newResults.isNotEmpty()) {
+            if (pendingReplace) {
+                model.staffSearchResults.results.clear()
                 model.staffSearchResults.results.addAll(newResults)
-                staffAdaptor.notifyItemRangeInserted(prev, newResults.size)
+                @SuppressLint("NotifyDataSetChanged")
+                staffAdaptor.notifyDataSetChanged()
+                binding.searchRecyclerView.scrollToPosition(0)
+            } else {
+                val prev = model.staffSearchResults.results.size
+                val added = newResults
+                    .filter { newItem -> model.staffSearchResults.results.none { oldItem -> oldItem.id == newItem.id } }
+                if (added.isNotEmpty()) {
+                    model.staffSearchResults.results.addAll(added)
+                    staffAdaptor.notifyItemRangeInserted(prev, added.size)
+                }
             }
             finishEmission(model.staffSearchResults.results.size, it.hasNextPage)
         }
@@ -566,12 +602,21 @@ class SearchFragment : Fragment(), SearchHost {
                 hasNextPage = it.hasNextPage
             }
 
-            val prev = model.userSearchResults.results.size
             val newResults = it.results.distinctBy { item -> item.id }
-                .filter { newItem -> model.userSearchResults.results.none { oldItem -> oldItem.id == newItem.id } }
-            if (newResults.isNotEmpty()) {
+            if (pendingReplace) {
+                model.userSearchResults.results.clear()
                 model.userSearchResults.results.addAll(newResults)
-                usersAdapter.notifyItemRangeInserted(prev, newResults.size)
+                @SuppressLint("NotifyDataSetChanged")
+                usersAdapter.notifyDataSetChanged()
+                binding.searchRecyclerView.scrollToPosition(0)
+            } else {
+                val prev = model.userSearchResults.results.size
+                val added = newResults
+                    .filter { newItem -> model.userSearchResults.results.none { oldItem -> oldItem.id == newItem.id } }
+                if (added.isNotEmpty()) {
+                    model.userSearchResults.results.addAll(added)
+                    usersAdapter.notifyItemRangeInserted(prev, added.size)
+                }
             }
             finishEmission(model.userSearchResults.results.size, it.hasNextPage)
         }
@@ -581,6 +626,8 @@ class SearchFragment : Fragment(), SearchHost {
         when {
             searchInFlight -> {
                 searchInFlight = false
+                pendingReplace = false
+                binding.searchRefreshIndicator.isVisible = false
                 if (!model.resultsIsNotEmpty(searchType)) renderState(UiState.ERROR)
             }
 
@@ -593,7 +640,9 @@ class SearchFragment : Fragment(), SearchHost {
 
     private fun finishEmission(totalCount: Int, hasNextPage: Boolean) {
         searchInFlight = false
+        pendingReplace = false
         loadingNextPage = false
+        binding.searchRefreshIndicator.isVisible = false
         progressAdapter.bar?.isVisible = hasNextPage
         renderState(if (totalCount == 0) UiState.EMPTY else UiState.RESULTS)
     }
@@ -713,9 +762,13 @@ class SearchFragment : Fragment(), SearchHost {
 
     fun emptyMediaAdapter() {
         searchJob?.cancel()
+        model.cancelPendingSearch(searchType)
+        searchGeneration++
         loading = false
         searchInFlight = false
+        pendingReplace = false
         loadingNextPage = false
+        binding.searchRefreshIndicator.isVisible = false
         clearCurrentResults()
         progressAdapter.bar?.visibility = View.GONE
     }
@@ -770,39 +823,57 @@ class SearchFragment : Fragment(), SearchHost {
     }
 
     private var searchJob: Job? = null
+    private var searchGeneration: Int = 0
+    private var pendingReplace: Boolean = false
     @Volatile
     private var loading = false
 
     override fun search(debounceMs: Long) {
         searchJob?.cancel()
-        clearCurrentResults()
-        binding.searchRecyclerView.scrollToPosition(0)
+        model.cancelPendingSearch(searchType)
+        val generation = ++searchGeneration
+        val keepVisible = model.resultsIsNotEmpty(searchType)
         progressAdapter.bar?.visibility = View.GONE
         loadingNextPage = false
         searchInFlight = true
         model.searched = true
-        renderState(UiState.LOADING)
 
-        load(debounceMs)
+        if (keepVisible) {
+            pendingReplace = true
+            binding.searchRefreshIndicator.isVisible = true
+            renderState(UiState.RESULTS)
+        } else {
+            pendingReplace = false
+            binding.searchRefreshIndicator.isVisible = false
+            binding.searchRecyclerView.scrollToPosition(0)
+            renderState(UiState.LOADING)
+        }
+
+        load(debounceMs, generation)
     }
 
     /** The results All found are on screen at once; the full search adds the rest behind them. */
     @SuppressLint("NotifyDataSetChanged")
     private fun searchSeeded() {
         searchJob?.cancel()
+        model.cancelPendingSearch(searchType)
+        val generation = ++searchGeneration
+        pendingReplace = false
         contentAdapter.notifyDataSetChanged()
         binding.searchRecyclerView.scrollToPosition(0)
         loadingNextPage = false
         searchInFlight = true
         model.searched = true
+        binding.searchRefreshIndicator.isVisible = true
         renderState(UiState.RESULTS)
         binding.searchRecyclerView.fadeInContent()
-        load(debounceMs = 0L)
+        load(debounceMs = 0L, generation = generation)
     }
 
-    private fun load(debounceMs: Long) {
+    private fun load(debounceMs: Long, generation: Int) {
         searchJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             if (debounceMs > 0L) delay(debounceMs)
+            if (generation != searchGeneration) return@launch
             try {
                 loading = true
                 model.loadSearch(searchType)

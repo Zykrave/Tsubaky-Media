@@ -214,28 +214,43 @@
             <LinearLayout
                 android:layout_width="108dp"
                 android:layout_height="wrap_content"
-                android:baselineAligned="true"
-                android:gravity="center"
-                android:orientation="horizontal">
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/itemCompactTotal"
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textSize="14dp"
-                    tools:ignore="SpUsage"
-                    tools:text="100" />
+                    android:baselineAligned="true"
+                    android:gravity="center"
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/itemTotal"
+                    <TextView
+                        android:id="@+id/itemCompactTotal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textSize="14dp"
+                        tools:ignore="SpUsage"
+                        tools:text="100" />
+
+                    <TextView
+                        android:id="@+id/itemTotal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:alpha="0.66"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:text="@string/eps"
+                        android:textSize="14dp"
+                        tools:ignore="SpUsage" />
+
+                </LinearLayout>
+
+                <include
+                    android:id="@+id/itemSubDubBadges"
+                    layout="@layout/view_sub_dub_badges"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:alpha="0.66"
-                    android:ellipsize="end"
-                    android:singleLine="true"
-                    android:text="@string/eps"
-                    android:textSize="14dp"
-                    tools:ignore="SpUsage" />
+                    android:layout_marginTop="3dp" />
 
             </LinearLayout>
 

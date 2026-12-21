@@ -839,18 +839,46 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                     if (isPullToRefresh) {
                         withContext(Dispatchers.Main) { showRowSkeletons() }
                     }
-                    val homeLoaded = withContext(Dispatchers.IO) {
-                        model.initHomePage(forceRefresh = isPullToRefresh)
+                    var homeLoaded = false
+                    kotlinx.coroutines.supervisorScope {
+                        val homeJob = async(Dispatchers.IO) {
+                            try {
+                                model.initHomePage(forceRefresh = isPullToRefresh)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                ani.dantotsu.util.Logger.log(e)
+                                false
+                            }
+                        }
+                        val statusJob = if (!rescueMode) {
+                            // Upstream 5ffa682b: PTR bypasses the stories cache.
+                            async(Dispatchers.IO) {
+                                try {
+                                    model.initUserStatus(forceRefresh = isPullToRefresh)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    ani.dantotsu.util.Logger.log(e)
+                                }
+                            }
+                        } else null
+
+                        homeLoaded = homeJob.await()
+                        model.loaded = homeLoaded
+                        // Run after initHomePage so seeded banners reuse already-fetched home data.
+                        val bannerJob = async(Dispatchers.IO) {
+                            try {
+                                model.setListImages()
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                ani.dantotsu.util.Logger.log(e)
+                            }
+                        }
+                        bannerJob.await()
+                        statusJob?.await()
                     }
-                    model.loaded = homeLoaded
-                    // Run after initHomePage so seeded banners reuse already-fetched home data.
-                    val bannerJob = async(Dispatchers.IO) { model.setListImages() }
-                    val statusJob = if (!rescueMode) {
-                        // Upstream 5ffa682b: PTR bypasses the stories cache.
-                        async(Dispatchers.IO) { model.initUserStatus(forceRefresh = isPullToRefresh) }
-                    } else null
-                    bannerJob.await()
-                    statusJob?.await()
 
                     withContext(Dispatchers.Main) {
                         model.empty.postValue(empty)

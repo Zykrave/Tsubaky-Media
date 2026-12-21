@@ -33,7 +33,10 @@ abstract class WatchSources : BaseSources() {
         val offline = parser is OfflineAnimeParser
         val key = parser.saveName.ifBlank { parser.name }
         val cached = if (onCached != null && !offline) episodeCache.load(key, media.id) else null
-        if (!cached.isNullOrEmpty()) onCached?.invoke(cached)
+        if (!cached.isNullOrEmpty()) {
+            ani.dantotsu.media.anime.SubDubAvailability.recordFromEpisodes(media.id, key, cached)
+            onCached?.invoke(cached)
+        }
         // a source that never answers (a server that is not set up, a dead host) must end in
         // "not found", not in a list that loads for as long as its retries last
         val loaded = kotlinx.coroutines.withTimeoutOrNull(LIST_LOAD_LIMIT_MS) {
@@ -42,7 +45,27 @@ abstract class WatchSources : BaseSources() {
                 loadEpisodes(i, res.link, res.extra, res.sAnime)
             }
         } ?: mutableMapOf()
-        if (loaded.isNotEmpty() && !offline) episodeCache.save(key, media.id, loaded)
+        if (loaded.isNotEmpty() && !offline) {
+            episodeCache.save(key, media.id, loaded)
+            val observed = (parser as? ani.dantotsu.cloudstream.CloudstreamAnimeParser)
+                ?.lastObservedSubDubCounts
+            if (observed != null) {
+                ani.dantotsu.media.anime.SubDubAvailability.record(
+                    media.id,
+                    key,
+                    observed.subCount,
+                    observed.dubCount,
+                    invalidateIfEmpty = true,
+                )
+            } else {
+                ani.dantotsu.media.anime.SubDubAvailability.recordFromEpisodes(
+                    media.id,
+                    key,
+                    loaded,
+                    invalidateIfEmpty = true,
+                )
+            }
+        }
         return if (loaded.isEmpty() && !cached.isNullOrEmpty()) cached else loaded
     }
 

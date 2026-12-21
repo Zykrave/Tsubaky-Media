@@ -270,7 +270,7 @@ object EpisodeMapper {
                 season++
                 val fetchedPrequel = AnilistQueries().getMedia(prequel.id)
                 if (fetchedPrequel != null) {
-                    val detailedPrequel = AnilistQueries().mediaDetails(fetchedPrequel)
+                    val detailedPrequel = AnilistQueries().mediaDetails(fetchedPrequel, includeMal = false)
                     current = detailedPrequel
                 } else {
                     // Logger.log("EpisodeMapper: Failed to fetch prequel details for ID ${prequel.id}")

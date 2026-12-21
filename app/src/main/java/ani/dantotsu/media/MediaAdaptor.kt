@@ -179,6 +179,7 @@ class MediaAdaptor(
                         b.itemCompactPlayProgress.isVisible = false
                         b.itemCompactType.isVisible = false
                         b.itemCompactReason.isVisible = false
+                        b.itemSubDubBadges.subDubBadgesRoot.isVisible = false
                         b.itemCompactImage.setImageResource(R.drawable.skeleton_cover_placeholder)
                     } else {
                         b.itemCompactTitle.updateLayoutParams<ViewGroup.MarginLayoutParams> {
@@ -246,6 +247,7 @@ class MediaAdaptor(
                         }
                     }
                     bindCoverCount(b, media, fav)
+                    ani.dantotsu.media.anime.SubDubAvailability.bind(b.itemSubDubBadges, media)
                 }
             }
 
@@ -268,6 +270,7 @@ class MediaAdaptor(
                         media.meanScore,
                     )
                     bindMediaCount(b.itemCompactTotal, b.itemTotal, media, compact = false)
+                    ani.dantotsu.media.anime.SubDubAvailability.bind(b.itemSubDubBadges, media)
                     if (position == mediaList.size - 2 && viewPager != null) viewPager.post {
                         val start = mediaList.size
                         mediaList.addAll(mediaList)
@@ -308,6 +311,7 @@ class MediaAdaptor(
                         media.meanScore,
                     )
                     bindMediaCount(b.itemCompactTotal, b.itemTotal, media, compact = false)
+                    ani.dantotsu.media.anime.SubDubAvailability.bind(b.itemSubDubBadges, media)
                     @SuppressLint("NotifyDataSetChanged")
                     if (position == mediaList.size - 2 && viewPager != null) viewPager.post {
                         val size = mediaList.size
@@ -361,6 +365,7 @@ class MediaAdaptor(
                     )
                     b.itemCompactStatus.text = media.status ?: ""
                     bindMediaCount(b.itemCompactTotal, b.itemTotal, media, compact = true)
+                    ani.dantotsu.media.anime.SubDubAvailability.bind(b.itemSubDubBadges, media)
                     @SuppressLint("NotifyDataSetChanged")
                     if (position == mediaList.size - 2 && viewPager != null) viewPager.post {
                         val size = mediaList.size
