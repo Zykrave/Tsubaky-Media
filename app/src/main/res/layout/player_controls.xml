@@ -125,9 +125,10 @@
                         android:layout_width="48dp"
                         android:layout_height="48dp"
                         android:backgroundTint="#00FFFFFF"
-                        android:src="@drawable/ic_round_source_24"
+                        android:src="@drawable/ic_round_mic_24"
                         app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"
+                        app:tint="#fff"
                         tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
 
                     <ImageButton
