@@ -171,6 +171,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
     private lateinit var binding: ActivityPlayerBinding
     private lateinit var playerView: VideoPlayerView
+    private lateinit var sidePanel: ani.dantotsu.media.anime.player.PlayerSidePanel
     private lateinit var exoPlay: ImageButton
     private lateinit var exoSource: ImageButton
     private lateinit var exoSettings: ImageButton
@@ -429,6 +430,9 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         playerView = binding.playerView
+        sidePanel = ani.dantotsu.media.anime.player.PlayerSidePanel(this, binding.playerSidePanel.root) {
+            hideSystemBars()
+        }
         hideSystemBars()
 
         // Bind Views
@@ -906,19 +910,17 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         var curSpeed = savedIndex.coerceIn(0, speeds.size - 1)
 
         exoSpeed.setOnClickListener {
-            ani.dantotsu.settings.rows.ChoiceSheet.single(
-                context = this,
+            playerView.hideController()
+            sidePanel.openChoices(
                 title = getString(R.string.speed),
                 options = speedsName.map { ani.dantotsu.settings.rows.ChoiceOption(it) },
                 selected = curSpeed,
-                onCancel = { hideSystemBars() },
             ) { i ->
                 PrefManager.setCustomVal("${media.id}_speed", i)
                 val speed = speeds.getOrNull(i) ?: 1f
                 curSpeed = i
                 playerManager.playbackEngine?.setPlaybackSpeed(speed)
                 discordThrottle.onPlaybackSpeedChanged()
-                hideSystemBars()
             }
         }
 
@@ -2601,16 +2603,14 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         var themeSpeed = speeds.indexOf(1f).coerceAtLeast(0)
         exoSpeed.visibility = View.VISIBLE
         exoSpeed.setOnClickListener {
-            ani.dantotsu.settings.rows.ChoiceSheet.single(
-                context = this,
+            playerView.hideController()
+            sidePanel.openChoices(
                 title = getString(R.string.speed),
                 options = speeds.map { ani.dantotsu.settings.rows.ChoiceOption(PlayerDisplayFormat.speed(it)) },
                 selected = themeSpeed,
-                onCancel = { hideSystemBars() },
             ) { i ->
                 themeSpeed = i
                 playerManager.playbackEngine?.setPlaybackSpeed(speeds.getOrNull(i) ?: 1f)
-                hideSystemBars()
             }
         }
 

@@ -4,10 +4,25 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <ani.dantotsu.media.anime.player.VideoPlayerView
-        android:id="@+id/player_view"
+    <LinearLayout
+        android:id="@+id/playerRow"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:orientation="horizontal">
+
+        <ani.dantotsu.media.anime.player.VideoPlayerView
+            android:id="@+id/player_view"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1" />
+
+        <include
+            android:id="@+id/playerSidePanel"
+            layout="@layout/view_player_side_panel"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <include
         android:id="@+id/castScreenView"
