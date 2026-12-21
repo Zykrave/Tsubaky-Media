@@ -93,7 +93,7 @@ class ReleaseTextCharacterizationTest {
     @Test
     fun `parsers return the pinned output for each row shape`() {
         val actual = render()
-        val expected = javaClass.classLoader!!.getResource(EXPECTED)?.readText()
+        val expected = javaClass.classLoader!!.getResource(EXPECTED)?.readText()?.replace("\r\n", "\n")
         if (expected == null || System.getenv("CHARACTERIZATION_WRITE") != null) {
             File("build/characterization-actual.txt").writeText(actual)
         }

@@ -42,10 +42,10 @@ class CunnyUpscalerProvider(
         val chain = super.resolveShaderChain(profileId) ?: return null
         val dir = bundleDir() ?: return null
         val compatDir = File(dir.parentFile, "$ID-gles-compat")
-        val paths = chain.split(":").map { path ->
+        val paths = chain.split(File.pathSeparator).map { path ->
             GlesShaderCompat.derivedCopy(File(path), compatDir)?.absolutePath ?: return null
         }
-        return paths.joinToString(":")
+        return paths.joinToString(File.pathSeparator)
     }
 
     companion object {

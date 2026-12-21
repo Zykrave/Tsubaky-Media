@@ -102,6 +102,6 @@ open class InstalledBundleUpscalerProvider(
         val files = manifest.profiles[profileId] ?: return null
         val paths = files.mapNotNull { UpscalerBundleInstaller.installedShaderPath(dir, it) }
         if (paths.size != files.size) return null // fail closed on any missing file
-        return paths.joinToString(":")
+        return paths.joinToString(File.pathSeparator)
     }
 }

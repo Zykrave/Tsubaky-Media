@@ -265,13 +265,8 @@ android {
     flavorDimensions += "store"
 
     productFlavors {
-        // No versionNameSuffix on either flavor; the flavor distinction lives
-        // in BuildConfig.FLAVOR, packaged features, and asset filenames.
-        // The fdroid flavor is our internal degoogled build (built and
-        // distributed by us, not official F-Droid infrastructure).
-        create("fdroid") {
-            dimension = "store"
-        }
+        // No versionNameSuffix on flavor; keep the google flavor name so
+        // existing src/google source set, dependencies, and asset filenames stay intact.
         create("google") {
             dimension = "store"
             isDefault = true
@@ -300,57 +295,15 @@ android {
     }
 
     buildTypes {
-        create("alpha") {
-            applicationIdSuffix = ".beta"
-            versionNameSuffix = "+$devBuildId"
-            buildConfigField("String", "EDITOTSU_BUILD_ID", "\"$devBuildId\"")
-            resValue("string", "app_build_label", "Editotsu α")
-            manifestPlaceholders["icon_placeholder"] = "@mipmap/ic_launcher_alpha"
-            manifestPlaceholders["icon_placeholder_round"] = "@mipmap/ic_launcher_alpha_round"
-            isDebuggable = true
-            isJniDebuggable = true
-            isMinifyEnabled = false
-            isShrinkResources = false
-            isDefault = true
-            signingConfig = releaseSigningConfig
-        }
-
-        // Public pre-releases: release-quality build with the beta application
-        // identity (ani.editotsu.beta), so betas coexist with stable Editotsu.
-        // Official beta builds pass no build label: plain versionName, no build ID.
-        create("beta") {
-            applicationIdSuffix = ".beta"
-            if (testBuildId.isNotEmpty()) versionNameSuffix = "+$testBuildId"
-            buildConfigField("String", "EDITOTSU_BUILD_ID", "\"$testBuildId\"")
-            // Alpha versions (x.y.z-alphaNN) ship through this build type too: same
-            // package, so they update betas in place, but with the alpha name and icon.
-            val alphaVersion = editotsuVersion.contains("-alpha")
-            resValue("string", "app_build_label", if (alphaVersion) "Editotsu α" else "Editotsu β")
-            val channelIcon = if (alphaVersion) "ic_launcher_alpha" else "ic_launcher_beta"
-            manifestPlaceholders["icon_placeholder"] = "@mipmap/$channelIcon"
-            manifestPlaceholders["icon_placeholder_round"] = "@mipmap/${channelIcon}_round"
-            isDebuggable = false
-            isJniDebuggable = false
-            isMinifyEnabled = true
-            isShrinkResources = true
-            signingConfig = releaseSigningConfig
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-        }
-
         getByName("debug") {
-            applicationIdSuffix = ".beta"
+            applicationIdSuffix = ".debug"
             versionNameSuffix = "+$devBuildId"
             buildConfigField("String", "EDITOTSU_BUILD_ID", "\"$devBuildId\"")
-            // same channel mark as the signed build of this version
-            val alphaVersion = editotsuVersion.contains("-alpha")
-            resValue("string", "app_build_label", if (alphaVersion) "Editotsu α" else "Editotsu β")
-            val channelIcon = if (alphaVersion) "ic_launcher_alpha" else "ic_launcher_beta"
-            manifestPlaceholders["icon_placeholder"] = "@mipmap/$channelIcon"
-            manifestPlaceholders["icon_placeholder_round"] = "@mipmap/${channelIcon}_round"
-            isDebuggable = false
+            resValue("string", "app_build_label", "Editotsu")
+            manifestPlaceholders["icon_placeholder"] = "@mipmap/ic_launcher"
+            manifestPlaceholders["icon_placeholder_round"] = "@mipmap/ic_launcher_round"
+            isDebuggable = true
+            isDefault = true
         }
 
         getByName("release") {
@@ -369,15 +322,6 @@ android {
                 "proguard-rules.pro"
             )
         }
-    }
-
-    // Alpha versions are built with the beta build type (see above), so they would
-    // take src/beta/res: the amber splash, which is also the home and settings logo.
-    // Give them the alpha resources (red splash, "Editotsu α" app_name) instead.
-    if (editotsuVersion.contains("-alpha")) {
-        sourceSets.getByName("beta").res.setSrcDirs(listOf("src/alpha/res"))
-        // debug builds of an alpha version get the same mark as the signed build
-        sourceSets.getByName("debug").res.setSrcDirs(listOf("src/alpha/res"))
     }
 
     buildFeatures {

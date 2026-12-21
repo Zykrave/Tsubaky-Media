@@ -301,8 +301,8 @@ class UpscalerPipelineTest {
         val resolved = VideoPipelineResolver.resolve(config, provider)
 
         assertTrue(resolved.upscalerActive)
-        assertEquals(dir.resolve("fast.glsl").absolutePath, resolved.glslShaderChain.split(":")[0])
-        assertEquals(dir.resolve("fast_b.glsl").absolutePath, resolved.glslShaderChain.split(":")[1])
+        assertEquals(dir.resolve("fast.glsl").absolutePath, resolved.glslShaderChain.split(File.pathSeparator)[0])
+        assertEquals(dir.resolve("fast_b.glsl").absolutePath, resolved.glslShaderChain.split(File.pathSeparator)[1])
     }
 
     /** CP2 amendment tests #3/#9: missing bundle / unknown profile resolve fail-closed. */
@@ -469,7 +469,7 @@ class UpscalerPipelineTest {
                 File(installedDir, "fast.glsl").absolutePath,
                 File(installedDir, "aux.glsl").absolutePath
             ),
-            chain.split(":")
+            chain.split(File.pathSeparator)
         )
     }
 
