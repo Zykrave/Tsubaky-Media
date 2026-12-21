@@ -272,11 +272,11 @@
         <item name="colorOnSurfaceInverse">@color/md_theme_dark_8_inverseOnSurface</item>
         <item name="colorSurfaceInverse">@color/md_theme_dark_8_inverseSurface</item>
         <item name="colorPrimaryInverse">@color/md_theme_dark_8_inversePrimary</item>
-        <item name="colorSurfaceContainerLowest">#0F1111</item>
-        <item name="colorSurfaceContainerLow">#1F2424</item>
-        <item name="colorSurfaceContainer">#222828</item>
-        <item name="colorSurfaceContainerHigh">#262E2D</item>
-        <item name="colorSurfaceContainerHighest">#2B3433</item>
+        <item name="colorSurfaceContainerLowest">#13110E</item>
+        <item name="colorSurfaceContainerLow">#1F1C18</item>
+        <item name="colorSurfaceContainer">#1F1C18</item>
+        <item name="colorSurfaceContainerHigh">#26221D</item>
+        <item name="colorSurfaceContainerHighest">#26221D</item>
     </style>
 
     <style name="Theme.Dantotsu.Oriax" parent="Theme.Base">
@@ -485,16 +485,18 @@
     <style name="Theme.Dantotsu.OceanOLED" parent="Theme.Dantotsu.Ocean">
         <item name="android:colorBackground">@color/darkest_Black</item>
         <item name="colorSurface">@color/darkest_Black</item>
-        <item name="colorSurfaceVariant">#1D2625</item>
+        <item name="colorSurfaceVariant">#14120F</item>
+        <item name="colorOnSurfaceVariant">#A39A8B</item>
+        <item name="colorOutline">#26231E</item>
         <item name="colorError">#FF6B6B</item>
         <item name="colorOnError">#2B0608</item>
         <item name="colorErrorContainer">#3B1215</item>
         <item name="colorOnErrorContainer">#FF9A9A</item>
         <item name="colorSurfaceContainerLowest">#000000</item>
-        <item name="colorSurfaceContainerLow">#0A0D0D</item>
-        <item name="colorSurfaceContainer">#101414</item>
-        <item name="colorSurfaceContainerHigh">#161D1D</item>
-        <item name="colorSurfaceContainerHighest">#1D2625</item>
+        <item name="colorSurfaceContainerLow">#0B0A09</item>
+        <item name="colorSurfaceContainer">#0B0A09</item>
+        <item name="colorSurfaceContainerHigh">#14120F</item>
+        <item name="colorSurfaceContainerHighest">#14120F</item>
     </style>
 
 </resources>

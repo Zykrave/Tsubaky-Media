@@ -108,7 +108,11 @@ object ThemeSwatchPicker {
     }
 
     internal fun presetDisplayName(theme: ThemeManager.Companion.Theme): String =
-        theme.theme.substring(0, 1) + theme.theme.substring(1).lowercase()
+        if (theme == ThemeManager.Companion.Theme.OCEAN) {
+            "Cream Ink"
+        } else {
+            theme.theme.substring(0, 1) + theme.theme.substring(1).lowercase()
+        }
 
     private fun optionLabel(context: Context, option: Option, short: Boolean = false): String = when (option) {
         Option.MaterialYou -> context.getString(R.string.use_material_you)

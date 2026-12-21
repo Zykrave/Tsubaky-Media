@@ -346,10 +346,10 @@
         <item name="colorSurfaceInverse">@color/md_theme_light_8_inverseSurface</item>
         <item name="colorPrimaryInverse">@color/md_theme_light_8_inversePrimary</item>
         <item name="colorSurfaceContainerLowest">#FFFFFF</item>
-        <item name="colorSurfaceContainerLow">#F1F5F3</item>
-        <item name="colorSurfaceContainer">#ECF1EF</item>
-        <item name="colorSurfaceContainerHigh">#E5EBE9</item>
-        <item name="colorSurfaceContainerHighest">#DEE5E3</item>
+        <item name="colorSurfaceContainerLow">#F2EBDD</item>
+        <item name="colorSurfaceContainer">#F9F4EA</item>
+        <item name="colorSurfaceContainerHigh">#FBF8F1</item>
+        <item name="colorSurfaceContainerHighest">#FBF8F1</item>
     </style>
 
     <style name="Theme.Dantotsu.Oriax" parent="Theme.Base">
