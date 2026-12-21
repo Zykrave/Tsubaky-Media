@@ -1117,7 +1117,7 @@
     <string name="comments_button">Enable comments</string>
     <string name="comments_button_desc">Sends your AniList login token, username and avatar to api.dantotsu.app, run by the Dantotsu project</string>
     <string name="comments_off_title">Comments are off</string>
-    <string name="comments_off_info">Turning them on sends your AniList login token, username and avatar to api.dantotsu.app, a server run by the Dantotsu project, not by Editotsu.</string>
+    <string name="comments_off_info">Turning them on sends your AniList login token, username and avatar to api.dantotsu.app, a server run by the Dantotsu project, not by Tsubaky.</string>
     <string name="comments_enable">Turn on comments</string>
     <string name="stable_release_title">Stable release %1$s</string>
     <string name="stable_release_info">Tsubaky %1$s is a stable release (`com.zykrave.tsubaky`).</string>

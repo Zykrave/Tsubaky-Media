@@ -3,14 +3,20 @@ package ani.dantotsu.connections.github
 import ani.dantotsu.settings.Developer
 
 /**
- * The people behind the app. A fixed list: Editotsu's maintainer, then the authors of
- * Dantotsu, the app Editotsu is built on. No network request, so the list cannot fail
- * to load.
+ * The people behind the app. A fixed list: Tsubaky's maintainer, then Editotsu's
+ * maintainer and the authors of Dantotsu, the upstream projects Tsubaky is built on.
+ * No network request, so the list cannot fail to load.
  */
 class Contributors {
 
     fun getContributors(): Array<Developer> = arrayOf(
-        github("patrykjaki", "patrykjaki", "Editotsu maintainer"),
+        Developer(
+            "Zykrave",
+            "https://github.com/Zykrave.png",
+            "Tsubaky maintainer",
+            "https://github.com/Zykrave/Tsubaky-Media",
+        ),
+        github("patrykjaki", "patrykjaki", "Editotsu: maintainer"),
         github("rebelonion", "rebelonion", "Dantotsu: author and maintainer"),
         github("aayush262", "aayush2622", "Dantotsu: developer"),
         github("sneazy-ibo", "sneazy-ibo", "Dantotsu: contributor"),
