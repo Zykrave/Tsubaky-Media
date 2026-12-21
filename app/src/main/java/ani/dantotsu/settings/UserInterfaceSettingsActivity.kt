@@ -135,6 +135,8 @@ object AppearanceScreen : SettingsScreen("appearance", R.string.settings_appeara
             segmentedRow(PrefName.DefaultStartUpTab, R.string.startUpTab, R.drawable.ic_round_home_24,
                 listOf(textSegment(R.string.anime), textSegment(R.string.home), textSegment(R.string.manga)),
                 onChange = { host, _ -> initActivity(host.activity) }),
+            switchRow(PrefName.ShowMangaTab, R.string.show_manga_tab, R.string.show_manga_tab_desc,
+                R.drawable.ic_round_import_contacts_24),
             switchRow(PrefName.ContinueMedia, R.string.always_continue_content, R.string.always_continue_content_desc,
                 R.drawable.ic_round_play_arrow_24),
             switchRow(PrefName.RecentlyListOnly, R.string.recentlyListOnly, R.string.recentlyListOnly_desc,

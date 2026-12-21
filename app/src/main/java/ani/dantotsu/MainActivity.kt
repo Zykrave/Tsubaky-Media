@@ -257,12 +257,16 @@ class MainActivity : AppCompatActivity() {
             mainViewPager.setPageTransformer(null)
             if (seenAccountVersion != accountVersion) whenShown(::reloadTabs)
             val offlineNow: Boolean = PrefManager.getVal(PrefName.OfflineMode)
-            if (offlineNow && selectedOption == 3) selectedOption = 1
+            val showMangaTab: Boolean = PrefManager.getVal(PrefName.ShowMangaTab)
+            selectedOption = ani.dantotsu.others.ExpressiveNavPill.resolveVisiblePagerIndex(
+                selectedOption, showMangaTab, offlineNow
+            )
             // Warm up sibling tabs after startup so switching tabs is instant.
             mainViewPager.postDelayed({
                 mainViewPager.offscreenPageLimit = if (PrefManager.getVal(PrefName.OfflineMode)) 2 else 3
             }, 1500)
             navbar.setOffline(offlineNow)
+            navbar.setShowMangaTab(showMangaTab)
             navbar.setIncognito(PrefManager.getVal(PrefName.Incognito))
             navbar.setSelectedPagerIndex(selectedOption, animate = false)
             statusBarOverArtwork(if (offlineNow) false else artworkUnderStatusBar.getOrElse(selectedOption) { false })
@@ -287,6 +291,14 @@ class MainActivity : AppCompatActivity() {
             }
             PrefManager.getLiveVal(PrefName.Incognito, false).observe(this) {
                 navbar.setIncognito(it == true)
+            }
+            PrefManager.getLiveVal(PrefName.ShowMangaTab, true).observe(this) { show ->
+                val visible = show != false
+                navbar.setShowMangaTab(visible)
+                if (!visible && selectedOption == 2) {
+                    switchToTab(1)
+                    navbar.setSelectedPagerIndex(1, animate = false)
+                }
             }
             if (mainViewPager.currentItem != selectedOption) {
                 mainViewPager.post {
@@ -425,9 +437,16 @@ class MainActivity : AppCompatActivity() {
         // After super: fragments can only be swapped once the activity has started again.
         super.onStart()
         if (::binding.isInitialized) {
-            binding.includedNavbar.navbar.setOffline(PrefManager.getVal(PrefName.OfflineMode))
+            val offline = PrefManager.getVal<Boolean>(PrefName.OfflineMode)
+            val showManga = PrefManager.getVal<Boolean>(PrefName.ShowMangaTab)
+            binding.includedNavbar.navbar.setOffline(offline)
+            binding.includedNavbar.navbar.setShowMangaTab(showManga)
             binding.includedNavbar.navbar.setIncognito(PrefManager.getVal(PrefName.Incognito))
             binding.includedNavbar.navbar.refreshAccount()
+            if (!showManga && selectedOption == 2) {
+                switchToTab(1)
+                binding.includedNavbar.navbar.setSelectedPagerIndex(1, animate = false)
+            }
         }
         if (seenAccountVersion != accountVersion) reloadTabs()
     }
@@ -435,9 +454,14 @@ class MainActivity : AppCompatActivity() {
     private fun switchToTab(newIndex: Int) {
         val navbar = binding.includedNavbar.navbar
         val mainViewPager = binding.viewpager
+        val offline = PrefManager.getVal<Boolean>(PrefName.OfflineMode)
+        val showManga = PrefManager.getVal<Boolean>(PrefName.ShowMangaTab)
+        val target = ani.dantotsu.others.ExpressiveNavPill.resolveVisiblePagerIndex(
+            newIndex, showManga, offline
+        )
         navbar.animate().translationZ(12f).setDuration(200).start()
-        selectedOption = newIndex
-        mainViewPager.setCurrentItem(newIndex, false)
+        selectedOption = target
+        mainViewPager.setCurrentItem(target, false)
         if (animatorsEnabled(this)) {
             mainViewPager.animate().cancel()
             mainViewPager.alpha = 0.86f
@@ -449,8 +473,7 @@ class MainActivity : AppCompatActivity() {
                 .setInterpolator(FastOutSlowInInterpolator())
                 .start()
         }
-        val offline = PrefManager.getVal<Boolean>(PrefName.OfflineMode)
-        statusBarOverArtwork(if (offline) false else artworkUnderStatusBar.getOrElse(newIndex) { false })
+        statusBarOverArtwork(if (offline) false else artworkUnderStatusBar.getOrElse(target) { false })
     }
 
     private var extensionUpdateDismissRunnable: Runnable? = null
@@ -590,9 +613,13 @@ class MainActivity : AppCompatActivity() {
         // The tabs keep their lists in activity-scoped models; drop them so the new tabs load again.
         viewModelStore.clear()
         val offline = PrefManager.getVal<Boolean>(PrefName.OfflineMode)
-        val target = if (offline && current == 3) 1 else current
+        val showManga = PrefManager.getVal<Boolean>(PrefName.ShowMangaTab)
+        val target = ani.dantotsu.others.ExpressiveNavPill.resolveVisiblePagerIndex(
+            current, showManga, offline
+        )
         selectedOption = target
         binding.includedNavbar.navbar.setOffline(offline)
+        binding.includedNavbar.navbar.setShowMangaTab(showManga)
         binding.includedNavbar.navbar.setSelectedPagerIndex(target, animate = false)
         binding.includedNavbar.navbar.refreshAccount()
         statusBarOverArtwork(if (offline) false else artworkUnderStatusBar.getOrElse(target) { false })

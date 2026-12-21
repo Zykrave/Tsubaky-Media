@@ -9,17 +9,21 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.animation.doOnEnd
 import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.core.widget.ImageViewCompat
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import ani.dantotsu.R
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.mal.MAL
@@ -46,6 +50,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
 
     private data class TabSlot(val container: View, val icon: ImageView, val label: TextView)
 
+    private val navPillRow: View
     private val indicator: View
     private val tabs: List<TabSlot>
     private val profileSlot: View
@@ -58,9 +63,11 @@ class ExpressiveNavPill @JvmOverloads constructor(
     private var selectedSlot: Int = SLOT_HOME
     private var displayedSlot: Int = SLOT_HOME
     private var offlineMode: Boolean = false
+    private var showMangaTab: Boolean = true
     private var incognitoOn: Boolean = false
     private var hasAvatarPhoto: Boolean = false
     private var indicatorSpring: SpringAnimation? = null
+    private var widthAnimator: android.animation.ValueAnimator? = null
 
     private var downX = 0f
     private var downY = 0f
@@ -79,6 +86,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
         val d = resources.displayMetrics.density
         elevation = 6f * d
 
+        navPillRow = findViewById(R.id.navPillRow)
         indicator = findViewById(R.id.navPillIndicator)
         tabs = listOf(
             TabSlot(findViewById(R.id.navTabAnimeSlot), findViewById(R.id.navTabAnime), findViewById(R.id.navTabAnimeLabel)),
@@ -102,7 +110,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
 
         tabs.forEachIndexed { slot, tab ->
             tab.container.setOnClickListener {
-                if (slot == SLOT_SEARCH && offlineMode) return@setOnClickListener
+                if (!isSlotEnabled(slot, showMangaTab, offlineMode)) return@setOnClickListener
                 ViewCompat.performHapticFeedback(tab.container, HapticFeedbackConstantsCompat.CLOCK_TICK)
                 if (selectedSlot == slot) {
                     popTap(tab.label)
@@ -127,6 +135,13 @@ class ExpressiveNavPill @JvmOverloads constructor(
         applyTabStates(activeSlot = selectedSlot, animate = false)
         applyAvatarAppearance()
         doOnLayout { moveIndicatorToSlot(selectedSlot, animate = false) }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (!scrubbing && indicatorSpring?.isRunning != true && widthAnimator?.isRunning != true) {
+            moveIndicatorToSlot(selectedSlot, animate = false)
+        }
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -176,18 +191,25 @@ class ExpressiveNavPill @JvmOverloads constructor(
     }
 
     private fun updateScrub(x: Float) {
-        val firstCenter = slotCenterX(0)
-        val lastCenter = slotCenterX(allSlots.lastIndex)
+        val visibleIndices = allSlots.indices.filter { allSlots[it].isVisible }
+        val firstVisible = visibleIndices.firstOrNull() ?: 0
+        val lastVisible = visibleIndices.lastOrNull() ?: allSlots.lastIndex
+        val firstCenter = slotCenterX(firstVisible)
+        val lastCenter = slotCenterX(lastVisible)
         val clampedCenter = x.coerceIn(firstCenter, lastCenter)
         val indicatorCenterAtRest = indicator.left + indicator.width * 0.5f
         indicator.translationX = clampedCenter - indicatorCenterAtRest
 
-        val slot = slotIndexForX(x, allSlots.map { it.left.toFloat() to it.right.toFloat() })
+        val slot = slotIndexForX(
+            x,
+            allSlots.map { (navPillRow.left + it.left).toFloat() to (navPillRow.left + it.right).toFloat() },
+            visibleIndices.toSet()
+        )
         if (slot != hoveredSlot) {
             hoveredSlot = slot
             ViewCompat.performHapticFeedback(this, HapticFeedbackConstantsCompat.CLOCK_TICK)
             val anim = animatorsEnabled(context)
-            val activeTab = if (slot in 0..tabs.lastIndex && !(slot == SLOT_SEARCH && offlineMode)) slot else -1
+            val activeTab = if (slot in 0..tabs.lastIndex && isSlotEnabled(slot, showMangaTab, offlineMode)) slot else -1
             applyTabStates(activeSlot = activeTab, animate = anim)
             setActionHover(avatarView, hovered = slot == SLOT_PROFILE, animate = anim)
         }
@@ -209,7 +231,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
             return
         }
         when {
-            target in 0..tabs.lastIndex && !(target == SLOT_SEARCH && offlineMode) -> {
+            target in 0..tabs.lastIndex && isSlotEnabled(target, showMangaTab, offlineMode) -> {
                 val changed = selectedSlot != target
                 selectedSlot = target
                 applyTabStates(activeSlot = target, animate = anim)
@@ -246,7 +268,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
 
     private fun slotCenterX(slot: Int): Float {
         val v = allSlots[slot]
-        return (v.left + v.right) * 0.5f
+        return navPillRow.left + (v.left + v.right) * 0.5f
     }
 
     private fun applyThemeSurface(d: Float) {
@@ -287,7 +309,8 @@ class ExpressiveNavPill @JvmOverloads constructor(
     }
 
     private fun selectSlot(slot: Int, animate: Boolean, notify: Boolean) {
-        val clamped = slot.coerceIn(0, tabs.lastIndex)
+        val raw = slot.coerceIn(0, tabs.lastIndex)
+        val clamped = if (!showMangaTab && raw == SLOT_MANGA) SLOT_HOME else raw
         val changed = selectedSlot != clamped
         selectedSlot = clamped
         val shouldAnimate = animate && changed && isLaidOut && animatorsEnabled(context)
@@ -299,7 +322,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
 
     private fun moveIndicatorToSlot(slot: Int, animate: Boolean) {
         val targetView = tabs[slot].container
-        val targetX = (targetView.left - indicator.left).toFloat()
+        val targetX = (navPillRow.left + targetView.left - indicator.left).toFloat()
         indicatorSpring?.cancel()
         if (!animate) {
             indicator.translationX = targetX
@@ -352,6 +375,66 @@ class ExpressiveNavPill @JvmOverloads constructor(
         refreshAccount()
     }
 
+    fun calculateDesiredWidth(showManga: Boolean = showMangaTab): Int {
+        var width = navPillRow.paddingLeft + navPillRow.paddingRight
+        var first = true
+        allSlots.forEachIndexed { idx, slot ->
+            val isVisible = if (idx == SLOT_MANGA) showManga else slot.isVisible
+            if (isVisible) {
+                val lp = slot.layoutParams as? ViewGroup.MarginLayoutParams
+                val slotWidth = if (slot.width > 0) slot.width else lp?.width ?: 0
+                val marginStart = if (first) 0 else (lp?.marginStart ?: 0)
+                width += slotWidth + marginStart
+                first = false
+            }
+        }
+        return width
+    }
+
+    fun setShowMangaTab(show: Boolean) {
+        val changed = showMangaTab != show
+        val startWidth = width
+        showMangaTab = show
+        val mangaSlot = tabs[SLOT_MANGA].container
+        mangaSlot.isVisible = show
+        mangaSlot.isEnabled = show
+        if (!show && selectedSlot == SLOT_MANGA) {
+            selectedSlot = SLOT_HOME
+            applyTabStates(activeSlot = SLOT_HOME, animate = false)
+        }
+        if (changed) {
+            val shouldAnimate = isLaidOut && animatorsEnabled(context)
+            val targetWidth = calculateDesiredWidth(show)
+            if (shouldAnimate && startWidth > 0 && targetWidth > 0 && startWidth != targetWidth) {
+                animatePillWidth(startWidth, targetWidth)
+            } else {
+                updateLayoutParams<ViewGroup.LayoutParams> { width = ViewGroup.LayoutParams.WRAP_CONTENT }
+                requestLayout()
+                doOnLayout { moveIndicatorToSlot(selectedSlot, animate = false) }
+            }
+        }
+    }
+
+    private fun animatePillWidth(startWidth: Int, targetWidth: Int) {
+        widthAnimator?.cancel()
+        widthAnimator = android.animation.ValueAnimator.ofInt(startWidth, targetWidth).apply {
+            duration = 250L
+            interpolator = FastOutSlowInInterpolator()
+            addUpdateListener { anim ->
+                val w = anim.animatedValue as Int
+                updateLayoutParams<ViewGroup.LayoutParams> { width = w }
+                requestLayout()
+                moveIndicatorToSlot(selectedSlot, animate = false)
+            }
+            doOnEnd {
+                updateLayoutParams<ViewGroup.LayoutParams> { width = ViewGroup.LayoutParams.WRAP_CONTENT }
+                requestLayout()
+                doOnLayout { moveIndicatorToSlot(selectedSlot, animate = false) }
+            }
+            start()
+        }
+    }
+
     fun setIncognito(on: Boolean) {
         if (incognitoOn == on) return
         incognitoOn = on
@@ -402,7 +485,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
         const val SLOT_SEARCH = 3
         const val SLOT_PROFILE = 4
 
-        /** Maps ViewPager2 page index (0=Anime, 1=Home, 2=Manga, 3=Search) to pill slot. */
+        /** Maps ViewPager2 page index (0 = Anime, 1 = Home, 2 = Manga, 3 = Search) to pill slot. */
         fun slotForPager(pagerIndex: Int): Int = when (pagerIndex) {
             0 -> SLOT_ANIME
             2 -> SLOT_MANGA
@@ -418,12 +501,31 @@ class ExpressiveNavPill @JvmOverloads constructor(
             else -> 1
         }
 
+        /** Resolves a ViewPager2 tab index to a safe visible tab when Manga is hidden or offline. */
+        fun resolveVisiblePagerIndex(pagerIndex: Int, showMangaTab: Boolean, offline: Boolean = false): Int = when {
+            !showMangaTab && pagerIndex == 2 -> 1
+            offline && pagerIndex == 3 -> 1
+            else -> pagerIndex
+        }
+
+        /** Whether a pill slot can be tapped or scrubbed to in the current navigation configuration. */
+        fun isSlotEnabled(slot: Int, showMangaTab: Boolean, offline: Boolean): Boolean = when (slot) {
+            SLOT_MANGA -> showMangaTab
+            SLOT_SEARCH -> !offline
+            else -> true
+        }
+
         /** Nearest slot index for a horizontal touch position across [slotBounds] (left to right). */
-        internal fun slotIndexForX(x: Float, slotBounds: List<Pair<Float, Float>>): Int {
+        internal fun slotIndexForX(
+            x: Float,
+            slotBounds: List<Pair<Float, Float>>,
+            visibleIndices: Set<Int> = slotBounds.indices.toSet()
+        ): Int {
             if (slotBounds.isEmpty()) return 0
-            var best = 0
+            var best = visibleIndices.firstOrNull() ?: 0
             var bestDist = Float.MAX_VALUE
             slotBounds.forEachIndexed { idx, (l, r) ->
+                if (idx !in visibleIndices) return@forEachIndexed
                 val center = (l + r) * 0.5f
                 val dist = abs(x - center)
                 if (dist < bestDist) {

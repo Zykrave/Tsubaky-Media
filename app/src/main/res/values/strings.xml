@@ -581,6 +581,8 @@
     </string-array>
 
     <string name="startUpTab">Default startup tab</string>
+    <string name="show_manga_tab">Show Manga Tab</string>
+    <string name="show_manga_tab_desc">Show or hide the Manga tab in the main navigation.</string>
     <string name="small_view">Small view in trending shows</string>
     <string name="animations">Animations</string>
     <string name="banner_animations">Banner animations</string>
