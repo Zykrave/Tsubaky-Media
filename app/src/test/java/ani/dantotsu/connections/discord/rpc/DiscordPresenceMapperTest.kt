@@ -46,7 +46,7 @@ class DiscordPresenceMapperTest {
             DiscordPresenceMapper.ANIME_SMALL_TEXT, null, null, emptyList(),
         )
         assertEquals("logo", a.smallImageKey)
-        assertEquals("Watching on Editotsu", a.smallImageText)
+        assertEquals("Watching on Tsubaky", a.smallImageText)
 
         val m = DiscordPresenceMapper.mangaPresence(
             "M", "d", "s", null, "M",
@@ -54,7 +54,7 @@ class DiscordPresenceMapperTest {
             DiscordPresenceMapper.MANGA_SMALL_TEXT, emptyList(),
         )
         assertEquals("logo_manga", m.smallImageKey)
-        assertEquals("Reading on Editotsu", m.smallImageText)
+        assertEquals("Reading on Tsubaky", m.smallImageText)
     }
 
     @Test
@@ -76,7 +76,7 @@ class DiscordPresenceMapperTest {
             DiscordPresenceMapper.ANIME_PAUSED_SMALL_TEXT, null, null, emptyList(),
         )
         assertEquals("logo_paused_big", p.smallImageKey)
-        assertEquals("Paused on Editotsu", p.smallImageText)
+        assertEquals("Paused on Tsubaky", p.smallImageText)
     }
 
     @Test

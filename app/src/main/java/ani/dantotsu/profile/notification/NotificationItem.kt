@@ -262,7 +262,7 @@ class NotificationItem(
                 binding.notificationCoverContainer.isVisible = false
                 binding.notificationCoverUserContainer.isVisible = true
                 if (commentNotification) {
-                    binding.notificationCoverUser.setImageResource(R.drawable.ic_dantotsu_round)
+                    binding.notificationCoverUser.setImageResource(R.drawable.ic_tsubaky_round)
                     binding.notificationCoverUser.scaleX = 1.4f
                     binding.notificationCoverUser.scaleY = 1.4f
                 } else {

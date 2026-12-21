@@ -1,19 +1,19 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en-rUS">
 
-    <string name="repo" translatable="false">patrykjaki/editotsu</string>
+    <string name="repo" translatable="false">Zykrave/Tsubaky-Media</string>
     <string name="preference_file_key" translatable="false">dantotsuprefs</string>
 
-    <string name="app_name" translatable="false">Editotsu</string>
+    <string name="app_name" translatable="false">Tsubaky</string>
     <string name="slogan">The MPV-powered anime &amp; manga client for Android.</string>
 
 
     <string name="account_login">Login</string>
     <string name="logout">Logout</string>
 
-    <string name="dantotsu" translatable="false">https://github.com/patrykjaki/editotsu</string>
-    <string name="github" translatable="false">https://github.com/patrykjaki/editotsu</string>
+    <string name="dantotsu" translatable="false">https://github.com/Zykrave/Tsubaky-Media</string>
+    <string name="github" translatable="false">https://github.com/Zykrave/Tsubaky-Media</string>
     <string name="github_name" translatable="false">GitHub</string>
-    <string name="coffee" translatable="false">https://github.com/sponsors/rebelonion</string>
+    <string name="coffee" translatable="false">https://www.patreon.com/Zykrave/membership</string>
 
     <string name="anilist_link">https://anilist.co/user/%1$s/</string>
     <string name="myanilist_link">https://myanimelist.net/profile/%1$s/</string>
@@ -456,15 +456,15 @@
     <string name="ui_settings">UI settings</string>
     <string name="about">About</string>
     <string name="links">Links</string>
-    <string name="desc">Editotsu is a fork of Dantotsu for tracking anime and manga with AniList and MyAnimeList, with an mpv player, AnimeThemes support, and third-party extensions.</string>
+    <string name="desc">Tsubaky is a fork of Editotsu (built on Dantotsu) for tracking anime and manga with AniList and MyAnimeList, with an mpv player, AnimeThemes support, and third-party extensions.</string>
     <string name="devs">Developers/helpers</string>
     <string name="disclaimer">Disclaimer</string>
     <string name="full_disclaimer">
-         - Editotsu by itself only provides an anime and manga tracker and does not provide any anime or manga streaming or downloading capabilities.
-        \n\n - Editotsu or any of its developer/staff don\'t host any of the content found inside Editotsu. Any and all images and anime/manga information found in the app are taken from various public APIs (AniList, MyAnimeList, Kitsu).
-        \n\n - Furthermore, all of the anime/manga links found in Editotsu are taken from various 3rd party plugins and have no affiliation with Editotsu or its staff.
-        \n\n - Editotsu or it\'s owners aren\'t liable for any misuse of any of the contents found inside or outside of the app and cannot be held accountable for the distribution of any of the contents found inside the app.
-        \n\n - By using Editotsu, you comply to the fact that the developer of the app is not responsible for any of the contents found in the app. You also agree to the fact that you may not use Editotsu to download or stream any copyrighted content.
+         - Tsubaky by itself only provides an anime and manga tracker and does not provide any anime or manga streaming or downloading capabilities.
+        \n\n - Tsubaky or any of its developer/staff don\'t host any of the content found inside Tsubaky. Any and all images and anime/manga information found in the app are taken from various public APIs (AniList, MyAnimeList, Kitsu).
+        \n\n - Furthermore, all of the anime/manga links found in Tsubaky are taken from various 3rd party plugins and have no affiliation with Tsubaky or its staff.
+        \n\n - Tsubaky or it\'s owners aren\'t liable for any misuse of any of the contents found inside or outside of the app and cannot be held accountable for the distribution of any of the contents found inside the app.
+        \n\n - By using Tsubaky, you comply to the fact that the developer of the app is not responsible for any of the contents found in the app. You also agree to the fact that you may not use Tsubaky to download or stream any copyrighted content.
         \n\n - If the internet infringement issues are involved, please contact the source website. The developer does not assume any legal responsibility.
     </string>
     <string name="version_current">Version %1$s</string>
@@ -517,8 +517,8 @@
     <string name="subtitle_styling">Subtitle styling</string>
     <string name="download_manager_external_desc">Hands the link to %1$s; the app must be installed.</string>
     <string name="subtitle_styling_automatic">Automatic by source</string>
-    <string name="subtitle_styling_automatic_desc">Uses Editotsu\'s subtitle appearance for online streams and preserves original ASS styling for torrents, downloads and local media.</string>
-    <string name="subtitle_styling_editotsu">Editotsu style</string>
+    <string name="subtitle_styling_automatic_desc">Uses Tsubaky\'s subtitle appearance for online streams and preserves original ASS styling for torrents, downloads and local media.</string>
+    <string name="subtitle_styling_editotsu">Tsubaky style</string>
     <string name="subtitle_styling_editotsu_desc">Uses your configured font, size, colors and outline.</string>
     <string name="subtitle_styling_source">Source style</string>
     <string name="subtitle_styling_source_desc">Preserves subtitle-provided ASS/SSA fonts, positioning and effects.</string>
@@ -646,9 +646,9 @@
     <string name="other">Other</string>
     <string name="total_repeats">Total repeats</string>
     <string name="custom_lists">Custom lists</string>
-    <string name="donate_desc">Editotsu is built on Dantotsu.\nWant to support its original author, rebelonion?</string>
+    <string name="donate_desc">Enjoying Tsubaky?\nSupport ongoing development on Patreon: https://www.patreon.com/Zykrave/membership</string>
     <string name="donate_goal">No donation goal atm</string>
-    <string name="sponsor_dantotsu_author">Sponsor Dantotsu\'s author on GitHub</string>
+    <string name="sponsor_dantotsu_author">Support Tsubaky on Patreon</string>
     <string name="filter">Filter</string>
     <string name="filter_on_list">List filter</string>
     <string name="filter_on_list_all">All</string>
@@ -706,7 +706,7 @@
     <string name="anilist">AniList</string>
     <string name="account_help">How does this work\?</string>
     <string name="full_account_help">
-        Editotsu keeps your list on AniList. With MyAnimeList logged in as well, every change you make here is sent to both:
+        Tsubaky keeps your list on AniList. With MyAnimeList logged in as well, every change you make here is sent to both:
         \n- adding a title
         \n- editing status, progress or score
         \n- removing a title
@@ -726,7 +726,7 @@
     <string name="checking_subscriptions">Notification for checking subscriptions</string>
     <string name="subscriptions_checking_time_s">Subscriptions update frequency: %1$s</string>
     <string name="subscriptions_checking_time">Subscriptions update frequency</string>
-    <string name="subscriptions_info">Amount of time for Editotsu to periodically check for new Episodes/Chapters\n(Less time will cause more battery consumption)</string>
+    <string name="subscriptions_info">Amount of time for Tsubaky to periodically check for new Episodes/Chapters\n(Less time will cause more battery consumption)</string>
     <string name="do_not_update">Don\'t update</string>
     <string name="loading_chap_number">Loading chapter %1$s</string>
     <string name="sort_by_release_date">Sort by release date</string>
@@ -745,7 +745,7 @@
     <string name="review">Review</string>
     <string name="reviews">Reviews</string>
     <string name="discord_rich_presence">Discord Rich Presence</string>
-    <string name="view_profile_in_dantotsu">Editotsu profile</string>
+    <string name="view_profile_in_dantotsu">Tsubaky profile</string>
 
     <string name="jobless_message">DAMN! YOU TRULY ARE JOBLESS\nYOU REACHED THE END</string>
     <string name="file_manager_not_found">Couldn\'t find a file manager to open SD card</string>
@@ -871,8 +871,8 @@
     <string name="type_source">SOURCE</string>
     <string name="type_contains">CONTAINS</string>
 
-    <string name="read_on_dantotsu">Read on Editotsu</string>
-    <string name="watch_on_dantotsu">Watch on Editotsu</string>
+    <string name="read_on_dantotsu">Read on Tsubaky</string>
+    <string name="watch_on_dantotsu">Watch on Tsubaky</string>
 
     <string name="continue_episode">Continue: Episode %1$s%2$s\n%3$s</string>
     <string name="filler_tag"> - Filler</string>
@@ -913,7 +913,7 @@
 
     <string name="yes">Yes</string>
     <string name="no">No</string>
-    <string name="allow_opening_links_title">Allow Editotsu to automatically open AniList &amp; MAL links?</string>
+    <string name="allow_opening_links_title">Allow Tsubaky to automatically open AniList &amp; MAL links?</string>
     <string name="allow_opening_links_steps">Open settings, tap +Add links, and select the AniList and MAL URLs</string>
     <string name="ok">OK</string>
     <string name="reset">Reset</string>
@@ -959,26 +959,26 @@
     <string name="male">Male</string>
     <string name="female">Female</string>
 
-    <string name="question_1">What is Editotsu?</string>
-    <string name="answer_1">Editotsu is a fork of Dantotsu ("the best of the best") with a few edits of its own — hence the name.\n\nIt tracks your anime and manga on AniList and MyAnimeList, plays video through mpv, and supports third-party extensions for watching and reading.\n>Editotsu does not host or provide any media — anything you watch or read comes from extensions you choose to install.</string>
+    <string name="question_1">What is Tsubaky?</string>
+    <string name="answer_1">Tsubaky is a fork of Editotsu (built on Dantotsu).\n\nIt tracks your anime and manga on AniList and MyAnimeList, plays video through mpv, and supports third-party extensions for watching and reading.\n>Tsubaky does not host or provide any media — anything you watch or read comes from extensions you choose to install.</string>
 
-    <string name="question_2">What does Editotsu actually add?</string>
+    <string name="question_2">What does Tsubaky actually add?</string>
     <string name="answer_2">Quite a bit, honestly:\n\n• Native mpv player with Vulkan rendering, hardware decoding, GPU upscaling (CuNNy shaders), and picture-in-picture seek buttons.\n• AnimeThemes openings &amp; endings right on every anime page (plus favourites, radio shuffle, spoiler shield, and offline downloads).\n• Dual AniList + MyAnimeList tracking and Rescue mode for the weekly AniList outage.\n• Material 3 Expressive UI with floating pills, spring chips, OLED dark mode, and one unified search.\n• Full single-file backup &amp; restore so switching phones doesn\'t ruin your week.</string>
 
-    <string name="question_3">Stable vs Beta vs Alpha — which one do I install?</string>
-    <string name="answer_3">• **Stable** (`ani.editotsu`): for people who just want to watch their show in peace.\n• **Beta** (`ani.editotsu.beta`): new features, installs right next to Stable, mild risk of weirdness. Great if you like reporting bugs.\n• **Alpha**: freshly compiled chaos. You will get features early and you will find bugs we didn\'t know were mathematically possible.</string>
+    <string name="question_3">Which version should I install?</string>
+    <string name="answer_3">Tsubaky ships as a single stable Google release (`com.zykrave.tsubaky`) through GitHub Releases.</string>
 
-    <string name="question_4">Is Editotsu on PC (Windows / Linux / Mac)?</string>
+    <string name="question_4">Is Tsubaky on PC (Windows / Linux / Mac)?</string>
     <string name="answer_4">Nope, Android only. Microsoft quietly took Windows Subsystem for Android behind the shed, so your best bet on desktop is an Android emulator (or Waydroid on Linux) if you really refuse to pick up your phone.</string>
 
-    <string name="question_5">Is Editotsu on iOS?</string>
-    <string name="answer_5">No. Best we can do is carve "Editotsu" into an actual apple. (And no, we\'re not paying Tim Cook $99/year just to get rejected in App Review.)</string>
+    <string name="question_5">Is Tsubaky on iOS?</string>
+    <string name="answer_5">No. Best we can do is carve "Tsubaky" into an actual apple. (And no, we\'re not paying Tim Cook $99/year just to get rejected in App Review.)</string>
 
     <string name="question_6">Why aren\'t my AniList stats updating?</string>
     <string name="answer_6">AniList only recalculates stats every 48 hours — it\'s not ignoring you personally. If you\'re impatient, you can poke it manually on [AniList](https://anilist.co/settings/lists).</string>
 
     <string name="question_7">How do I download episodes or chapters?</string>
-    <string name="answer_7">You can download **internally** (plays right inside Editotsu with tracking intact) or hand off to an **external** download manager like 1DM or ADM.\n\n• **Internal:** tap the download icon on an episode or chapter, pick a folder the first time, pick a quality, done. Saved under `{your folder}/Editotsu/`.\n• **External:** pick your downloader under `Settings &gt; Data &gt; Downloads` (or long-press any server in the source picker to send it straight to another app).\n\nNote: if you change your download folder later, previously downloaded files stay in the old folder unless you move them.</string>
+    <string name="answer_7">You can download **internally** (plays right inside Tsubaky with tracking intact) or hand off to an **external** download manager like 1DM or ADM.\n\n• **Internal:** tap the download icon on an episode or chapter, pick a folder the first time, pick a quality, done. Saved under `{your folder}/Editotsu/`.\n• **External:** pick your downloader under `Settings &gt; Data &gt; Downloads` (or long-press any server in the source picker to send it straight to another app).\n\nNote: if you change your download folder later, previously downloaded files stay in the old folder unless you move them.</string>
 
     <string name="question_9">How do I enable 18+ content?</string>
     <string name="answer_9">Two switches, no judgment: turn on 18+ content in your [AniList media settings](https://anilist.co/settings/media), then toggle NSFW extensions under `Settings &gt; Sources` if your extensions need it.</string>
@@ -987,13 +987,13 @@
     <string name="answer_10">1. Export your list as XML (MAL has a built-in export; for Kitsu you can use an exporter like MALScraper).\n2. Open [AniList Import](https://anilist.co/settings/import) and drop the anime and manga XML files into the boxes.\n3. Wait a moment while AniList judges your taste.</string>
 
     <string name="question_11">How do I move my AniList list to MAL?</string>
-    <string name="answer_11">1. Export your AniList list to MAL XML format.\n2. Open [MyAnimeList Import](https://myanimelist.net/import.php), choose `MyAnimeList Import`, and upload your anime/manga XML files.\n3. Bonus: you can connect both accounts at once in `Settings &gt; Tracking` so Editotsu updates both automatically.</string>
+    <string name="answer_11">1. Export your AniList list to MAL XML format.\n2. Open [MyAnimeList Import](https://myanimelist.net/import.php), choose `MyAnimeList Import`, and upload your anime/manga XML files.\n3. Bonus: you can connect both accounts at once in `Settings &gt; Tracking` so Tsubaky updates both automatically.</string>
 
     <string name="question_12">Why can\'t I find a specific show or manga?</string>
-    <string name="answer_12">Editotsu\'s catalog comes from AniList (or MAL in Rescue mode). If a show isn\'t on AniList — like western cartoons or random spin-offs — it won\'t show up in search.\n\nWorkaround: open any show, go to Watch/Read, tap **Wrong title?**, and search your extension directly. If even the extension doesn\'t have it, then we\'re out of magic tricks.</string>
+    <string name="answer_12">Tsubaky\'s catalog comes from AniList (or MAL in Rescue mode). If a show isn\'t on AniList — like western cartoons or random spin-offs — it won\'t show up in search.\n\nWorkaround: open any show, go to Watch/Read, tap **Wrong title?**, and search your extension directly. If even the extension doesn\'t have it, then we\'re out of magic tricks.</string>
 
     <string name="question_13">A source picked the completely wrong show — how do I fix it?</string>
-    <string name="answer_13">Extensions just return their best guess for a title, and sometimes "best guess" means a 1984 OVA with two matching words.\n\nTap **Wrong title?** right under the source selector on the Watch/Read tab and pick the actual match. Editotsu remembers your fix for next time.</string>
+    <string name="answer_13">Extensions just return their best guess for a title, and sometimes "best guess" means a 1984 OVA with two matching words.\n\nTap **Wrong title?** right under the source selector on the Watch/Read tab and pick the actual match. Tsubaky remembers your fix for next time.</string>
 
     <string name="question_14">How do I read coloured manga?</string>
     <string name="answer_14">Only a handful of manga have official or fan coloured editions. If your source carries one:\n\n1. Open the manga and go to **Read**.\n2. Tap **Wrong title?**.\n3. Pick the coloured edition from the search results.\n\nIf none of your sources have it, someone hasn\'t coloured it yet (feel free to grab some crayons).</string>
@@ -1002,7 +1002,7 @@
     <string name="answer_15">Make sure timestamps are enabled under `Settings &gt; Player`. If a brand-new episode has no skip buttons yet, nobody has submitted timestamps for it yet — give it a few hours or skip manually like our ancestors did.</string>
 
     <string name="question_16">A source isn\'t loading anything — what do I try?</string>
-    <string name="answer_16">The usual suspects:\n\n• Check for extension updates (Editotsu pops a pill on Home when updates are ready).\n• Open WebView inside the source to pass any security check, then come back.\n• Try a different DNS under `Settings &gt; Sources` (or a VPN if your ISP is being nosy).\n• If it returns 404/503, the site itself is probably taking a nap — switch to another source.</string>
+    <string name="answer_16">The usual suspects:\n\n• Check for extension updates (Tsubaky pops a pill on Home when updates are ready).\n• Open WebView inside the source to pass any security check, then come back.\n• Try a different DNS under `Settings &gt; Sources` (or a VPN if your ISP is being nosy).\n• If it returns 404/503, the site itself is probably taking a nap — switch to another source.</string>
 
     <string name="question_17">Tips and hidden shortcuts</string>
     <string name="answer_17">Stuff we didn\'t put giant flashing arrows on:\n\n• **Slide your thumb** across the floating bottom pill to scrub between tabs.\n• **Hold the bottom-right avatar** on Home to jump straight into Settings.\n• **Tap your username** on Home to open your Profile.\n• **Long-press any server** in the source picker to open it in an external player or downloader.\n• **Long-press a title, synonym, or tag** to copy it.\n• **Tap any active tab again** to scroll smoothly back to the top.</string>
@@ -1011,7 +1011,7 @@
     <string name="answer_18">If the in-app AniList login page gets stuck on the security check, tap the **browser icon** in the top bar to finish signing in using your normal browser.\n\nIf even your browser can\'t open [anilist.co](https://anilist.co), AniList is probably having one of its moments — flip on **Rescue mode** in the account sheet in the meantime.</string>
 
     <string name="question_19">AniList is down — what is Rescue mode?</string>
-    <string name="answer_19">Rescue mode switches Editotsu over to MyAnimeList (or local browsing if you don\'t have a MAL account) so you can still search, check lists, and watch shows while AniList is on fire.\n\nToggle it anytime from the account sheet (tap your avatar on the bottom right). Turn it back off once AniList remembers how to respond to HTTP requests.</string>
+    <string name="answer_19">Rescue mode switches Tsubaky over to MyAnimeList (or local browsing if you don\'t have a MAL account) so you can still search, check lists, and watch shows while AniList is on fire.\n\nToggle it anytime from the account sheet (tap your avatar on the bottom right). Turn it back off once AniList remembers how to respond to HTTP requests.</string>
 
     <string name="subscribed_notification">Subscribed! Receiving notifications, when new episodes are released on %1$s.</string>
     <string name="subscribe_prompt_title">Subscribe for updates?</string>
@@ -1118,9 +1118,9 @@
     <string name="comments_off_info">Turning them on sends your AniList login token, username and avatar to api.dantotsu.app, a server run by the Dantotsu project, not by Editotsu.</string>
     <string name="comments_enable">Turn on comments</string>
     <string name="stable_release_title">Stable release %1$s</string>
-    <string name="stable_release_info">Editotsu %1$s is a stable release. It installs as a separate app (ani.editotsu) alongside this beta, and can import your beta settings, history, and logins on first open.</string>
+    <string name="stable_release_info">Tsubaky %1$s is a stable release (`com.zykrave.tsubaky`).</string>
     <string name="open_release_page">Release page</string>
-    <string name="anilist_login_not_started">AniList login link ignored: no login was started from Editotsu in the last 10 minutes</string>
+    <string name="anilist_login_not_started">AniList login link ignored: no login was started from Tsubaky in the last 10 minutes</string>
 
     <string name="comments">Comments</string>
     <string name="newest">Newest</string>
@@ -1157,7 +1157,7 @@
     <string name="widget_continue_resume_episode">Resume episode</string>
     <string name="widget_continue_resume_chapter">Resume chapter</string>
     <string name="widget_continue_empty_title">Nothing in progress</string>
-    <string name="widget_continue_empty_detail">Open Editotsu to start</string>
+    <string name="widget_continue_empty_detail">Open Tsubaky to start</string>
     <string name="widget_continue_chapter">Chapter %1$s (%2$d/%3$d)</string>
     <string name="anilist_rate_limited">Rate limited. Try after %1$d seconds</string>
     <string name="anilist_rate_limit_waiting">AniList is busy — retrying in %1$ds…</string>
@@ -1273,7 +1273,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="button_backup">Backup</string>
     <string name="no_location_selected">No location selected</string>
     <string name="enjoying_app">Enjoying the app?</string>
-    <string name="consider_donating">Editotsu is built on Dantotsu. Consider donating to its original author, rebelonion!</string>
+    <string name="consider_donating">Support Tsubaky on Patreon at https://www.patreon.com/Zykrave/membership!</string>
     <string name="no_moners">no moners :(</string>
     <string name="you_be_rich">That\'s alright, you\'ll be a rich man soon :prayge:</string>
     <string name="donate">donate :)</string>
@@ -1348,12 +1348,12 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="restrict_messages_desc">Allow only users I follow to message me</string>
 
     <string name="notifications_desc">Customise your news and updates</string>
-    <string name="about_desc">Learn more about Editotsu</string>
+    <string name="about_desc">Learn more about Tsubaky</string>
     <string name="workstream_build">Build</string>
-    <string name="faq_desc">General questions about Editotsu</string>
+    <string name="faq_desc">General questions about Tsubaky</string>
     <string name="check_app_updates_desc">Check GitHub for app updates</string>
     <string name="share_username_in_crash_reports_desc">Share username in crash reports</string>
-    <string name="devs_desc">Editotsu\'s maintainer and the people who built Dantotsu</string>
+    <string name="devs_desc">Tsubaky\'s maintainer and the people who built Editotsu &amp; Dantotsu</string>
     <string name="forks_desc">Forks &amp; related projects</string>
     <string name="disclaimer_desc">Something to keep in mind</string>
     <string name="enable_torrent_desc">This will run a torrent server in the background</string>
@@ -1790,7 +1790,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="manual_torrent_paste">Paste</string>
     <string name="manual_torrent_add">Add</string>
     <string name="manual_torrent_pick_file">Pick .torrent file</string>
-    <string name="manual_torrent_received">A torrent was shared to Editotsu</string>
+    <string name="manual_torrent_received">A torrent was shared to Tsubaky</string>
     <string name="manual_torrent_use">Use</string>
     <string name="manual_torrent_play">Play</string>
     <string name="manual_torrent_download">Download</string>
@@ -1807,8 +1807,8 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="manual_torrent_receive_failed">Couldn\'t read the shared torrent</string>
     <string name="manual_torrent_server_name">Manual torrent</string>
     <string name="play_via_torrent_magnet">Play via torrent / magnet</string>
-    <string name="open_torrent_in_editotsu">Open torrent in Editotsu</string>
-    <string name="add_magnet_to_editotsu">Add magnet to Editotsu</string>
+    <string name="open_torrent_in_editotsu">Open torrent in Tsubaky</string>
+    <string name="add_magnet_to_editotsu">Add magnet to Tsubaky</string>
 
     <!-- MAX MERGE M3: Wi-Fi-only downloads (upstream 3dbce385) -->
     <string name="download_wifi_only">Download on Wi-Fi only</string>
@@ -1877,7 +1877,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="notification_permission">Notification permission</string>
     <string name="notification_permission_on">Allowed. Tap to manage notification categories</string>
     <string name="notification_permission_off">Not allowed. Subscription, AniList and comment notifications are not shown</string>
-    <string name="notifications_off_for_app">Notifications are off for Editotsu</string>
+    <string name="notifications_off_for_app">Notifications are off for Tsubaky</string>
     <string name="settings_section_backups">Backups</string>
     <string name="settings_section_privacy">Privacy</string>
     <string name="settings_section_diagnostics">Diagnostics</string>
@@ -1891,7 +1891,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="installer_legacy_desc">System install screen for every extension. For older Android versions.</string>
     <string name="installer_package_desc">Android package installer; asks once per install.</string>
     <string name="installer_shizuku_desc">Installs without prompts. Needs Shizuku running.</string>
-    <string name="installer_private_desc">Kept inside Editotsu, not installed on the system.</string>
+    <string name="installer_private_desc">Kept inside Tsubaky, not installed on the system.</string>
     <string name="expanded">Expanded</string>
     <string name="collapsed">Collapsed</string>
     <string name="storage_usage">Storage usage</string>
@@ -1921,7 +1921,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="backup_password_hint">The backup is encrypted with this password. You need it to restore.</string>
     <string name="backup_password_confirm">Enter the same password again</string>
     <string name="backup_password_mismatch">The passwords are different. Back up again and type the same password twice.</string>
-    <string name="backup_invalid_file">This file is not an Editotsu backup, or it is damaged. Nothing was changed.</string>
+    <string name="backup_invalid_file">This file is not a Tsubaky backup, or it is damaged. Nothing was changed.</string>
     <string name="backup_wrong_password">Wrong password. Nothing was changed.</string>
     <string name="backup_saved">Backup saved: %1$s</string>
     <string name="backup_missing_extensions_title">Extensions to reinstall</string>

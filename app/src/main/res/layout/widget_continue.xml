@@ -49,7 +49,7 @@
                     android:id="@+id/widget_logo"
                     android:layout_width="16dp"
                     android:layout_height="16dp"
-                    android:src="@drawable/ic_dantotsu_round"
+                    android:src="@drawable/ic_tsubaky_round"
                     tools:ignore="ContentDescription" />
 
                 <TextView

@@ -11,8 +11,8 @@ package ani.dantotsu.connections.discord.rpc
  */
 object DiscordButtonBuilder {
 
-    const val APP_BUTTON_LABEL = "Get Editotsu"
-    const val APP_BUTTON_URL = "https://github.com/patrykjaki/editotsu/releases"
+    const val APP_BUTTON_LABEL = "Get Tsubaky"
+    const val APP_BUTTON_URL = "https://github.com/Zykrave/Tsubaky-Media/releases"
 
     fun mediaButtons(anilistId: Int, kind: String, malId: Int?): List<DiscordPresenceButton> {
         val noun = if (kind == "manga") "Manga" else "Anime"

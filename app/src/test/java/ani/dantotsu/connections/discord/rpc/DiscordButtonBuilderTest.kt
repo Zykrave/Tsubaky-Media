@@ -5,7 +5,7 @@ import org.junit.Test
 
 class DiscordButtonBuilderTest {
 
-    private val app = DiscordPresenceButton("Get Editotsu", "https://github.com/patrykjaki/editotsu/releases")
+    private val app = DiscordPresenceButton("Get Tsubaky", "https://github.com/Zykrave/Tsubaky-Media/releases")
 
     @Test
     fun `anilist id gives the show button and the app button`() {

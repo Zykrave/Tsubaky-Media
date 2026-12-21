@@ -256,7 +256,7 @@ class ContinueWidget : AppWidgetProvider() {
                     titleText = context.getString(R.string.widget_continue_empty_title)
                     detailText = context.getString(R.string.widget_continue_empty_detail)
                     coverUrl = null
-                    logoIconRes = R.drawable.ic_dantotsu_round
+                    logoIconRes = R.drawable.ic_tsubaky_round
                     mediaId = 0
                     mediaType = null
                 }

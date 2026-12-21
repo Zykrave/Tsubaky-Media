@@ -129,7 +129,7 @@ object AboutScreen : SettingsScreen("about", R.string.about, R.drawable.ic_round
     private fun showPrivacyPolicy(host: SettingsHost): Unit = with(host.activity) {
         val text = TextView(this)
         // Editotsu's own policy only: never fall back to another project's text.
-        val pPLink = "https://raw.githubusercontent.com/patrykjaki/editotsu/main/privacy_policy.md"
+        val pPLink = "https://raw.githubusercontent.com/Zykrave/Tsubaky-Media/main/privacy_policy.md"
         text.text = getString(R.string.loading)
         val markWon = try {
             buildMarkwon(this, false)

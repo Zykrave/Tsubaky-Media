@@ -19,9 +19,9 @@ object DiscordPresenceMapper {
     const val ANIME_SMALL_IMAGE_KEY = "logo"
     const val ANIME_PAUSED_SMALL_IMAGE_KEY = "logo_paused_big"
     const val MANGA_SMALL_IMAGE_KEY = "logo_manga"
-    const val ANIME_SMALL_TEXT = "Watching on Editotsu"
-    const val ANIME_PAUSED_SMALL_TEXT = "Paused on Editotsu"
-    const val MANGA_SMALL_TEXT = "Reading on Editotsu"
+    const val ANIME_SMALL_TEXT = "Watching on Tsubaky"
+    const val ANIME_PAUSED_SMALL_TEXT = "Paused on Tsubaky"
+    const val MANGA_SMALL_TEXT = "Reading on Tsubaky"
 
     // External URL fallbacks for small_image — Application Asset keys may not resolve
     // in headless Binder sessions. These are the Discord Developer Portal CDN URLs for

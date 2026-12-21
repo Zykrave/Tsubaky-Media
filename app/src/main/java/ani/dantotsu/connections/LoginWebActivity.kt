@@ -139,9 +139,10 @@ class LoginWebActivity : AppCompatActivity() {
 
     private fun catchRedirect(uri: Uri): Boolean {
         val scheme = uri.scheme?.lowercase()
-        if (scheme != "editotsu" && scheme != "dantotsu") return false
         val host = uri.host?.lowercase()
-        if (host != "mal" && host != "anilist") return false
+        val isTsubakyAnilist = scheme == "tsubaky" && host == "anilist"
+        val isLegacyCallback = (scheme == "editotsu" || scheme == "dantotsu") && (host == "mal" || host == "anilist")
+        if (!isTsubakyAnilist && !isLegacyCallback) return false
         if (finishing) return true
         finishing = true
         web.visibility = View.INVISIBLE

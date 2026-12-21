@@ -293,12 +293,15 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:launchMode="singleTask">
-            <intent-filter android:label="Anilist Login for Editotsu">
+            <intent-filter android:label="Anilist Login for Tsubaky">
                 <action android:name="android.intent.action.VIEW" />
 
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
+                <data
+                    android:host="anilist"
+                    android:scheme="tsubaky" />
                 <data
                     android:host="anilist"
                     android:scheme="editotsu" />
@@ -313,7 +316,7 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:launchMode="singleTask">
-            <intent-filter android:label="Myanimelist Login for Editotsu">
+            <intent-filter android:label="Myanimelist Login for Tsubaky">
                 <action android:name="android.intent.action.VIEW" />
 
                 <category android:name="android.intent.category.DEFAULT" />
@@ -377,7 +380,7 @@
             </intent-filter>
             <!-- MAX MERGE M6: custom-scheme deep links. editotsu:// primary,
                  dantotsu:// backwards compat. No dantotsu.app/autoVerify. -->
-            <intent-filter android:label="Open in Editotsu">
+            <intent-filter android:label="Open in Tsubaky">
                 <action android:name="android.intent.action.VIEW" />
 
                 <category android:name="android.intent.category.DEFAULT" />

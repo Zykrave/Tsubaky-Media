@@ -39,7 +39,7 @@ object DiscordRpcCodec {
     private const val LOG_STRING_MAX = 200
 
     // Deterministic safe fallback when a required name sanitizes to blank (review B4C).
-    const val FALLBACK_NAME: String = "Editotsu"
+    const val FALLBACK_NAME: String = "Tsubaky"
 
     private val json = Json { prettyPrint = false; ignoreUnknownKeys = true }
 

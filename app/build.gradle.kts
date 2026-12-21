@@ -172,7 +172,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "ani.editotsu"
+        applicationId = "com.zykrave.tsubaky"
         minSdk = 26
         targetSdk = 36
 
@@ -181,7 +181,7 @@ android {
 
         buildConfigField("String", "MAL_CLIENT_ID", "\"${malClientId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "EDITOTSU_BUILD_ID", "\"\"")
-        resValue("string", "app_build_label", "Editotsu")
+        resValue("string", "app_build_label", "Tsubaky")
         // Torrent bench hook (task 7 rig): off unless -Peditotsu.torrentBench=true.
         buildConfigField("boolean", "TORRENT_BENCH", torrentBench.toString())
         buildConfigField("String", "LIBTORRENT_ARM64", "\"$libtorrentNativeLabel\"")
@@ -299,7 +299,7 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "+$devBuildId"
             buildConfigField("String", "EDITOTSU_BUILD_ID", "\"$devBuildId\"")
-            resValue("string", "app_build_label", "Editotsu")
+            resValue("string", "app_build_label", "Tsubaky Debug")
             manifestPlaceholders["icon_placeholder"] = "@mipmap/ic_launcher"
             manifestPlaceholders["icon_placeholder_round"] = "@mipmap/ic_launcher_round"
             isDebuggable = true
@@ -310,7 +310,7 @@ android {
             // Stable package: no build ID unless -Peditotsu.buildLabel marks a test build.
             if (testBuildId.isNotEmpty()) versionNameSuffix = "+$testBuildId"
             buildConfigField("String", "EDITOTSU_BUILD_ID", "\"$testBuildId\"")
-            resValue("string", "app_build_label", "Editotsu")
+            resValue("string", "app_build_label", "Tsubaky")
             manifestPlaceholders["icon_placeholder"] = "@mipmap/ic_launcher"
             manifestPlaceholders["icon_placeholder_round"] = "@mipmap/ic_launcher_round"
             isDebuggable = false

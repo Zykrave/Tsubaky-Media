@@ -25,5 +25,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Editotsu"
+rootProject.name = "Tsubaky"
 include(":app")
