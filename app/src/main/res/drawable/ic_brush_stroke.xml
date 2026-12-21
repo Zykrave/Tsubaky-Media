@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="12dp"
+    android:viewportWidth="120"
+    android:viewportHeight="12">
+    <!-- Signature hand-painted Cream Ink brush stroke: tapered ends, organic variable thickness -->
+    <path
+        android:fillColor="#5B3DF5"
+        android:pathData="M 4,6.5 C 16,5.1 32,3.8 50,3.5 C 68,3.2 88,3.9 108,4.4 C 115,4.6 118,5.5 116,6.2 C 114,6.9 105,7.6 92,7.7 C 73,7.9 52,7.3 34,7.5 C 20,7.7 9,8.2 2,7.9 C 0.8,7.8 1.2,7.0 4,6.5 Z" />
+</vector>

@@ -273,7 +273,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
 
     private fun applyThemeSurface(d: Float) {
         val pillBg = ExpressivePillHelper.applyPillSurface(this, d)
-        ExpressivePillHelper.applyIndicatorBackground(this, indicator, d)
+        ExpressivePillHelper.applyNavIndicatorBackground(this, indicator, d)
 
         val badgeBg = MaterialColors.getColor(
             this, com.google.android.material.R.attr.colorTertiary

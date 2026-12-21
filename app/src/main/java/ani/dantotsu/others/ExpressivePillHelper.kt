@@ -32,8 +32,8 @@ internal object ExpressivePillHelper {
         return pillBg
     }
 
-    /** Applies the active `colorSecondaryContainer` sliding indicator background (22dp radius). */
-    fun applyIndicatorBackground(host: View, indicator: View, density: Float) {
+    /** Applies the active `colorSecondaryContainer` sliding indicator background (22dp radius) for main bottom navigation. */
+    fun applyNavIndicatorBackground(host: View, indicator: View, density: Float) {
         val activeBg = MaterialColors.getColor(
             host, com.google.android.material.R.attr.colorSecondaryContainer
         )
@@ -42,6 +42,23 @@ internal object ExpressivePillHelper {
             cornerRadius = 22f * density
             setColor(activeBg)
         }
+    }
+
+    /** Applies the active `colorSecondaryContainer` sliding indicator background (22dp radius) with Cream Ink brush stroke for secondary floating tabs. */
+    fun applyTabIndicatorBackground(host: View, indicator: View, density: Float) {
+        val activeBg = MaterialColors.getColor(
+            host, com.google.android.material.R.attr.colorSecondaryContainer
+        )
+        indicator.background = BrushStrokeHelper.createBrushStrokeIndicatorDrawable(
+            context = host.context,
+            containerColor = activeBg,
+            density = density
+        )
+    }
+
+    /** Backwards-compatible overload delegating to [applyTabIndicatorBackground]. */
+    fun applyIndicatorBackground(host: View, indicator: View, density: Float) {
+        applyTabIndicatorBackground(host, indicator, density)
     }
 
     /** Scales the indicator pill up during thumb-scrubbing and springs it back on release. */
