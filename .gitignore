@@ -66,3 +66,5 @@ key.keystore
 app/src/test/screenshots/
 **/*_compare.png
 **/*_actual.png
+
+app/google/

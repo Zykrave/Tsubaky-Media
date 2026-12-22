@@ -9,6 +9,10 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
+base {
+    archivesName = "Tsubaky"
+}
+
 // Folder with the reference screenshots (kept out of git). Unset or missing: comparisons are
 // skipped. A record run (-Proborazzi.test.record=true) creates it.
 val screenshotDir: File? = (
