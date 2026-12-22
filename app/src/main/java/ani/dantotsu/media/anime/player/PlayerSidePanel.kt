@@ -30,6 +30,7 @@ import kotlin.math.min
 class PlayerSidePanel(
     private val activity: AppCompatActivity,
     private val panelView: View,
+    private val onOpened: (() -> Unit)? = null,
     private val onClosed: (() -> Unit)? = null,
 ) {
     private val titleView: TextView = panelView.findViewById(R.id.sidePanelTitle)
@@ -60,6 +61,16 @@ class PlayerSidePanel(
         titleView.text = title
         panelView.visibility = View.VISIBLE
         backCallback.isEnabled = true
+        onOpened?.invoke()
+    }
+
+    fun setEndInset(px: Int) {
+        panelView.setPaddingRelative(
+            panelView.paddingStart,
+            panelView.paddingTop,
+            px,
+            panelView.paddingBottom,
+        )
     }
 
     fun openChoices(

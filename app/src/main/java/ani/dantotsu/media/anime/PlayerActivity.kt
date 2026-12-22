@@ -430,9 +430,26 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         playerView = binding.playerView
-        sidePanel = ani.dantotsu.media.anime.player.PlayerSidePanel(this, binding.playerSidePanel.root) {
-            hideSystemBars()
-        }
+        sidePanel = ani.dantotsu.media.anime.player.PlayerSidePanel(
+            activity = this,
+            panelView = binding.playerSidePanel.root,
+            onOpened = {
+                if (this::gestureManager.isInitialized) {
+                    gestureManager.sidePanelOpen = true
+                    val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    sidePanel.setEndInset(if (isLandscape) gestureManager.notchHeight else 0)
+                    gestureManager.checkNotch()
+                }
+            },
+            onClosed = {
+                hideSystemBars()
+                if (this::gestureManager.isInitialized) {
+                    gestureManager.sidePanelOpen = false
+                    sidePanel.setEndInset(0)
+                    gestureManager.checkNotch()
+                }
+            },
+        )
         hideSystemBars()
 
         // Bind Views

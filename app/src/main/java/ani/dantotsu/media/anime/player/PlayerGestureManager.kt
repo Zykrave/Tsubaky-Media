@@ -53,7 +53,9 @@ class PlayerGestureManager(
 ) {
 
     private val handler = Handler(Looper.getMainLooper())
-    private var notchHeight = 0
+    var notchHeight = 0
+        private set
+    var sidePanelOpen: Boolean = false
     var isLocked = false
     private var isSeeking = false
     private var isFastForwarding = false
@@ -99,7 +101,7 @@ class PlayerGestureManager(
                 ?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                     if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
                         marginStart = notchHeight
-                        marginEnd = notchHeight
+                        marginEnd = if (sidePanelOpen) 0 else notchHeight
                         topMargin = 0
                     } else {
                         topMargin = notchHeight
@@ -110,7 +112,7 @@ class PlayerGestureManager(
             playerView.findViewById<View>(androidx.media3.ui.R.id.exo_buffering)?.translationY =
                 (if (orientation == Configuration.ORIENTATION_LANDSCAPE) 0 else (notchHeight + 8.toPx)).dp
             exoBrightnessCont.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                marginEnd = if (orientation == Configuration.ORIENTATION_LANDSCAPE) notchHeight else 0
+                marginEnd = if (orientation == Configuration.ORIENTATION_LANDSCAPE && !sidePanelOpen) notchHeight else 0
             }
             exoVolumeCont.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 marginStart = if (orientation == Configuration.ORIENTATION_LANDSCAPE) notchHeight else 0
