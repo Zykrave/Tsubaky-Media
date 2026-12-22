@@ -525,6 +525,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             { playerManager.playbackEngine }, { playerManager.isInitialized },
             onSeekCommitted = { targetMs -> notifyDiscordSeek(targetMs) }
         )
+        gestureManager.onTapWhileSidePanelOpen = { sidePanel.close() }
         playerView.autoHide = { gestureManager.handleController() }
         aniSkipManager = PlayerAniSkipManager(
             this, timeline, model, exoSkipOpEd, exoSkip, skipTimeButton, skipTimeText, timeStampText,

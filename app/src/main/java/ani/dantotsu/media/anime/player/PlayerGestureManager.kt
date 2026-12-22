@@ -56,6 +56,7 @@ class PlayerGestureManager(
     var notchHeight = 0
         private set
     var sidePanelOpen: Boolean = false
+    var onTapWhileSidePanelOpen: (() -> Unit)? = null
     var isLocked = false
     private var isSeeking = false
     private var isFastForwarding = false
@@ -122,6 +123,10 @@ class PlayerGestureManager(
 
     fun handleController() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity.isInPictureInPictureMode) {
+            return
+        }
+        if (sidePanelOpen) {
+            onTapWhileSidePanelOpen?.invoke()
             return
         }
         val overshoot = AnimationUtils.loadInterpolator(activity, R.anim.over_shoot)
