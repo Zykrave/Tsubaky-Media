@@ -680,6 +680,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         val lockButton = playerView.findViewById<ImageButton>(R.id.exo_unlock)
         val lockCard = playerView.findViewById<View>(R.id.exo_unlock_card)
         playerView.findViewById<ImageButton>(R.id.exo_lock).setOnClickListener {
+            sidePanel.close()
             gestureManager.isLocked = true
             playerView.controlsLocked = true
             screen.visibility = View.GONE
@@ -1004,6 +1005,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     }
 
     private fun changeEpisode(index: Int) {
+        sidePanel.close()
         if (!this::episodeArr.isInitialized || index !in episodeArr.indices) return
         val newEpKey = episodeArr[index]
         val targetEpisode = episodes[newEpKey] ?: return
@@ -1379,6 +1381,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     }
 
     private fun sourceClick() {
+        sidePanel.close()
         changingServer = true
 
         // The list is forced for this dialog only; the remembered release stays for the
@@ -2241,6 +2244,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     private fun enterPipMode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
+                sidePanel.close()
                 playerView.hideController()
                 val clampedRatio = getClampedAspectRatio(aspectRatio)
                 val builder = android.app.PictureInPictureParams.Builder()
@@ -2260,6 +2264,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             @Suppress("DEPRECATION")
             try {
+                sidePanel.close()
                 playerView.hideController()
                 enterPictureInPictureMode()
             } catch (e: Exception) {
@@ -2280,6 +2285,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         super.onPictureInPictureUiStateChanged(pipState)
         if (Build.VERSION.SDK_INT >= 35) { // Android 15+ (VanillaIceCream)
             if (pipState.isTransitioningToPip) {
+                if (this::sidePanel.isInitialized) sidePanel.close()
                 playerView.hideController()
                 if (this::aniSkipManager.isInitialized) {
                     aniSkipManager.hideSkipButtons()
@@ -2310,6 +2316,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         sentPipState = null
         if (isInPictureInPictureMode) {
+            if (this::sidePanel.isInitialized) sidePanel.close()
             if (this::playerManager.isInitialized && playerManager.isInitialized) {
                 playerManager.playbackCoordinator?.setLifecycleSuppressed(false)
             }
@@ -2421,6 +2428,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         // Closing the PiP window skips onPause; the trackers stop here (onStart restarts them).
         if (!inPip) {
+            if (this::sidePanel.isInitialized) sidePanel.close()
             if (this::aniSkipManager.isInitialized) aniSkipManager.stopTracking()
             if (this::progressManager.isInitialized) progressManager.stopTracking()
             if (!themeMode && this::discordManager.isInitialized) {
@@ -2708,6 +2716,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
      * rate-limiting CDN shows up in seconds instead of after mpv's 20 s timeout.
      */
     private fun playTheme(index: Int, attempt: Int = 0, startMs: Long = 0L) {
+        sidePanel.close()
         if (index == themeTracks.size && themeRadio) return radioNext(play = true)
         if (index !in themeTracks.indices) return
         themeJob?.cancel()
