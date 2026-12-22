@@ -1,4 +1,6 @@
 <div align="center">
+  <img src=".github/assets/tsubaky-icon.png" width="128" alt="Tsubaky icon"/>
+
   <h1>Tsubaky</h1>
 
   <p align="center">
