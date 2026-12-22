@@ -31,15 +31,26 @@
 > listed in the [privacy policy](privacy_policy.md). Questions about content
 > belong to the service or extension that provides it.
 
-## Downloads
+## Screenshots
 
 <div align="center">
-  <p>
-    <a href="https://github.com/Zykrave/Tsubaky-Media/releases/latest"><img src="https://img.shields.io/github/v/release/Zykrave/Tsubaky-Media?label=stable&style=for-the-badge&labelColor=162129&color=00AE9F" alt="Latest stable release"/></a>
-  </p>
+  <table>
+    <tr>
+      <td><img src="Screenshots/Tsubaky1.jpg" width="250" alt="Tsubaky screenshot 1"/></td>
+      <td><img src="Screenshots/Tsubaky2.jpg" width="250" alt="Tsubaky screenshot 2"/></td>
+      <td><img src="Screenshots/Tsubaky3.jpg" width="250" alt="Tsubaky screenshot 3"/></td>
+    </tr>
+    <tr>
+      <td><img src="Screenshots/Tsubaky4.jpg" width="250" alt="Tsubaky screenshot 4"/></td>
+      <td><img src="Screenshots/Tsubaky5.jpg" width="250" alt="Tsubaky screenshot 5"/></td>
+      <td><img src="Screenshots/Tsubaky6.jpg" width="250" alt="Tsubaky screenshot 6"/></td>
+    </tr>
+  </table>
 </div>
 
-- Tsubaky is distributed as a single stable Google release (`com.zykrave.tsubaky`) via GitHub Releases.
+## Downloads
+
+- The first signed release is coming soon. It will be published on the [Releases page](https://github.com/Zykrave/Tsubaky-Media/releases).
 - **arm64** suits most current phones; **universal** covers the other architectures.
 
 ## What Tsubaky adds
@@ -50,6 +61,8 @@
 - **AnimeThemes**: openings and endings on every anime page and in a dedicated screen, with favourites, completed-list radio, a spoiler shield, and offline downloads
 - **AniList and MyAnimeList together**: dual progress tracking, Rescue mode when AniList is down, and Discord Rich Presence
 - **Full backup and restore**: settings and app data in one file
+- **One-handed player**: menus open in a side panel on the right while the video stays visible, and the main player buttons sit at the top right for easy right-hand reach
+- **Built-in extension repositories**: optional anime, manga and novel repositories you can switch on or off, while still adding your own
 
 > [!TIP]
 > ⭐ **Star this repository** if you like the app. It helps more people find it.
@@ -87,6 +100,8 @@ cd Tsubaky-Media
   style that Editotsu's E follows.
 - [mpv](https://mpv.io) and libmpv.
 - [AnimeThemes](https://animethemes.moe) for the themes database.
+- [Aniyomi](https://github.com/aniyomiorg/aniyomi/): parts of the extension system under app/src/main/java/eu/kanade/tachiyomi are based on its code, see the NOTICE.md in that folder.
+- [CuNNy](https://github.com/funnyplanter/CuNNy) by funnyplanter: the GPU upscaler shaders, licensed LGPL-3.0 or later. The license and notice are in app/src/main/assets/upscaler_bundles/cunny.
 
 ## License
 
