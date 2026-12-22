@@ -4,11 +4,14 @@ import android.content.Context
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -23,6 +26,7 @@ import ani.dantotsu.R
 import ani.dantotsu.copyToClipboard
 import ani.dantotsu.databinding.BottomSheetAddRepositoryBinding
 import ani.dantotsu.databinding.ItemRepoBinding
+import ani.dantotsu.databinding.ItemSettingRowBinding
 import ani.dantotsu.media.MediaType
 import ani.dantotsu.parsers.ExtensionRepoMeta
 import ani.dantotsu.parsers.ExtensionRepoMetaHelper
@@ -178,6 +182,7 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
         binding.repositoriesRecyclerView.addItemDecoration(ExtensionCardDecoration())
         updateRepoSectionVisibility()
         setupPrivateInstallToggle()
+        setupBuiltInRepos()
 
         binding.repositoryInput.hint = getString(R.string.add_repository_hint)
         binding.repositoryInput.addTextChangedListener(object : TextWatcher {
@@ -276,6 +281,86 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
         })
     }
 
+    private fun setupBuiltInRepos() {
+        val repos = BuiltInRepos.forType(mediaType)
+        if (repos.isEmpty()) return
+
+        val anchor = binding.currentRepositoriesText
+        val parent = anchor.parent as? ViewGroup ?: return
+        if (parent.findViewWithTag<View>(BUILT_IN_HEADER_TAG) != null) return
+
+        var insertIndex = parent.indexOfChild(anchor)
+        if (insertIndex < 0) return
+
+        val header = TextView(parent.context).apply {
+            tag = BUILT_IN_HEADER_TAG
+            setText(R.string.builtin_repos_header)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, anchor.textSize)
+            typeface = anchor.typeface
+            setTextColor(anchor.currentTextColor)
+            includeFontPadding = anchor.includeFontPadding
+            val anchorParams = anchor.layoutParams as? LinearLayout.LayoutParams
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                if (anchorParams != null) {
+                    topMargin = anchorParams.topMargin
+                    bottomMargin = anchorParams.bottomMargin
+                }
+            }
+        }
+        parent.addView(header, insertIndex++)
+
+        repos.forEachIndexed { index, repo ->
+            val (titleRes, descRes) = when (repo.id) {
+                "anime_main" -> R.string.builtin_anime_main to R.string.builtin_anime_main_desc
+                "anime_backup" -> R.string.builtin_anime_backup to R.string.builtin_anime_backup_desc
+                "manga_main" -> R.string.builtin_manga_main to R.string.builtin_manga_main_desc
+                "manga_backup" -> R.string.builtin_manga_backup to R.string.builtin_manga_backup_desc
+                "novel_main" -> R.string.builtin_novel_main to R.string.builtin_novel_main_desc
+                else -> return@forEachIndexed
+            }
+
+            val row = ItemSettingRowBinding.inflate(layoutInflater, parent, false)
+            parent.addView(row.root, insertIndex++)
+
+            SettingsCards.apply(row.root, first = index == 0, last = index == repos.lastIndex)
+            (row.root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
+                params.marginStart = 0
+                params.marginEnd = 0
+                row.root.layoutParams = params
+            }
+
+            row.rowIcon.isVisible = false
+            row.rowTitle.setText(titleRes)
+            row.rowSummary.text = getString(descRes)
+            row.rowSwitch.isVisible = true
+            row.rowSwitch.isChecked = BuiltInRepos.isEnabled(repo.id)
+            row.root.setOnClickListener {
+                val checked = !row.rowSwitch.isChecked
+                row.rowSwitch.isChecked = checked
+                BuiltInRepos.setEnabled(repo.id, checked)
+                CoroutineScope(Dispatchers.IO).launch {
+                    when (mediaType) {
+                        MediaType.ANIME -> Injekt.get<AnimeExtensionManager>().findAvailableExtensions()
+                        MediaType.MANGA -> Injekt.get<MangaExtensionManager>().findAvailableExtensions()
+                        MediaType.NOVEL -> Injekt.get<NovelExtensionManager>().findAvailableExtensions()
+                    }
+                }
+                row.root.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED)
+            }
+            ViewCompat.setAccessibilityDelegate(row.root, object : AccessibilityDelegateCompat() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = android.widget.Switch::class.java.name
+                    info.isCheckable = true
+                    info.isChecked = row.rowSwitch.isChecked
+                }
+            })
+        }
+    }
+
     private fun updateRepoSectionVisibility() {
         val hasRepos = repositories.isNotEmpty()
         _binding?.currentRepositoriesText?.isVisible = hasRepos
@@ -353,6 +438,7 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
 
     companion object {
         private const val PRIVATE_TOGGLE_TOP_DP = 16
+        private const val BUILT_IN_HEADER_TAG = "built_in_repos_header"
 
         fun addRepoWarning(context: Context, onRepositoryAdded: () -> Unit) {
             context.customAlertDialog()

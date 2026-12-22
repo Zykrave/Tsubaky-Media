@@ -1630,6 +1630,17 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="add_repository">Repositories</string>
     <string name="add_repository_desc">Paste a link that ends in index.min.json, index.pb or repo.json, or type username/repo/branch.</string>
     <string name="current_repositories">Added</string>
+    <string name="builtin_repos_header">Built-in repositories</string>
+    <string name="builtin_anime_main">Anime repository</string>
+    <string name="builtin_anime_main_desc">Community anime extensions (yuzono). Off by default.</string>
+    <string name="builtin_anime_backup">Anime repository (backup)</string>
+    <string name="builtin_anime_backup_desc">Same anime extensions through a mirror. Use only if the main one fails.</string>
+    <string name="builtin_manga_main">Manga repository</string>
+    <string name="builtin_manga_main_desc">Community manga extensions (Keiyoushi). Off by default.</string>
+    <string name="builtin_manga_backup">Manga repository (backup)</string>
+    <string name="builtin_manga_backup_desc">Same manga extensions through a mirror. Use only if the main one fails.</string>
+    <string name="builtin_novel_main">Novel repository (LNReader)</string>
+    <string name="builtin_novel_main_desc">LNReader novel plugins. Off by default.</string>
     <string name="add_repository_hint">Repository link</string>
     <string name="add_repository_warning">Warning: Extensions from the store can run arbitrary code on your device. Only use stores you trust. \n\nBy adding a store, you agree to: \n\n1. Not use the app for viewing or distributing copyrighted content. \n2. Not use the app for any illegal activities. \n3. Not use the app for any activities that violate the terms of service of the content providers. \n\nThe app or it\'s maintainer are not affiliated in any way with extension providers. The developers are not responsible for any damages caused by the app. \n\nBy adding a store, you agree to these terms.</string>
     <string name="privacy_policy">Privacy policy</string>
