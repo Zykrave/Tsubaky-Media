@@ -1,8 +1,8 @@
 package ani.dantotsu.parsers.novel
 
 import android.content.Context
-import ani.dantotsu.settings.saving.PrefManager
-import ani.dantotsu.settings.saving.PrefName
+import ani.dantotsu.media.MediaType
+import ani.dantotsu.settings.BuiltInRepos
 import ani.dantotsu.util.Logger
 import eu.kanade.tachiyomi.extension.InstallStep
 import kotlinx.coroutines.flow.Flow
@@ -42,7 +42,7 @@ class NovelExtensionManager(private val context: Context) {
         danNovelManager.findAvailableExtensions()
 
         try {
-            val novelRepos = PrefManager.getVal<Set<String>>(PrefName.NovelExtensionRepos).toList()
+            val novelRepos = BuiltInRepos.effectiveRepos(MediaType.NOVEL).toList()
             lnReaderManager.findAvailablePlugins(novelRepos)
         } catch (e: Exception) {
             Logger.log("NovelExtensionManager: Error finding LnReader plugins: ${e.message}")

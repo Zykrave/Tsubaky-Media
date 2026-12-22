@@ -71,7 +71,7 @@ object ExtensionEmptyState {
             return
         }
         views.loading?.isVisible = false
-        render(views, type, query, kind(itemCount, query, false, repositories(type).isNotEmpty()))
+        render(views, type, query, kind(itemCount, query, false, BuiltInRepos.effectiveRepos(type).isNotEmpty()))
     }
 
     fun onInstalledList(views: Views, itemCount: Int, type: MediaType, query: String) {

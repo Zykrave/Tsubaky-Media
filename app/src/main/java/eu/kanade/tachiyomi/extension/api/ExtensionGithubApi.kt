@@ -4,6 +4,7 @@ import ani.dantotsu.asyncMap
 import ani.dantotsu.media.MediaType
 import ani.dantotsu.parsers.novel.AvailableNovelSources
 import ani.dantotsu.parsers.novel.NovelExtension
+import ani.dantotsu.settings.BuiltInRepos
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.util.HashedNames
@@ -366,7 +367,7 @@ internal class ExtensionGithubApi {
     suspend fun findAnimeExtensions(): List<AnimeExtension.Available> {
         return withIOContext {
             val extensions: ArrayList<AnimeExtension.Available> = arrayListOf()
-            val repos = PrefManager.getVal<Set<String>>(PrefName.AnimeExtensionRepos).toMutableList()
+            val repos = BuiltInRepos.effectiveRepos(MediaType.ANIME).toMutableList()
 
             repos.asyncMap {
                 try {
@@ -438,7 +439,7 @@ internal class ExtensionGithubApi {
     suspend fun findMangaExtensions(): List<MangaExtension.Available> {
         return withIOContext {
             val extensions: ArrayList<MangaExtension.Available> = arrayListOf()
-            val repos = PrefManager.getVal<Set<String>>(PrefName.MangaExtensionRepos).toMutableList()
+            val repos = BuiltInRepos.effectiveRepos(MediaType.MANGA).toMutableList()
 
             repos.asyncMap {
                 try {
@@ -470,7 +471,7 @@ internal class ExtensionGithubApi {
     suspend fun findNovelExtensions(): List<NovelExtension.Available> {
         return withIOContext {
             val extensions: ArrayList<NovelExtension.Available> = arrayListOf()
-            val repos = PrefManager.getVal<Set<String>>(PrefName.NovelExtensionRepos).toMutableList()
+            val repos = BuiltInRepos.effectiveRepos(MediaType.NOVEL).toMutableList()
 
             repos.asyncMap {
                 try {
@@ -544,7 +545,7 @@ internal class ExtensionGithubApi {
             .removePrefix("https://")
             .removePrefix("http://")
         val repoUrlParts = strippedRepoUrl.split("/")
-        if (repoUrlParts.size < 3) {
+        if (repoUrlParts.size < 3 || !repoUrlParts[0].equals("raw.githubusercontent.com", ignoreCase = true)) {
             return null
         }
         val repoOwner = repoUrlParts[1]
