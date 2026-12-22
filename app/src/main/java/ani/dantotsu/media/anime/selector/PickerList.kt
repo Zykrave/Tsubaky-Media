@@ -267,10 +267,22 @@ object BestMatch {
 }
 
 object PickerListBuilder {
-    fun build(rows: List<PickerRow>): PickerList {
+    fun build(rows: List<PickerRow>): PickerList =
+        build(rows, hasRememberedFamily = false, preferDub = false)
+
+    /** Same as [build], plus whether a remembered family exists and audio sort preference. */
+    fun build(
+        rows: List<PickerRow>,
+        hasRememberedFamily: Boolean,
+        preferDub: Boolean = false,
+    ): PickerList {
         val best = if (rows.size > 1) BestMatch.pick(rows) else null
         // a release card shows (and a tap plays) the remembered quality, otherwise the highest
-        val entries = group(rows, best?.takeIf { it.reason != BestReason.EXTENSION_PREFERRED }?.ref)
+        val entries = group(
+            rows,
+            best?.takeIf { it.reason != BestReason.EXTENSION_PREFERRED }?.ref,
+            preferDub = preferDub,
+        )
         val familyRefs = rows.filter { it.rememberedFamily }.map { it.ref }.toSet()
         val ordered = order(entries, best, familyRefs)
         val bestIndex = best?.let { b -> ordered.indexOfFirst { b.ref in it.refs } } ?: -1
@@ -278,19 +290,15 @@ object PickerListBuilder {
             entries = ordered,
             best = best,
             bestIndex = bestIndex,
-            rememberedFamilyMissing = false,
-        )
-    }
-
-    /** Same as [build], plus whether a remembered family exists but has no row here. */
-    fun build(rows: List<PickerRow>, hasRememberedFamily: Boolean): PickerList {
-        val list = build(rows)
-        return list.copy(
             rememberedFamilyMissing = hasRememberedFamily && rows.isNotEmpty() && rows.none { it.rememberedFamily },
         )
     }
 
-    fun group(rows: List<PickerRow>, best: RowRef? = null): List<PickerEntry> {
+    fun group(
+        rows: List<PickerRow>,
+        best: RowRef? = null,
+        preferDub: Boolean = false,
+    ): List<PickerEntry> {
         val out = mutableListOf<PickerEntry>()
         val releaseGroups = releaseQualityGroups(rows)
         val groupIndex = mutableMapOf<String, Int>()
@@ -320,23 +328,34 @@ object PickerListBuilder {
         for ((key, index) in groupIndex) {
             out[index] = streamGroup(groupRows.getValue(key))
         }
-        return sortStreamGroups(out)
+        return sortStreamGroups(out, preferDub)
     }
 
     /**
      * Stream servers come back in a different order on each open, so stream
-     * cards take a fixed order: Sub, Dub, Dual, unknown, then name. They keep
-     * the slots stream cards held; releases stay where the source put them.
+     * cards take a fixed order: preferred audio (Sub or Dub), the alternate,
+     * Dual, unknown, then name. They keep the slots stream cards held;
+     * releases stay where the source put them.
      */
-    private fun sortStreamGroups(entries: MutableList<PickerEntry>): List<PickerEntry> {
+    private fun sortStreamGroups(
+        entries: MutableList<PickerEntry>,
+        preferDub: Boolean,
+    ): List<PickerEntry> {
         val slots = entries.indices.filter { entries[it] is PickerEntry.StreamGroup }
         val sorted = slots.map { entries[it] as PickerEntry.StreamGroup }
             .sortedWith(
-                compareBy<PickerEntry.StreamGroup> { it.audioKind?.ordinal ?: Int.MAX_VALUE }
+                compareBy<PickerEntry.StreamGroup> { audioSortRank(it.audioKind, preferDub) }
                     .thenBy { it.name.lowercase() }
             )
         slots.forEachIndexed { i, slot -> entries[slot] = sorted[i] }
         return entries
+    }
+
+    private fun audioSortRank(kind: AudioKind?, preferDub: Boolean): Int = when (kind) {
+        AudioKind.SUB -> if (preferDub) 1 else 0
+        AudioKind.DUB -> if (preferDub) 0 else 1
+        AudioKind.DUAL -> 2
+        null -> Int.MAX_VALUE
     }
 
     private fun streamGroup(rows: List<PickerRow>): PickerEntry.StreamGroup {
@@ -424,6 +443,23 @@ object AudioKindFilter {
     }
 
     fun shouldShow(entries: List<PickerEntry>): Boolean = kinds(entries).size >= 2
+
+    /**
+     * Initial audio chip when the user has not chosen one manually.
+     * Existing best match (remembered exact/family or single extension-preferred)
+     * takes priority; otherwise selects DUB/SUB from [preferDub] when available,
+     * falling back to null (All) so DUAL and unknown entries remain accessible.
+     */
+    fun initialFilter(
+        entries: List<PickerEntry>,
+        bestIndex: Int,
+        preferDub: Boolean,
+    ): AudioKind? {
+        if (!shouldShow(entries)) return null
+        if (bestIndex >= 0) return entries.getOrNull(bestIndex)?.audioKind
+        val preferred = if (preferDub) AudioKind.DUB else AudioKind.SUB
+        return preferred.takeIf { it in kinds(entries) }
+    }
 
     /** Null selection = All. Entries with an unknown kind appear only under All. */
     fun apply(entries: List<PickerEntry>, selected: AudioKind?): List<PickerEntry> =

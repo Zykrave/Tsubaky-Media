@@ -1,7 +1,10 @@
 package ani.dantotsu.cloudstream
 
 import ani.dantotsu.FileUrl
+import ani.dantotsu.R
+import ani.dantotsu.currContext
 import ani.dantotsu.others.LanguageMapper
+import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.util.Logger
 import ani.dantotsu.parsers.AnimeParser
 import ani.dantotsu.parsers.Episode
@@ -69,12 +72,82 @@ class CloudstreamAnimeParser(
     var lastObservedSubDubCounts: ani.dantotsu.media.anime.SubDubAvailability.Counts? = null
         private set
 
+    /** Per-media counts observed from a real [AnimeLoadResponse] in this session. */
+    private val observedCountsByMedia =
+        ConcurrentHashMap<Int, ani.dantotsu.media.anime.SubDubAvailability.Counts>()
+
+    fun observedSubDubCountsFor(mediaId: Int): ani.dantotsu.media.anime.SubDubAvailability.Counts? =
+        observedCountsByMedia[mediaId]
+
+    fun isDubAvailableFor(mediaId: Int): Boolean {
+        val counts = observedCountsByMedia[mediaId] ?: return false
+        return counts.subCount > 0 && counts.dubCount > 0
+    }
+
+    override fun isDubAvailableSeparately(sourceLang: Int?): Boolean {
+        val counts = lastObservedSubDubCounts ?: return false
+        return counts.subCount > 0 && counts.dubCount > 0
+    }
+
+    /**
+     * Cloudstream stores Sub and Dub episodes inside the same [AnimeLoadResponse], so its saved
+     * show match must stay keyed by `"${saveName}_$mediaId"` regardless of [selectDub] or
+     * [isDubAvailableSeparately].
+     */
+    override suspend fun loadSavedShowResponse(mediaId: Int): ShowResponse? {
+        checkIfVariablesAreEmpty()
+        val resp = PrefManager.getNullableCustomVal(
+            "${saveName}_$mediaId",
+            null,
+            ShowResponse::class.java,
+        )
+        if (resp != null && resp.sAnime == null) {
+            resp.sAnime = SAnime.create().apply {
+                url = resp.link
+                title = resp.name
+                thumbnail_url = resp.coverUrl.url
+            }
+        }
+        return resp
+    }
+
+    override fun saveShowResponse(mediaId: Int, response: ShowResponse?, selected: Boolean) {
+        if (response != null) {
+            checkIfVariablesAreEmpty()
+            val ctx = currContext()
+            val label = if (selected) {
+                ctx?.getString(R.string.source_selected) ?: "Selected"
+            } else {
+                ctx?.getString(R.string.found) ?: "Found"
+            }
+            setUserText("$label: ${response.name}")
+            PrefManager.setCustomVal("${saveName}_$mediaId", response)
+        }
+    }
+
+    suspend fun loadEpisodesForMedia(
+        mediaId: Int,
+        animeLink: String,
+        extra: Map<String, String>?,
+        sAnime: SAnime,
+    ): List<Episode> = loadEpisodesInternal(animeLink, extra, sAnime, mediaId)
+
     override suspend fun loadEpisodes(
         animeLink: String,
         extra: Map<String, String>?,
         sAnime: SAnime,
+    ): List<Episode> = loadEpisodesInternal(animeLink, extra, sAnime, mediaId = null)
+
+    private suspend fun loadEpisodesInternal(
+        animeLink: String,
+        extra: Map<String, String>?,
+        sAnime: SAnime,
+        mediaId: Int?,
     ): List<Episode> {
         lastObservedSubDubCounts = null
+        if (mediaId != null) {
+            observedCountsByMedia.remove(mediaId)
+        }
         val response = api.load(animeLink) ?: return emptyList()
         var resolvedHasSub = false
         var resolvedHasDub = false
@@ -87,10 +160,14 @@ class CloudstreamAnimeParser(
                 val dubEps = byStatus[DubStatus.Dubbed].orEmpty()
                 // Record both independent counts from the single response before selecting
                 // which list to play, so Prefer Sub / Prefer Dub never hides the other count.
-                lastObservedSubDubCounts = ani.dantotsu.media.anime.SubDubAvailability.Counts(
+                val counts = ani.dantotsu.media.anime.SubDubAvailability.Counts(
                     subCount = subEps.size,
                     dubCount = dubEps.size,
                 )
+                lastObservedSubDubCounts = counts
+                if (mediaId != null) {
+                    observedCountsByMedia[mediaId] = counts
+                }
                 when {
                     selectDub && dubEps.isNotEmpty() -> {
                         resolvedHasDub = true

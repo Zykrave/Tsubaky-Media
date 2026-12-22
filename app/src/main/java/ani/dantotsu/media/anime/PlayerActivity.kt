@@ -197,7 +197,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             playerManager.playbackEngine?.let { engine ->
                 // Themes have no resume position (and no media in theme mode).
                 if (!themeMode) saveActivePosition()
-                engine.pause()
+                playerManager.playbackCoordinator?.pause() ?: engine.pause()
             }
             toast(getString(R.string.sleep_timer_paused))
             exoSleepTimer.alpha = 1f
@@ -324,7 +324,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             subtitleManager.applySubtitlePreferences()
         }
         if (playingBeforeSettings && this::playerManager.isInitialized && playerManager.isInitialized) {
-            playerManager.playbackEngine?.play()
+            playerManager.playbackCoordinator?.play() ?: playerManager.playbackEngine?.play()
         }
         playingBeforeSettings = false
     }
@@ -611,7 +611,11 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             castScreenView.hide(true)
             owner?.takeIf { playbackSession.acceptsEngine(it, selectedEpisodeKey()) }?.let { engine ->
                 engine.seekTo(resumePositionMs)
-                if (shouldPlay) engine.play() else engine.pause()
+                if (shouldPlay) {
+                    playerManager.playbackCoordinator?.play() ?: engine.play()
+                } else {
+                    playerManager.playbackCoordinator?.pause() ?: engine.pause()
+                }
             }
         }
 
@@ -659,13 +663,12 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         // Play/Pause
         exoPlay.setOnClickListener {
             if (this::playerManager.isInitialized && playerManager.isInitialized) {
-                // Flip the icon on the tap itself; the engine answers a few frames later
-                // and onIsPlayingChanged corrects it if the toggle did not take.
-                setPlayIcon(!(playIconPlaying ?: isPlayerPlaying))
                 if (this::castManager.isInitialized && castManager.isCasting()) {
                     if (castManager.isRemotePlaying()) {
+                        setPlayIcon(false)
                         castManager.pause()
                     } else {
+                        setPlayIcon(true)
                         castManager.play()
                     }
                 } else {
@@ -910,7 +913,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             playingBeforeSettings = playerManager.playbackEngine?.isPlaying == true
             playerManager.playbackEngine?.let { engine ->
                 saveActivePosition()
-                engine.pause()
+                playerManager.playbackCoordinator?.pause() ?: engine.pause()
             }
             val intent = Intent(this, PlayerSettingsActivity::class.java).apply {
                 putExtra("subtitle", subtitle)
@@ -1685,6 +1688,13 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         isBuffering = buffering
         exoBufferingIndicator.visibility = if (buffering) View.VISIBLE else View.GONE
         exoPlay.visibility = if (buffering) View.INVISIBLE else View.VISIBLE
+        if (!buffering && this::playerManager.isInitialized && playerManager.isInitialized &&
+            (!this::castManager.isInitialized || !castManager.isCasting())
+        ) {
+            val enginePlaying = playerManager.playbackEngine?.isPlaying == true
+            isPlayerPlaying = enginePlaying
+            setPlayIcon(enginePlaying)
+        }
     }
 
     override fun onPlaybackStateChanged(state: PlaybackState) {
@@ -1804,11 +1814,11 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+        setPlayIcon(isPlaying)
         if (!isBuffering) {
             isPlayerPlaying = isPlaying
             updatePipActions(isPlaying)
             playerView.keepScreenOn = isPlaying
-            setPlayIcon(isPlaying)
             if (this::episode.isInitialized && discordThrottle.onPlayPause()) {
                 discordManager.updatePresence(
                     media, episode,

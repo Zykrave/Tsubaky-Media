@@ -1274,10 +1274,22 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
          * parsed), then applied on the main thread. Only the newest pass is
          * applied; [shown] is the snapshot the applied list indexes into.
          */
+        private fun effectivePreferDub(): Boolean =
+            media?.selected?.preferDub
+                ?: media?.id?.takeIf { it > 0 }?.let {
+                    PrefManager.getNullableCustomVal(
+                        "Selected-$it",
+                        null,
+                        ani.dantotsu.media.Selected::class.java,
+                    )?.preferDub
+                }
+                ?: PrefManager.getVal(PrefName.SettingsPreferDub)
+
         private fun rebuildList() {
             val mediaId = media?.id
             val storedKey = mediaId?.let { SelectedKeyStore.load(it) }
             val storedFamily = mediaId?.let { SelectedFamilyStore.load(it) }
+            val preferDub = effectivePreferDub()
             val fallbackProvider = sourceName()
             val snapshot = links.toList()
             val titles = media?.let { m ->
@@ -1288,11 +1300,15 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                 if (gen != generation) return@launch
                 rowsBuilder.showTitles = titles
                 val result = rowsBuilder.buildWithViews(snapshot, storedKey, storedFamily, fallbackProvider)
-                val built = PickerListBuilder.build(result.rows, hasRememberedFamily = storedFamily != null)
+                val built = PickerListBuilder.build(
+                    result.rows,
+                    hasRememberedFamily = storedFamily != null,
+                    preferDub = preferDub,
+                )
                 withContext(Dispatchers.Main) {
                     if (gen != generation || _binding == null || !isAdded) return@withContext
                     val t0 = System.nanoTime()
-                    apply(snapshot, built, result.views, result.rows)
+                    apply(snapshot, built, result.views, result.rows, preferDub)
                     if (ani.dantotsu.BuildConfig.DEBUG) {
                         Log.d("PickerPerf", "apply rows=${result.rows.size} main=${(System.nanoTime() - t0) / 1000} us")
                     }
@@ -1306,6 +1322,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
             built: PickerList,
             views: Map<RowRef, SourceRowViewModel>,
             rows: List<PickerRow>,
+            preferDub: Boolean,
         ) {
             shown = snapshot
             shownViews = views
@@ -1316,7 +1333,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
             if (!showFilter) {
                 filter = null
             } else if (!filterChosenByUser) {
-                filter = list.bestIndex.takeIf { it >= 0 }?.let { list.entries[it].audioKind }
+                filter = AudioKindFilter.initialFilter(list.entries, list.bestIndex, preferDub)
             }
             recompute()
             onListChanged(showFilter)

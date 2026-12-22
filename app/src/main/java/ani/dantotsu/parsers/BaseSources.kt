@@ -30,6 +30,17 @@ abstract class WatchSources : BaseSources() {
         onCached: ((MutableMap<String, Episode>) -> Unit)? = null
     ): MutableMap<String, Episode> {
         val parser = get(i)
+        if (parser is ani.dantotsu.cloudstream.CloudstreamAnimeParser) {
+            parser.selectDub = media.selected?.preferDub
+                ?: ani.dantotsu.settings.saving.PrefManager.getNullableCustomVal(
+                    "Selected-${media.id}",
+                    null,
+                    ani.dantotsu.media.Selected::class.java,
+                )?.preferDub
+                ?: ani.dantotsu.settings.saving.PrefManager.getVal(
+                    ani.dantotsu.settings.saving.PrefName.SettingsPreferDub
+                )
+        }
         val offline = parser is OfflineAnimeParser
         val key = parser.saveName.ifBlank { parser.name }
         val cached = if (onCached != null && !offline) episodeCache.load(key, media.id) else null
@@ -42,13 +53,13 @@ abstract class WatchSources : BaseSources() {
         val loaded = kotlinx.coroutines.withTimeoutOrNull(LIST_LOAD_LIMIT_MS) {
             tryWithSuspend(true) {
                 val res = parser.autoSearch(media) ?: return@tryWithSuspend mutableMapOf()
-                loadEpisodes(i, res.link, res.extra, res.sAnime)
+                loadEpisodes(i, res.link, res.extra, res.sAnime, mediaId = media.id)
             }
         } ?: mutableMapOf()
+        val observed = (parser as? ani.dantotsu.cloudstream.CloudstreamAnimeParser)
+            ?.observedSubDubCountsFor(media.id)
         if (loaded.isNotEmpty() && !offline) {
             episodeCache.save(key, media.id, loaded)
-            val observed = (parser as? ani.dantotsu.cloudstream.CloudstreamAnimeParser)
-                ?.lastObservedSubDubCounts
             if (observed != null) {
                 ani.dantotsu.media.anime.SubDubAvailability.record(
                     media.id,
@@ -65,6 +76,15 @@ abstract class WatchSources : BaseSources() {
                     invalidateIfEmpty = true,
                 )
             }
+        } else if (loaded.isEmpty() && !offline && observed != null) {
+            // Confirmed empty AnimeLoadResponse: clear stale persisted counts for this source.
+            ani.dantotsu.media.anime.SubDubAvailability.record(
+                media.id,
+                key,
+                observed.subCount,
+                observed.dubCount,
+                invalidateIfEmpty = true,
+            )
         }
         return if (loaded.isEmpty() && !cached.isNullOrEmpty()) cached else loaded
     }
@@ -79,7 +99,8 @@ abstract class WatchSources : BaseSources() {
         i: Int,
         showLink: String,
         extra: Map<String, String>?,
-        sAnime: SAnime?
+        sAnime: SAnime?,
+        mediaId: Int? = null,
     ): MutableMap<String, Episode> {
         val map = mutableMapOf<String, Episode>()
         val parser = get(i)
@@ -88,7 +109,14 @@ abstract class WatchSources : BaseSources() {
             title = ""
         }
         tryWithSuspend(true) {
-            parser.loadEpisodes(showLink, extra, actualAnime).forEach {
+            val loadedEpisodes = if (
+                mediaId != null && parser is ani.dantotsu.cloudstream.CloudstreamAnimeParser
+            ) {
+                parser.loadEpisodesForMedia(mediaId, showLink, extra, actualAnime)
+            } else {
+                parser.loadEpisodes(showLink, extra, actualAnime)
+            }
+            loadedEpisodes.forEach {
                 val key = if (it.sEpisode?.scanlator.isNullOrBlank()) it.number else "${it.number}-${it.sEpisode?.scanlator}"
                 map[key] = Episode(
                     it.number,

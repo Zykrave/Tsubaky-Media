@@ -861,13 +861,36 @@ class MediaDetailsViewModel : ViewModel() {
         ani.dantotsu.snackString(context.resources.getQuantityString(plural, count, count))
     }
 
+    private fun syncCloudstreamPreferDub(
+        sourceIndex: Int,
+        media: Media?,
+        mediaId: Int? = media?.id,
+    ) {
+        val parser = watchSources?.get(sourceIndex)
+            as? ani.dantotsu.cloudstream.CloudstreamAnimeParser ?: return
+        val savedPreferDub = media?.selected?.preferDub
+            ?: mediaId?.takeIf { it > 0 }?.let {
+                PrefManager.getNullableCustomVal("Selected-$it", null, Selected::class.java)?.preferDub
+            }
+        parser.selectDub = savedPreferDub ?: PrefManager.getVal(PrefName.SettingsPreferDub)
+    }
+
     private val subDubCounts = MutableLiveData(0 to 0)
     fun getSubDubCounts(): LiveData<Pair<Int, Int>> = subDubCounts
-    fun updateSubDubCounts(episodesMap: Map<String, Episode>?, sourceIndex: Int? = null, fresh: Boolean = false) {
+    fun updateSubDubCounts(
+        episodesMap: Map<String, Episode>?,
+        sourceIndex: Int? = null,
+        fresh: Boolean = false,
+        mediaId: Int? = null,
+    ) {
         val parser = sourceIndex?.let { watchSources?.get(it) }
         val sourceKey = parser?.let { it.saveName.ifBlank { it.name } }
+        val resolvedMediaId = mediaId ?: media.value?.id ?: shownMedia?.id ?: 0
         val observed = if (fresh) {
-            (parser as? ani.dantotsu.cloudstream.CloudstreamAnimeParser)?.lastObservedSubDubCounts
+            (parser as? ani.dantotsu.cloudstream.CloudstreamAnimeParser)?.let { csParser ->
+                if (resolvedMediaId > 0) csParser.observedSubDubCountsFor(resolvedMediaId)
+                else csParser.lastObservedSubDubCounts
+            }
         } else null
         val subCount: Int
         val dubCount: Int
@@ -882,10 +905,9 @@ class MediaDetailsViewModel : ViewModel() {
             dubCount = episodesMap.values.count { it.hasDub }
         }
         subDubCounts.postValue(subCount to dubCount)
-        val mediaId = media.value?.id ?: shownMedia?.id ?: 0
-        if (mediaId > 0 && sourceKey != null && parser !is OfflineAnimeParser) {
+        if (resolvedMediaId > 0 && sourceKey != null && parser !is OfflineAnimeParser) {
             ani.dantotsu.media.anime.SubDubAvailability.record(
-                mediaId = mediaId,
+                mediaId = resolvedMediaId,
                 sourceKey = sourceKey,
                 subCount = subCount,
                 dubCount = dubCount,
@@ -895,6 +917,7 @@ class MediaDetailsViewModel : ViewModel() {
     }
 
     suspend fun loadEpisodes(media: Media, i: Int, invalidate: Boolean = false) {
+        syncCloudstreamPreferDub(i, media)
         val isOffline = watchSources?.get(i) is OfflineAnimeParser
         var loadedFresh = false
         if (!epsLoaded.containsKey(i) || invalidate || isOffline) {
@@ -904,7 +927,7 @@ class MediaDetailsViewModel : ViewModel() {
                     shown = cached
                     epsLoaded[i] = cached
                     episodes.postValue(epsLoaded)
-                    updateSubDubCounts(cached, sourceIndex = i, fresh = false)
+                    updateSubDubCounts(cached, sourceIndex = i, fresh = false, mediaId = media.id)
                 }
             val fresh = watchSources?.loadEpisodesFromMedia(i, media, onCached) ?: mutableMapOf()
             epsLoaded[i] = fresh
@@ -912,7 +935,7 @@ class MediaDetailsViewModel : ViewModel() {
             announceNew(ListCache.newKeys(shown, fresh).size, R.plurals.new_episodes_found)
         }
         episodes.postValue(epsLoaded)
-        updateSubDubCounts(epsLoaded[i], sourceIndex = i, fresh = loadedFresh)
+        updateSubDubCounts(epsLoaded[i], sourceIndex = i, fresh = loadedFresh, mediaId = media.id)
     }
 
     /**
@@ -925,13 +948,16 @@ class MediaDetailsViewModel : ViewModel() {
     }
 
     suspend fun forceLoadEpisode(media: Media, i: Int) {
+        syncCloudstreamPreferDub(i, media)
         val loaded = watchSources?.loadEpisodesFromMedia(i, media) ?: mutableMapOf()
         epsLoaded[i] = loaded
         episodes.postValue(epsLoaded)
-        updateSubDubCounts(epsLoaded[i], sourceIndex = i, fresh = loaded.isNotEmpty())
+        updateSubDubCounts(epsLoaded[i], sourceIndex = i, fresh = loaded.isNotEmpty(), mediaId = media.id)
     }
 
     suspend fun overrideEpisodes(i: Int, source: ShowResponse, id: Int) {
+        val targetMedia = media.value?.takeIf { it.id == id } ?: shownMedia?.takeIf { it.id == id }
+        syncCloudstreamPreferDub(i, targetMedia, id)
         if (source.sAnime == null) {
             source.sAnime = SAnime.create().apply {
                 url = source.link
@@ -940,10 +966,16 @@ class MediaDetailsViewModel : ViewModel() {
             }
         }
         watchSources?.saveResponse(i, id, source)
-        val loaded = watchSources?.loadEpisodes(i, source.link, source.extra, source.sAnime) ?: return
+        val loaded = watchSources?.loadEpisodes(
+            i,
+            source.link,
+            source.extra,
+            source.sAnime,
+            mediaId = id,
+        ) ?: return
         epsLoaded[i] = loaded
         episodes.postValue(epsLoaded)
-        updateSubDubCounts(epsLoaded[i], sourceIndex = i, fresh = loaded.isNotEmpty())
+        updateSubDubCounts(epsLoaded[i], sourceIndex = i, fresh = loaded.isNotEmpty(), mediaId = id)
     }
 
     private var episode = MutableLiveData<Episode?>(null)

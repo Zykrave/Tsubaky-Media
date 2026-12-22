@@ -52,7 +52,7 @@
 
 ## Downloads
 
-- The first signed release is coming soon. It will be published on the [Releases page](https://github.com/Zykrave/Tsubaky-Media/releases).
+- Download the latest signed release from the [Releases page](https://github.com/Zykrave/Tsubaky-Media/releases/latest).
 - **arm64** suits most current phones; **universal** covers the other architectures.
 
 ## What Tsubaky adds

@@ -82,8 +82,14 @@ class PlaybackCoordinator(
 
     fun togglePlayPause() {
         // paused by a headphone unplug or audio focus still has userPlayIntent set:
-        // the tap should resume, not "pause" an already paused player
-        val playing = if (playbackTarget == PlaybackTarget.LOCAL) shouldPlayLocally else userPlayIntent
+        // the tap should resume, not "pause" an already paused player.
+        // If the local engine is actually playing despite stale coordinator flags,
+        // pause it instead of calling play() again.
+        val playing = if (playbackTarget == PlaybackTarget.LOCAL) {
+            shouldPlayLocally || (getEngine()?.isPlaying == true)
+        } else {
+            userPlayIntent
+        }
         if (playing) {
             pause()
         } else {

@@ -34,6 +34,7 @@ import ani.dantotsu.media.SourceSearchDialogFragment
 import ani.dantotsu.openSettings
 import ani.dantotsu.others.LanguageMapper
 import ani.dantotsu.others.webview.CookieCatcher
+import ani.dantotsu.parsers.AnimeParser
 import ani.dantotsu.parsers.AnimeSources
 import ani.dantotsu.parsers.DynamicAnimeParser
 import ani.dantotsu.parsers.OfflineAnimeParser
@@ -59,6 +60,7 @@ class AnimeWatchAdapter(
     private val watchSources: WatchSources
 ) : RecyclerView.Adapter<AnimeWatchAdapter.ViewHolder>() {
     private var autoSelect = true
+    private var changing = false
     var subscribe: MediaDetailsActivity.PopImageButton? = null
     private var _binding: ItemMediaSourceBinding? = null
     private var lastContinueImageUrl: String? = null
@@ -101,14 +103,9 @@ class AnimeWatchAdapter(
                 fragment.requireContext().startActivity(intent)
             }
         }
-        binding.animeSourceDubbed.isChecked = media.selected!!.preferDub
-        binding.animeSourceDubbedText.text =
-            if (media.selected!!.preferDub) binding.root.context.getString(R.string.dubbed) else binding.root.context.getString(
-                R.string.subbed
-            )
+        setDubCheckedSilently(preferredDub())
 
         // PreferDub
-        var changing = false
         binding.animeSourceDubbed.setOnCheckedChangeListener { _, isChecked ->
             binding.animeSourceDubbedText.text =
                 if (isChecked) binding.root.context.getString(R.string.dubbed) else binding.root.context.getString(
@@ -139,10 +136,9 @@ class AnimeWatchAdapter(
         if (watchSources.names.isNotEmpty() && source in 0 until watchSources.names.size) {
             binding.mediaSource.setText(watchSources.names[source])
             watchSources[source].apply {
-                this.selectDub = media.selected!!.preferDub
                 binding.mediaSourceTitle.text = showUserText
                 showUserTextListener = { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
-                binding.animeSourceDubbedCont.isVisible = isDubAvailableSeparately()
+                syncDubUiForSource(this)
             }
         }
 
@@ -181,10 +177,7 @@ class AnimeWatchAdapter(
             fragment.onSourceChange(actualIndex).apply {
                 binding.mediaSourceTitle.text = showUserText
                 showUserTextListener = { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
-                changing = true
-                binding.animeSourceDubbed.isChecked = selectDub
-                changing = false
-                binding.animeSourceDubbedCont.isVisible = isDubAvailableSeparately()
+                syncDubUiForSource(this)
                 source = actualIndex
                 setLanguageList(0, actualIndex)
             }
@@ -211,10 +204,7 @@ class AnimeWatchAdapter(
                     binding.mediaSourceTitle.text = showUserText
                     showUserTextListener =
                         { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
-                    changing = true
-                    binding.animeSourceDubbed.isChecked = selectDub
-                    changing = false
-                    binding.animeSourceDubbedCont.isVisible = isDubAvailableSeparately()
+                    syncDubUiForSource(this)
                     setLanguageList(i, source)
                 }
                 subscribeButton(false)
@@ -374,6 +364,12 @@ class AnimeWatchAdapter(
         val binding = _binding
         continueEpisodeKey = null
         if (binding != null) {
+            media.selected?.sourceIndex?.takeIf { it in watchSources.names.indices }?.let { idx ->
+                val parser = watchSources[idx]
+                if (parser is CloudstreamAnimeParser) {
+                    syncDubUiForSource(parser)
+                }
+            }
             if (media.anime?.episodes != null && media.anime.episodes!!.isNotEmpty()) {
                 val episodes = media.anime.episodes!!.keys.toTypedArray()
 
@@ -508,8 +504,7 @@ class AnimeWatchAdapter(
                             binding.mediaSourceTitle.text = showUserText
                             showUserTextListener =
                                 { _binding?.root?.post { _binding?.mediaSourceTitle?.text = it } }
-                            binding.animeSourceDubbed.isChecked = selectDub
-                            binding.animeSourceDubbedCont.isVisible = isDubAvailableSeparately()
+                            syncDubUiForSource(this)
                             setLanguageList(0, nextIndex)
                         }
                         subscribeButton(false)
@@ -539,6 +534,38 @@ class AnimeWatchAdapter(
                 binding.sourceProgressBar.visibility = View.VISIBLE
             }
         }
+    }
+
+    private fun preferredDub(): Boolean =
+        media.selected?.preferDub ?: PrefManager.getVal(PrefName.SettingsPreferDub)
+
+    private fun setDubCheckedSilently(checked: Boolean) {
+        val binding = _binding ?: return
+        val previous = changing
+        changing = true
+        try {
+            binding.animeSourceDubbed.isChecked = checked
+            binding.animeSourceDubbedText.text =
+                if (checked) binding.root.context.getString(R.string.dubbed)
+                else binding.root.context.getString(R.string.subbed)
+        } finally {
+            changing = previous
+        }
+    }
+
+    private fun isDubToggleVisible(parser: AnimeParser): Boolean =
+        if (parser is CloudstreamAnimeParser) {
+            parser.isDubAvailableFor(media.id)
+        } else {
+            parser.isDubAvailableSeparately()
+        }
+
+    private fun syncDubUiForSource(parser: AnimeParser) {
+        val binding = _binding ?: return
+        val preferDub = preferredDub()
+        parser.selectDub = preferDub
+        setDubCheckedSilently(preferDub)
+        binding.animeSourceDubbedCont.isVisible = isDubToggleVisible(parser)
     }
 
     private fun setLanguageList(lang: Int, source: Int) {
