@@ -297,8 +297,8 @@ android {
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "+$devBuildId"
-            buildConfigField("String", "EDITOTSU_BUILD_ID", "\"$devBuildId\"")
+            if (testBuildId.isNotEmpty()) versionNameSuffix = "+$testBuildId"
+            buildConfigField("String", "EDITOTSU_BUILD_ID", "\"$testBuildId\"")
             resValue("string", "app_build_label", "Tsubaky Debug")
             manifestPlaceholders["icon_placeholder"] = "@mipmap/ic_launcher"
             manifestPlaceholders["icon_placeholder_round"] = "@mipmap/ic_launcher_round"

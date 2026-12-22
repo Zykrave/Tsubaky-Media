@@ -40,7 +40,7 @@ object AboutScreen : SettingsScreen("about", R.string.about, R.drawable.ic_round
     override fun sections() = listOf(
         Section(R.string.info, listOf(
             actionRow("build", R.string.workstream_build, icon = R.drawable.ic_round_info_24,
-                visible = { BuildConfig.EDITOTSU_BUILD_ID.isNotBlank() },
+                visible = { BuildConfig.EDITOTSU_BUILD_ID.isNotBlank() && !BuildConfig.DEBUG },
                 current = { BuildConfig.EDITOTSU_BUILD_ID },
                 onClick = { _, _ -> }),
             actionRow("faq", R.string.faq, R.string.faq_desc, R.drawable.ic_round_help_24, opensScreen = true,

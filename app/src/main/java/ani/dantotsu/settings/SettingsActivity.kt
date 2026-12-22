@@ -75,7 +75,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         val context = this
         binding.apply {
             settingsVersion.apply {
-                text = getString(R.string.version_current, BuildConfig.VERSION_NAME)
+                text = getString(R.string.version_current, BuildConfig.VERSION_NAME.substringBefore('+'))
 
                 setOnLongClickListener {
                     copyToClipboard(getDeviceInfo(), false)
@@ -91,7 +91,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
                     if (latest != null) {
                         withContext(Dispatchers.Main) {
                             if (isDestroyed) return@withContext
-                            text = getString(R.string.version_current_outdated, BuildConfig.VERSION_NAME)
+                            text = getString(R.string.version_current_outdated, BuildConfig.VERSION_NAME.substringBefore('+'))
                             setOnClickListener {
                                 openLinkInBrowser("https://github.com/${getString(R.string.repo)}/releases/latest")
                             }
@@ -239,7 +239,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     companion object {
         fun getDeviceInfo(): String {
             return """
-                dantotsu Version: ${BuildConfig.VERSION_NAME}
+                Tsubaky Version: ${BuildConfig.VERSION_NAME}
                 Device: $BRAND $DEVICE
                 Architecture: ${getArch()}
                 OS Version: $CODENAME $RELEASE ($SDK_INT)
