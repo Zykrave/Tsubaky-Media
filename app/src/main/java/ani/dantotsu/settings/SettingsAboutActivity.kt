@@ -1,13 +1,16 @@
 package ani.dantotsu.settings
 
 import android.content.Intent
+import android.graphics.Paint
 import android.widget.TextView
 import ani.dantotsu.BuildConfig
 import ani.dantotsu.R
 import ani.dantotsu.buildMarkwon
 import ani.dantotsu.client
 import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
+import ani.dantotsu.openLinkInBrowser
 import ani.dantotsu.others.CustomBottomDialog
+import com.google.android.material.color.MaterialColors
 import ani.dantotsu.settings.rows.Section
 import ani.dantotsu.settings.rows.SettingsHost
 import ani.dantotsu.settings.rows.SettingsScreen
@@ -67,6 +70,8 @@ object AboutScreen : SettingsScreen("about", R.string.about, R.drawable.ic_round
                 onClick = { host, _ -> showDisclaimer(host) }),
             actionRow("privacy_policy", R.string.privacy_policy, R.string.privacy_policy_desc, R.drawable.ic_incognito_24, opensScreen = true,
                 onClick = { host, _ -> showPrivacyPolicy(host) }),
+            actionRow("license", R.string.license, R.string.license_desc, R.drawable.ic_round_info_24, opensScreen = true,
+                onClick = { host, _ -> showLicense(host) }),
         )),
     )
 
@@ -150,6 +155,32 @@ object AboutScreen : SettingsScreen("about", R.string.about, R.drawable.ic_round
         CustomBottomDialog.newInstance().apply {
             setTitleText(title)
             addView(text)
+            setNegativeButton(close) { dismiss() }
+            show(supportFragmentManager, "dialog")
+        }
+    }
+
+    private fun showLicense(host: SettingsHost) = with(host.activity) {
+        val licenseUrl = "https://github.com/Zykrave/Tsubaky-Media/blob/main/LICENSE.md"
+        val sourceUrl = "https://github.com/Zykrave/Tsubaky-Media"
+        val text = TextView(this).apply {
+            setText(R.string.license_body)
+        }
+        val sourceLink = TextView(this).apply {
+            setText(R.string.license_view_source)
+            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            setTextColor(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
+            setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, 0)
+            setOnClickListener { openLinkInBrowser(sourceUrl) }
+        }
+        val title = getString(R.string.license)
+        val viewText = getString(R.string.license_view_text)
+        val close = getString(R.string.close)
+        CustomBottomDialog.newInstance().apply {
+            setTitleText(title)
+            addView(text)
+            addView(sourceLink)
+            setPositiveButton(viewText) { openLinkInBrowser(licenseUrl) }
             setNegativeButton(close) { dismiss() }
             show(supportFragmentManager, "dialog")
         }

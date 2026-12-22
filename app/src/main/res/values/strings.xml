@@ -1645,6 +1645,11 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="add_repository_warning">Warning: Extensions from the store can run arbitrary code on your device. Only use stores you trust. \n\nBy adding a store, you agree to: \n\n1. Not use the app for viewing or distributing copyrighted content. \n2. Not use the app for any illegal activities. \n3. Not use the app for any activities that violate the terms of service of the content providers. \n\nThe app or it\'s maintainer are not affiliated in any way with extension providers. The developers are not responsible for any damages caused by the app. \n\nBy adding a store, you agree to these terms.</string>
     <string name="privacy_policy">Privacy policy</string>
     <string name="privacy_policy_desc">Read our privacy policy</string>
+    <string name="license">License</string>
+    <string name="license_desc">Open source, free to read and share</string>
+    <string name="license_body">Tsubaky is free and open source software, licensed under the Unabandon Public License (UPL), which incorporates the GNU General Public License version 3 (GPLv3).\n\nThe source code of Tsubaky, including any modifications and derivative works, must stay publicly available. Tsubaky is a fork of Editotsu, built on Dantotsu. See Developers/helpers and Versions for credits.\n\nThis program comes with no warranty.</string>
+    <string name="license_view_text">License text</string>
+    <string name="license_view_source">Source code</string>
     <string name="failed_to_load">Failed to load</string>
     <string name="studios">Studios</string>
     <string name="next_chapter_prediction">Next chapter</string>
