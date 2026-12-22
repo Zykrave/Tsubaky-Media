@@ -48,7 +48,9 @@ internal object ThemeDownloadIndex {
 
 /** Pure naming rules, kept apart so they can be tested without Android. */
 object ThemeDownloadNames {
-    const val FOLDER = "Editotsu/AnimeThemes"
+    const val FOLDER = "Tsubaky/AnimeThemes"
+    // Read-only legacy location from older builds; never written to.
+    const val LEGACY_FOLDER = "Editotsu/AnimeThemes"
 
     /** "Bocchi the Rock! - ED 4 v2 - Korogaru Iwa.webm", without characters file systems refuse. */
     fun fileName(track: ThemeTrack, kind: ThemeFileKind): String {
@@ -73,9 +75,10 @@ object ThemeDownloadNames {
 }
 
 /**
- * Saved copies of favourite themes in Downloads/Editotsu/AnimeThemes, through the
+ * Saved copies of favourite themes in Downloads/Tsubaky/AnimeThemes, through the
  * system DownloadManager: the files show in the file manager and can be shared,
- * and they stay after Editotsu is uninstalled. Only the id index lives in app storage;
+ * and they stay after Tsubaky is uninstalled. Downloads/Editotsu/AnimeThemes is
+ * still read for files saved by older builds. Only the id index lives in app storage;
  * when it is missing, it is rebuilt from the files in the folder.
  */
 class ThemeDownloads(context: Context) {
@@ -100,28 +103,36 @@ class ThemeDownloads(context: Context) {
      */
     private fun scanFolder(): Map<String, String> {
         val found = mutableMapOf<String, String>()
+        val folders = listOf(ThemeDownloadNames.FOLDER, ThemeDownloadNames.LEGACY_FOLDER)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-            runCatching {
-                app.contentResolver.query(
-                    collection,
-                    arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
-                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-                    arrayOf("${Environment.DIRECTORY_DOWNLOADS}/${ThemeDownloadNames.FOLDER}/"),
-                    null,
-                )?.use { c ->
-                    val id = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-                    val name = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
-                    while (c.moveToNext()) {
-                        found[c.getString(name)] = ContentUris.withAppendedId(collection, c.getLong(id)).toString()
+            for (folder in folders) {
+                runCatching {
+                    app.contentResolver.query(
+                        collection,
+                        arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+                        arrayOf("${Environment.DIRECTORY_DOWNLOADS}/$folder/"),
+                        null,
+                    )?.use { c ->
+                        val id = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                        val name = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                        while (c.moveToNext()) {
+                            val fileName = c.getString(name)
+                            if (fileName !in found) {
+                                found[fileName] = ContentUris.withAppendedId(collection, c.getLong(id)).toString()
+                            }
+                        }
                     }
-                }
-            }.onFailure { Logger.log("ThemeDownloads: folder query failed: ${it.message}") }
+                }.onFailure { Logger.log("ThemeDownloads: folder query failed: ${it.message}") }
+            }
         }
-        @Suppress("DEPRECATION")
-        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), ThemeDownloadNames.FOLDER)
-        runCatching { dir.listFiles() }.getOrNull()?.forEach { f ->
-            if (f.isFile && f.name !in found) found[f.name] = Uri.fromFile(f).toString()
+        for (folder in folders) {
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), folder)
+            runCatching { dir.listFiles() }.getOrNull()?.forEach { f ->
+                if (f.isFile && f.name !in found) found[f.name] = Uri.fromFile(f).toString()
+            }
         }
         return found
     }

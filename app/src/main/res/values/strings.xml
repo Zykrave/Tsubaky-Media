@@ -352,7 +352,7 @@
     <string name="themes_saved_audio">Audio saved</string>
     <string name="themes_saved_video">Video saved</string>
     <string name="themes_saved_both">Audio and video saved</string>
-    <string name="themes_download_folder">Saved in Downloads/Editotsu/AnimeThemes</string>
+    <string name="themes_download_folder">Saved in Downloads/Tsubaky/AnimeThemes</string>
     <string name="themes_no_completed">No completed shows on AniList</string>
     <string name="themes_list_failed">Couldn\'t load your AniList list. Try again</string>
     <string name="themes_login_needed">Log in to AniList to shuffle completed shows</string>

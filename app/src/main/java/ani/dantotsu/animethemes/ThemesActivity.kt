@@ -47,7 +47,7 @@ import kotlin.random.Random
 /**
  * Openings & endings screen (opened from the profile menu): shuffle openings/endings from
  * completed shows, filter favourites by All / OP / ED so what is shown is what plays,
- * play or shuffle favourites, and save favourites to Downloads/Editotsu/AnimeThemes.
+ * play or shuffle favourites, and save favourites to Downloads/Tsubaky/AnimeThemes.
  */
 class ThemesActivity : AppCompatActivity() {
     private lateinit var binding: ActivityThemesBinding
