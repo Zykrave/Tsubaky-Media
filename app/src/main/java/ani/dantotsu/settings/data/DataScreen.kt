@@ -168,7 +168,7 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
                         val payload = BackupRestore.create(sections, password)
                         password?.fill('0')
                         val ext = if (password != null) "sani" else "ani"
-                        host.data.saveBackup(payload, "Editotsu_${stamp}.$ext")
+                        host.data.saveBackup(payload, "Tsubaky_${stamp}.$ext")
                     }
                 }),
             actionRow("restore_backup", R.string.restore_backup, R.string.restore_backup_desc, R.drawable.backup_restore,

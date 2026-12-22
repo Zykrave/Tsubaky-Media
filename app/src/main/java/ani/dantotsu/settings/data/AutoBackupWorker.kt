@@ -59,7 +59,7 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) :
             )
             val timestampStr =
                 SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.getDefault()).format(Date())
-            val fileName = "editotsu_autobackup_${timestampStr}.ani"
+            val fileName = "${BACKUP_PREFIX}${timestampStr}.ani"
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 writeViaMediaStore(fileName, enveloped)
@@ -86,7 +86,7 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) :
         val pending = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
             put(MediaStore.Downloads.MIME_TYPE, "application/json")
-            put(MediaStore.Downloads.RELATIVE_PATH, "Download/Editotsu/Backups")
+            put(MediaStore.Downloads.RELATIVE_PATH, "Download/$BACKUP_DIR")
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = resolver.insert(collection, pending)
@@ -117,8 +117,14 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) :
                 MediaStore.Downloads.DATE_ADDED,
                 MediaStore.Downloads.RELATIVE_PATH
             ),
-            "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?",
-            arrayOf("%Editotsu/Backups%", "editotsu_autobackup_%.ani"),
+            "((${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?) OR " +
+                "(${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?))",
+            arrayOf(
+                "%$BACKUP_DIR%",
+                "${BACKUP_PREFIX}%.ani",
+                "%$LEGACY_BACKUP_DIR%",
+                "${LEGACY_BACKUP_PREFIX}%.ani",
+            ),
             null
         )?.use { cursor ->
             val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
@@ -148,8 +154,16 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) :
     private fun legacyBackupDir(): File {
         return File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            "Editotsu/Backups"
+            BACKUP_DIR
         ).apply { if (!exists()) mkdirs() }
+    }
+
+    /** Read-only lookup for backups created under the old folder name; never creates it. */
+    private fun legacyOldBackupDir(): File {
+        return File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            LEGACY_BACKUP_DIR
+        )
     }
 
     private fun writeViaLegacyFile(fileName: String, content: String) {
@@ -169,20 +183,33 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) :
     }
 
     private fun pruneViaLegacyFile() {
-        val backupDir = legacyBackupDir()
+        val found = mutableListOf<File>()
+        legacyBackupDir().listFiles { file ->
+            file.isFile && file.name.startsWith(BACKUP_PREFIX) && file.name.endsWith(".ani")
+        }?.let { found.addAll(it) }
+        val oldDir = legacyOldBackupDir()
+        if (oldDir.isDirectory) {
+            oldDir.listFiles { file ->
+                file.isFile && file.name.startsWith(LEGACY_BACKUP_PREFIX) && file.name.endsWith(".ani")
+            }?.let { found.addAll(it) }
+        }
         val maxCopies = PrefManager.getVal<Int>(PrefName.AutoBackupMaxCopies).coerceAtLeast(1)
-        val autoBackups = backupDir.listFiles { file ->
-            file.isFile && file.name.startsWith("editotsu_autobackup_") && file.name.endsWith(".ani")
-        }?.map { BackupCandidate(it.name, it.lastModified()) } ?: emptyList()
-        selectBackupsToPrune(autoBackups, maxCopies).forEach { stale ->
-            Logger.log("AutoBackupWorker: Pruning old backup ${stale.name}")
-            File(backupDir, stale.name).delete()
+        val autoBackups = found.map { BackupCandidate(it.name, it.lastModified()) }
+        val stale = selectBackupsToPrune(autoBackups, maxCopies).map { it.name }.toSet()
+        found.filter { it.name in stale }.forEach { staleFile ->
+            Logger.log("AutoBackupWorker: Pruning old backup ${staleFile.name}")
+            staleFile.delete()
         }
     }
 
     companion object {
         const val WORK_NAME = "ani.dantotsu.settings.data.AutoBackupWorker"
         private const val KEY_FORCE_RUN = "force_run"
+        private const val BACKUP_DIR = "Tsubaky/Backups"
+        private const val BACKUP_PREFIX = "tsubaky_autobackup_"
+        // Read and delete only; never written to.
+        private const val LEGACY_BACKUP_DIR = "Editotsu/Backups"
+        private const val LEGACY_BACKUP_PREFIX = "editotsu_autobackup_"
 
         fun getIntervalHours(index: Int): Long = autoBackupIntervalHours(index)
 
