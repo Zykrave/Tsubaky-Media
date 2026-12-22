@@ -2168,7 +2168,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
     /**
      * Screenshot button (bottom right): mpv writes the current frame, subtitles included,
-     * to a temp file, which is then copied into the gallery under Pictures/Editotsu.
+     * to a temp file, which is then copied into the gallery under Pictures/Tsubaky.
      * Android 9 and older (no scoped storage) keep it in the app's own Pictures folder,
      * which needs no storage permission but doesn't show up in the gallery.
      * Names come from [ScreenshotName]: title, episode or theme, playback time.
@@ -2202,7 +2202,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         }
         val toGallery = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         val dir = if (toGallery) java.io.File(cacheDir, "screenshots")
-        else getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES)?.let { java.io.File(it, "Editotsu") }
+        else getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES)?.let { java.io.File(it, "Tsubaky") }
         if (dir == null) {
             toast(getString(R.string.screenshot_failed))
             return
@@ -2228,14 +2228,14 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         }
     }
 
-    /** Inserts [file] into MediaStore under Pictures/Editotsu; the gallery renames duplicates itself. */
+    /** Inserts [file] into MediaStore under Pictures/Tsubaky; the gallery renames duplicates itself. */
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun copyScreenshotToGallery(file: java.io.File, name: String): Boolean {
         val resolver = contentResolver
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
             put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Editotsu")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Tsubaky")
             put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = try {

@@ -31,7 +31,7 @@ object ScreenshotName {
         val base = parts.joinToString(" ") { clean(it) }
             .replace(Regex("\\s+"), " ").trim()
             .take(MAX_BASE).trim()
-        return (base.ifEmpty { "Editotsu" }) + ".jpg"
+        return (base.ifEmpty { "Tsubaky" }) + ".jpg"
     }
 
     // Keeps non-Latin titles; drops only characters file systems reject, plus the "·" separator.
