@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Cloudstream and private extension install strings. -->
 <resources>
-    <string name="install_anime_extensions_privately">Install anime extensions only to Editotsu</string>
+    <string name="install_anime_extensions_privately">Install anime extensions only to Tsubaky</string>
     <string name="install_anime_extensions_privately_desc">Install anime extensions privately without Android Package Manager.</string>
-    <string name="install_manga_extensions_privately">Install manga extensions only to Editotsu</string>
+    <string name="install_manga_extensions_privately">Install manga extensions only to Tsubaky</string>
     <string name="install_manga_extensions_privately_desc">Install manga extensions privately without Android Package Manager.</string>
     <string name="extensions_platform_switch">Switch extension platform</string>
     <string name="extensions_platform_aniyomi">Aniyomi</string>
