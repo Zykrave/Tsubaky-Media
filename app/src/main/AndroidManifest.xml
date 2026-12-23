@@ -280,7 +280,7 @@
         <activity
             android:name=".media.anime.PlayerActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="unspecified"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/video"

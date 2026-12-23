@@ -421,12 +421,34 @@ fun shouldPersistCompletedRequest(
     requestedEpisode: String,
     currentMediaId: Int?,
     currentEpisode: String?,
+    isUserInitiated: Boolean = false,
 ): PersistDecision {
-    if (requestedGeneration != currentGeneration) return PersistDecision.DROP
-    if (currentMediaId == null || currentEpisode == null) return PersistDecision.PERSIST_ONLY
-    return if (currentMediaId == requestedMediaId && currentEpisode == requestedEpisode) {
+    if (requestedGeneration != currentGeneration) {
+        logSubsGate("PersistDecision.DROP: gen mismatch req=$requestedGeneration cur=$currentGeneration media=$requestedMediaId ep=$requestedEpisode")
+        return PersistDecision.DROP
+    }
+    if (currentMediaId == null) {
+        logSubsGate("PersistDecision.PERSIST_ONLY: null current media curEp=$currentEpisode reqMedia=$requestedMediaId reqEp=$requestedEpisode")
+        return PersistDecision.PERSIST_ONLY
+    }
+    if (currentMediaId != requestedMediaId) {
+        logSubsGate("PersistDecision.PERSIST_ONLY: media mismatch req=($requestedMediaId,$requestedEpisode) cur=($currentMediaId,$currentEpisode)")
+        return PersistDecision.PERSIST_ONLY
+    }
+    val reqBlank = requestedEpisode.isBlank()
+    val curBlank = currentEpisode.isNullOrBlank()
+    if (reqBlank || curBlank) {
+        if (isUserInitiated) {
+            logSubsGate("PersistDecision.PERSIST_AND_ATTACH: user-initiated same-media fallback reqEp='$requestedEpisode' curEp=$currentEpisode media=$requestedMediaId")
+            return PersistDecision.PERSIST_AND_ATTACH
+        }
+        logSubsGate("PersistDecision.PERSIST_ONLY: blank/null episode identity curMedia=$currentMediaId curEp=$currentEpisode reqMedia=$requestedMediaId reqEp='$requestedEpisode'")
+        return PersistDecision.PERSIST_ONLY
+    }
+    return if (currentEpisode == requestedEpisode) {
         PersistDecision.PERSIST_AND_ATTACH
     } else {
+        logSubsGate("PersistDecision.PERSIST_ONLY: identity moved req=($requestedMediaId,$requestedEpisode) cur=($currentMediaId,$currentEpisode)")
         PersistDecision.PERSIST_ONLY
     }
 }
@@ -445,8 +467,31 @@ fun shouldAttachCompletedFetch(
     requestedEpisode: String,
     currentMediaId: Int?,
     currentEpisode: String?,
+    isUserInitiated: Boolean = false,
 ): Boolean {
-    if (requestedGeneration != gateCurrent) return false
-    if (currentMediaId == null || currentEpisode == null) return false
-    return currentMediaId == requestedMediaId && currentEpisode == requestedEpisode
+    if (requestedGeneration != gateCurrent) {
+        logSubsGate("shouldAttachCompletedFetch=false: gen mismatch req=$requestedGeneration cur=$gateCurrent media=$requestedMediaId ep=$requestedEpisode")
+        return false
+    }
+    if (currentMediaId == null || currentMediaId != requestedMediaId) {
+        logSubsGate("shouldAttachCompletedFetch=false: media mismatch req=$requestedMediaId cur=$currentMediaId")
+        return false
+    }
+    if (requestedEpisode.isBlank() || currentEpisode.isNullOrBlank()) {
+        if (isUserInitiated) {
+            logSubsGate("shouldAttachCompletedFetch=true: user-initiated same-media fallback reqEp='$requestedEpisode' curEp=$currentEpisode media=$requestedMediaId")
+            return true
+        }
+        logSubsGate("shouldAttachCompletedFetch=false: blank/null episode identity reqEp='$requestedEpisode' curEp=$currentEpisode")
+        return false
+    }
+    val matches = currentEpisode == requestedEpisode
+    if (!matches) {
+        logSubsGate("shouldAttachCompletedFetch=false: identity mismatch req=($requestedMediaId,$requestedEpisode) cur=($currentMediaId,$currentEpisode)")
+    }
+    return matches
+}
+
+private fun logSubsGate(message: String) {
+    runCatching { android.util.Log.e("SubsDebug", message) }
 }

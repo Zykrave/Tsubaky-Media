@@ -107,35 +107,19 @@
                     android:orientation="horizontal"
                     app:layout_constraintBottom_toBottomOf="parent">
 
-                    <View
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1" />
-
                     <ImageButton
-                        android:id="@+id/exo_rotate"
-            android:contentDescription="@string/player_cd_rotate"
-                        android:layout_width="wrap_content"
+                        android:id="@+id/exo_lock"
+                        android:contentDescription="@string/player_cd_lock"
+                        android:layout_width="48dp"
                         android:layout_height="48dp"
                         android:backgroundTint="#00FFFFFF"
-                        android:visibility="gone"
-                        app:srcCompat="@drawable/ic_round_screen_rotation_alt_24"
-                        tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
-
-                    <ani.dantotsu.media.anime.CustomCastButton
-                        android:id="@+id/exo_cast"
-                        android:layout_width="wrap_content"
-                        android:layout_height="48dp"
-                        android:backgroundTint="#00FFFFFF"
-                        android:visibility="gone"
-                        app:layout_constraintBottom_toBottomOf="parent"
-                        app:layout_constraintEnd_toEndOf="parent"
-                        app:mediaRouteButtonTint="#fff"
+                        app:srcCompat="@drawable/ic_round_lock_open_24"
+                        app:tint="@color/bg_white"
                         tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
 
                     <ImageButton
                         android:id="@+id/exo_pip"
-            android:contentDescription="@string/player_cd_pip"
+                        android:contentDescription="@string/player_cd_pip"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
                         android:backgroundTint="#00FFFFFF"
@@ -151,6 +135,7 @@
                         android:contentDescription="@string/sleep_timer"
                         android:src="@drawable/ic_round_timer_24"
                         app:tint="#fff" />
+
                     <!-- Theme mode only: off / repeat the list / repeat this theme. -->
                     <ImageButton
                         android:id="@+id/exo_theme_repeat"
@@ -161,9 +146,10 @@
                         android:src="@drawable/ic_round_repeat_24"
                         android:visibility="gone"
                         app:tint="#fff" />
+
                     <ImageButton
                         android:id="@+id/exo_screenshot"
-            android:contentDescription="@string/player_cd_screenshot"
+                        android:contentDescription="@string/player_cd_screenshot"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
                         android:backgroundTint="#00FFFFFF"
@@ -171,9 +157,37 @@
                         app:tint="#fff"
                         tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
 
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1" />
+
+                    <ImageButton
+                        android:id="@+id/exo_settings"
+                        android:contentDescription="@string/player_cd_settings"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:backgroundTint="#00FFFFFF"
+                        android:src="@drawable/ic_round_video_settings_24"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:tint="#fff"
+                        tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
+
+                    <ani.dantotsu.media.anime.CustomCastButton
+                        android:id="@+id/exo_cast"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:backgroundTint="#00FFFFFF"
+                        android:visibility="gone"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:mediaRouteButtonTint="#fff"
+                        tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
+
                     <ImageButton
                         android:id="@+id/exo_skip_op_ed"
-            android:contentDescription="@string/player_cd_auto_skip"
+                        android:contentDescription="@string/player_cd_auto_skip"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
                         android:backgroundTint="#00FFFFFF"
@@ -184,13 +198,23 @@
 
                     <ImageButton
                         android:id="@+id/exo_screen"
-            android:contentDescription="@string/player_cd_scaling"
+                        android:contentDescription="@string/player_cd_scaling"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
                         android:backgroundTint="#00FFFFFF"
                         android:src="@drawable/ic_round_fullscreen_24"
                         app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"
+                        tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
+
+                    <ImageButton
+                        android:id="@+id/exo_rotate"
+                        android:contentDescription="@string/player_cd_rotate"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:backgroundTint="#00FFFFFF"
+                        android:visibility="gone"
+                        app:srcCompat="@drawable/ic_round_screen_rotation_alt_24"
                         tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
 
                 </LinearLayout>
@@ -477,18 +501,6 @@
                         app:layout_constraintTop_toTopOf="parent">
 
                         <ImageButton
-                            android:id="@+id/exo_settings"
-                            android:contentDescription="@string/player_cd_settings"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:backgroundTint="#00FFFFFF"
-                            android:src="@drawable/ic_round_video_settings_24"
-                            app:layout_constraintBottom_toBottomOf="parent"
-                            app:layout_constraintEnd_toEndOf="parent"
-                            app:tint="#fff"
-                            tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
-
-                        <ImageButton
                             android:id="@+id/exo_source"
                             android:contentDescription="@string/player_cd_source"
                             android:layout_width="48dp"
@@ -541,16 +553,6 @@
                             android:backgroundTint="#00FFFFFF"
                             android:src="@drawable/ic_round_slow_motion_video_24"
                             app:tint="#fff"
-                            tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
-
-                        <ImageButton
-                            android:id="@+id/exo_lock"
-            android:contentDescription="@string/player_cd_lock"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:backgroundTint="#00FFFFFF"
-                            app:srcCompat="@drawable/ic_round_lock_open_24"
-                            app:tint="@color/bg_white"
                             tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
                     </LinearLayout>
 

@@ -178,6 +178,27 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
         }
     }
 
+    private fun isInSidePanel(): Boolean =
+        id == R.id.sidePanelContent || (view?.parent as? View)?.id == R.id.sidePanelContent
+
+    override fun dismiss() {
+        val player = activity as? PlayerActivity
+        if (isInSidePanel() && player != null && player.isSidePanelOpen) {
+            player.closeSidePanel()
+        } else {
+            super.dismiss()
+        }
+    }
+
+    override fun dismissAllowingStateLoss() {
+        val player = activity as? PlayerActivity
+        if (isInSidePanel() && player != null && player.isSidePanelOpen) {
+            player.closeSidePanel()
+        } else {
+            super.dismissAllowingStateLoss()
+        }
+    }
+
     @Suppress("DEPRECATION")
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -361,6 +382,13 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
 
     @SuppressLint("SetTextI18n")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        if (isInSidePanel()) {
+            binding.root.background = null
+            binding.root.backgroundTintList = null
+            binding.selectorContainer.background = null
+            binding.selectorContainer.backgroundTintList = null
+            binding.selectorHandle.isVisible = false
+        }
         applyNavBarInset()
         setupInSheetNavigation()
         var loaded = false
@@ -1121,13 +1149,16 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
             }
         }
 
+        val act = activity ?: currActivity()
         dismissAllowingStateLoss()
         if (launch!!) {
             stopAddingToList()
-            val intent = Intent(activity, PlayerActivity::class.java)
-            PlayerActivity.media = media
-            PlayerActivity.initialized = true
-            startActivity(intent)
+            if (act != null) {
+                val intent = Intent(act, PlayerActivity::class.java)
+                PlayerActivity.media = media
+                PlayerActivity.initialized = true
+                act.startActivity(intent)
+            }
         } else {
             val epKey = media.anime?.selectedEpisode
             val targetEp = media.anime?.episodes?.getEpisode(epKey) ?: episode

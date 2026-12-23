@@ -191,9 +191,8 @@ fun buildCurrentBootstrapSettings(context: Context): List<ResolvedInitSetting> {
         MpvInitOption("sub-auto", MpvSettingValue.StringValue("fuzzy")),
         MpvInitOption("slang", MpvSettingValue.StringValue("eng,en,enUS,en-US,English,enm")),
         MpvInitOption("alang", MpvSettingValue.StringValue("jpn,ja,eng,en,Japanese,English")),
-        MpvInitOption("sub-font-provider", MpvSettingValue.StringValue("none")),
-        // Font family strings must be exact internal names (see MpvSubtitleFonts);
-        // provider=none performs no fuzzy matching and a miss renders blank subs.
+        MpvInitOption("sub-font-provider", MpvSettingValue.StringValue("auto")),
+        // Allow system font fallback so unmatched sub-font values never render blank subs.
         *defaultSubtitleFontOptions().toTypedArray(),
         MpvInitOption("embeddedfonts", MpvSettingValue.StringValue("yes")),
         MpvInitOption("keep-open", MpvSettingValue.StringValue("no")),

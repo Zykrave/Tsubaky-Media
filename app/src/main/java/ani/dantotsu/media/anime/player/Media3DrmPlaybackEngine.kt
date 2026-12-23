@@ -288,6 +288,11 @@ class Media3DrmPlaybackEngine(
                 }
                 trackSelector.parameters = params.build()
                 textOverrideActive = true
+                val textGroupCount = player?.currentTracks?.groups?.count { it.type == C.TRACK_TYPE_TEXT } ?: 0
+                android.util.Log.d(
+                    "SubsDebug",
+                    "DRM SelectTrack id=${action.id}, textDisabled=${C.TRACK_TYPE_TEXT in trackSelector.parameters.disabledTrackTypes}, textGroups=$textGroupCount"
+                )
             }
         }
     }
@@ -492,6 +497,11 @@ class Media3DrmPlaybackEngine(
                 )
             }
             applySubtitleAction(subtitleIntent.onLiveExternal(uri, select, explicitUserAction, refs))
+            val textGroupCount = p.currentTracks.groups.count { it.type == C.TRACK_TYPE_TEXT }
+            android.util.Log.d(
+                "SubsDebug",
+                "DRM addExternalSubtitle uri=$uri, mime=${DrmTransportPlan.subtitleMimeFor(uri)}, textGroups=$textGroupCount, pos=$position, playWhenReady=$autoplay"
+            )
         }
     }
 
@@ -715,7 +725,12 @@ class Media3DrmPlaybackEngine(
         }
         val subtitleSingles = DrmTransportPlan.planSubtitleAttachments(request.externalSubtitles).map { sub ->
             val subHeaders = headerPlan.subtitles[sub.url] ?: sub.headers
-            val config = MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(sub.url))
+            val parsedUri = if (sub.url.startsWith("/") && !sub.url.contains("://")) {
+                android.net.Uri.fromFile(java.io.File(sub.url))
+            } else {
+                android.net.Uri.parse(sub.url)
+            }
+            val config = MediaItem.SubtitleConfiguration.Builder(parsedUri)
                 .setMimeType(sub.mime)
                 .setLanguage(sub.language)
                 .setLabel(sub.title)
@@ -723,6 +738,10 @@ class Media3DrmPlaybackEngine(
                 .setId(sub.id)
                 .apply { if (sub.selected) setSelectionFlags(C.SELECTION_FLAG_DEFAULT) }
                 .build()
+            android.util.Log.d(
+                "SubsDebug",
+                "DRM SubtitleConfiguration uri=$parsedUri, mime=${sub.mime}, selected=${sub.selected}"
+            )
             androidx.media3.exoplayer.source.SingleSampleMediaSource.Factory(scopedFactory(subHeaders))
                 .createMediaSource(config, C.TIME_UNSET)
         }

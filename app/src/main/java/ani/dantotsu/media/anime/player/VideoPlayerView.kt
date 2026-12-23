@@ -110,6 +110,7 @@ class VideoPlayerView @JvmOverloads constructor(
         // unbind as before.
         if (engine is Media3DrmPlaybackEngine) {
             val overlay = androidx.media3.ui.SubtitleView(context).apply {
+                visibility = View.VISIBLE
                 layoutParams = LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -120,10 +121,19 @@ class VideoPlayerView @JvmOverloads constructor(
             if (anchor >= 0) frame.addView(overlay, anchor + 1)
             else frame.addView(overlay)
             drmSubtitleView = overlay
-            engine.setCuesListener { cues -> post { overlay.setCues(cues) } }
+            engine.setCuesListener { cues ->
+                post {
+                    overlay.visibility = View.VISIBLE
+                    overlay.setCues(cues)
+                }
+            }
             engine.setStyleApplier { style -> post { applyDrmSubtitleStyle(overlay, style) } }
         }
     }
+
+    val isSubtitleViewVisible: Boolean
+        get() = drmSubtitleView?.visibility == View.VISIBLE ||
+            findViewById<View>(androidx.media3.ui.R.id.exo_subtitles)?.visibility == View.VISIBLE
 
     /**
      * HOLD3 parity: the shared [SubtitleStyle] reaches the DRM cue overlay

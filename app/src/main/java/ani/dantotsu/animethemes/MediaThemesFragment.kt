@@ -58,15 +58,17 @@ class MediaThemesFragment : Fragment(), ani.dantotsu.others.TabScrollable {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val activity = requireActivity() as MediaDetailsActivity
-        val anchor = activity.binding.mediaBottomBarContainer ?: activity.binding.commentMessageContainer
-        binding.themesScroll.setBaseline(anchor, includeSystemNavBar = anchor != activity.binding.mediaBottomBarContainer)
+        val anchor: View? = activity.binding.mediaBottomBarContainer ?: activity.binding.commentMessageContainer
         val extraMiniPad = (84 * resources.displayMetrics.density).toInt()
-        anchor.post {
-            val b = _binding ?: return@post
-            val barSpace = (anchor.height.takeIf { it > 0 } ?: (72 * resources.displayMetrics.density).toInt()) +
-                (8 * resources.displayMetrics.density).toInt()
-            b.themeMiniBar.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                bottomMargin = barSpace
+        anchor?.let { a ->
+            binding.themesScroll.setBaseline(a, includeSystemNavBar = a != activity.binding.mediaBottomBarContainer)
+            a.post {
+                val b = _binding ?: return@post
+                val barSpace = (a.height.takeIf { it > 0 } ?: (72 * resources.displayMetrics.density).toInt()) +
+                    (8 * resources.displayMetrics.density).toInt()
+                b.themeMiniBar.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    bottomMargin = barSpace
+                }
             }
         }
         ThemeMiniPlayerBar.bind(viewLifecycleOwner, binding.themeMiniBar) { visible ->
