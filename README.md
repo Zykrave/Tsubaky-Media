@@ -4,7 +4,7 @@
   <h1>Tsubaky</h1>
 
   <p align="center">
-    <img src="[https://img.shields.io/badge/platforms-Android%208.0%2B-00AE9F?labelColor=162129&color=1b2a33&style=for-the-badge](https://github.com/Zykrave/Tsubaky-Media/blob/main/app/src/main/ic_launcher-playstore.png?raw=true)" alt="Android 8.0+"/>
+    <img src="[[https://img.shields.io/badge/platforms-Android%208.0%2B-00AE9F?labelColor=162129&color=1b2a33&style=for-the-badge](https://github.com/Zykrave/Tsubaky-Media/blob/main/app/src/main/ic_launcher-playstore.png?raw=true)"](https://github.com/Zykrave/Tsubaky-Media/blob/main/.github/assets/tsubaky-icon.png?raw=true)" alt="Android 8.0+"/>
     <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-UPL%20%2F%20GPLv3-1b2a33?labelColor=162129&style=for-the-badge" alt="License"/></a>
     <a href="https://github.com/Zykrave/Tsubaky-Media/stargazers"><img src="https://img.shields.io/github/stars/Zykrave/Tsubaky-Media?style=for-the-badge&labelColor=162129&color=1b2a33" alt="Stars"/></a>
   </p>
