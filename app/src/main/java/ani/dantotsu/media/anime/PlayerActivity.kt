@@ -20,8 +20,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings.System
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.Rational
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.OrientationEventListener
@@ -29,6 +31,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.activity.result.ActivityResult
@@ -37,8 +40,26 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import ani.dantotsu.toPx
+import ani.dantotsu.media.anime.player.PlayerSidePanel
+import ani.dantotsu.media.anime.player.PortraitEpisodeAdapter
+import ani.dantotsu.media.anime.player.PortraitLanguageAdapter
+import ani.dantotsu.media.anime.player.PortraitTrackItem
+import com.google.android.material.tabs.TabLayout
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withStarted
 import androidx.media3.common.util.UnstableApi
@@ -171,7 +192,41 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
     private lateinit var binding: ActivityPlayerBinding
     private lateinit var playerView: VideoPlayerView
-    private lateinit var sidePanel: ani.dantotsu.media.anime.player.PlayerSidePanel
+    lateinit var sidePanel: ani.dantotsu.media.anime.player.PlayerSidePanel
+        private set
+    private var hiddenForSidePanel: List<Pair<View, Int>> = emptyList()
+    val isSidePanelOpen: Boolean get() = sidePanel.isOpen
+    fun closeSidePanel() { sidePanel.close() }
+
+    private fun setSidePanelChromeHidden(hidden: Boolean) {
+        if (hidden) {
+            if (this::aniSkipManager.isInitialized) {
+                aniSkipManager.buttonsSuppressed = true
+                aniSkipManager.hideSkipButtons()
+            }
+            if (hiddenForSidePanel.isEmpty()) {
+                val views = listOfNotNull(
+                    playerView.findViewById<View>(R.id.exo_top_actions),
+                    playerView.findViewById<View>(R.id.exo_video_info),
+                    playerView.findViewById<View>(R.id.exo_skip),
+                    playerView.findViewById<View>(R.id.exo_skip_timestamp),
+                    if (this::exoNext.isInitialized) exoNext.parent as? View else null,
+                )
+                hiddenForSidePanel = views.map { it to it.visibility }
+            }
+            hiddenForSidePanel.forEach { (view, _) ->
+                view.visibility = View.INVISIBLE
+            }
+        } else {
+            hiddenForSidePanel.forEach { (view, prevVisibility) ->
+                view.visibility = prevVisibility
+            }
+            hiddenForSidePanel = emptyList()
+            if (this::aniSkipManager.isInitialized) {
+                aniSkipManager.buttonsSuppressed = false
+            }
+        }
+    }
     private lateinit var exoPlay: ImageButton
     private lateinit var exoSource: ImageButton
     private lateinit var exoSettings: ImageButton
@@ -434,15 +489,17 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             activity = this,
             panelView = binding.playerSidePanel.root,
             onOpened = {
+                val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                setSidePanelChromeHidden(isLandscape)
                 if (this::gestureManager.isInitialized) {
                     gestureManager.sidePanelOpen = true
-                    val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                     sidePanel.setEndInset(if (isLandscape) gestureManager.notchHeight else 0)
                     gestureManager.checkNotch()
                 }
             },
             onClosed = {
-                hideSystemBars()
+                setSidePanelChromeHidden(false)
+                applySystemBarsForOrientation()
                 if (this::gestureManager.isInitialized) {
                     gestureManager.sidePanelOpen = false
                     sidePanel.setEndInset(0)
@@ -450,7 +507,8 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 }
             },
         )
-        hideSystemBars()
+        setupPortraitUi()
+        applySystemBarsForOrientation()
 
         // Bind Views
         exoPlay = playerView.findViewById(androidx.media3.ui.R.id.exo_play)
@@ -525,8 +583,14 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             { playerManager.playbackEngine }, { playerManager.isInitialized },
             onSeekCommitted = { targetMs -> notifyDiscordSeek(targetMs) }
         )
-        gestureManager.onTapWhileSidePanelOpen = { sidePanel.close() }
-        playerView.autoHide = { gestureManager.handleController() }
+        gestureManager.onTapWhileSidePanelOpen = {
+            if (isSidePanelOpen) sidePanel.close()
+        }
+        playerView.autoHide = {
+            if (!isSidePanelOpen) {
+                gestureManager.handleController()
+            }
+        }
         aniSkipManager = PlayerAniSkipManager(
             this, timeline, model, exoSkipOpEd, exoSkip, skipTimeButton, skipTimeText, timeStampText,
             { playerManager.playbackEngine }
@@ -643,16 +707,30 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 orientationListener?.enable()
             }
             exoRotate.setOnClickListener {
-                requestedOrientation = rotation
-                it.visibility = View.GONE
+                val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                requestedOrientation = if (isLandscape) {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
             }
         }
-        // Landscape only (either side), with or without system auto-rotate: portrait
-        // squeezed the video and left the controls laid out for the wrong orientation.
-        // The manifest sets the same, so the player never opens in portrait first.
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        exoRotate.visibility = View.VISIBLE
+
+        updateOrientationUi(resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
 
         // UI Controls
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
         playerView.findViewById<ImageButton>(R.id.exo_back).setOnClickListener {
             onBackPressedDispatcher.onBackPressed()
         }
@@ -786,7 +864,8 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         model.epChanged.observe(this) { epChanging = !it }
         animeTitle.text = media.userPreferredName
 
-        episodeArr = episodes.keys.toList()
+        val distinctEntries = episodes.entries.distinctBy { it.value.number }
+        episodeArr = distinctEntries.map { it.key }
         val currentSelected = episodes.getEpisodeKey(media.anime?.selectedEpisode)
             ?: episodeArr.firstOrNull() ?: run {
                 startMainActivity(this)
@@ -797,8 +876,8 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         currentEpisodeIndex = max(0, episodeArr.indexOf(currentSelected))
 
         episodeTitleArr = arrayListOf()
-        episodes.forEach {
-            val ep = it.value
+        distinctEntries.forEach { entry ->
+            val ep = entry.value
             val cleanedTitle = MediaNameAdapter.removeEpisodeNumberCompletely(ep.title ?: "")
             episodeTitleArr.add(
                 "Episode ${PlayerDisplayFormat.episodeNumber(ep.number)}${if (ep.filler) " [Filler]" else ""}${if (cleanedTitle.isNotBlank() && cleanedTitle != "null") ": $cleanedTitle" else ""}"
@@ -821,6 +900,21 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>) {}
+        }
+        episodeTitle.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                sidePanel.openChoices(
+                    title = getString(R.string.episodes),
+                    options = episodeTitleArr.map { ani.dantotsu.settings.rows.ChoiceOption(it) },
+                    selected = currentEpisodeIndex
+                ) { index ->
+                    if (index != currentEpisodeIndex) {
+                        changeEpisode(index)
+                        episodeTitle.setSelection(index)
+                    }
+                }
+            }
+            true
         }
 
         // Prev / Next Episode Buttons
@@ -846,7 +940,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
         // Episode Observer
         model.getEpisode().observe(this) { ep ->
-            hideSystemBars()
+            applySystemBarsForOrientation()
             if (ep != null && !epChanging) {
                 val epKey = episodes.getEpisodeKey(ep.number)
                     ?: episodeArr.find { episodes[it] === ep || episodes[it]?.number == ep.number }
@@ -869,6 +963,9 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 releasePlayer()
                 playbackPosition = startPosition
                 episode = ep
+                subtitleManager.setCurrentEpisodeNumber(ep.number)
+                portraitLoadedEpKey = null
+                refreshPortraitUi()
                 media.selected = model.loadSelected(media)
                 model.setMedia(media)
                 currentEpisodeIndex = max(0, episodeArr.indexOf(epKey))
@@ -985,7 +1082,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                     toast(getString(R.string.reset_auto_update))
                     model.setEpisode(initialEp, "invoke")
                 }
-                setOnCancelListener { hideSystemBars() }
+                setOnCancelListener { applySystemBarsForOrientation() }
                 show()
             }
         } else {
@@ -1049,6 +1146,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         currentEpisodeIndex = index
         progressManager.currentEpisodeIndex = index
         media.anime?.selectedEpisode = newEpKey
+        subtitleManager.setCurrentEpisodeNumber(targetEpisode.number)
         model.setMedia(media)
         model.epChanged.postValue(false)
         model.setEpisode(targetEpisode, "change")
@@ -1257,7 +1355,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
     private fun buildMpvPlayer() {
         playerErrorRetryCount = 0
-        hideSystemBars()
+        applySystemBarsForOrientation()
 
         val selEp = media.anime?.selectedEpisode
         val cleanEp = selEp?.let { EpisodeResumeKeys.compatibleAlias(it, episodes.keys) }
@@ -1405,28 +1503,35 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         sidePanel.close()
         changingServer = true
 
-        // The list is forced for this dialog only; the remembered release stays for the
-        // next episodes (it used to be saved as null here, which turned auto-play off).
         playerManager.playbackEngine?.let { engine ->
             saveActivePosition()
             engine.pause()
         }
         media.selected?.let { model.saveSelected(media.id, it) }
         val epNum = if (this::episode.isInitialized) episode.number else (media.anime?.selectedEpisode ?: "1")
-        model.onEpisodeClick(
-            media,
-            epNum,
-            this.supportFragmentManager,
-            launch = false,
-            forcePicker = true,
+
+        sidePanel.setHeaderTabs(null)
+        sidePanel.contentContainer.removeAllViews()
+        val selector = SelectorDialogFragment.newInstance(
+            isDownload = false,
+            episodes = arrayListOf(epNum),
+            forcePicker = true
         )
+        supportFragmentManager.beginTransaction()
+            .replace(sidePanel.contentContainer.id, selector)
+            .commit()
+        sidePanel.open(getString(R.string.video))
     }
 
     private fun subClick() {
         saveActivePosition()
         media.selected?.let { model.saveSelected(media.id, it) }
-        val dialog = SubtitleDialogFragment()
-        dialog.show(supportFragmentManager, "dialog")
+        sidePanel.setHeaderTabs(null)
+        sidePanel.contentContainer.removeAllViews()
+        supportFragmentManager.beginTransaction()
+            .replace(sidePanel.contentContainer.id, SubtitleDialogFragment())
+            .commit()
+        sidePanel.open(getString(R.string.subtitles))
     }
 
     // Public contract methods
@@ -1435,7 +1540,23 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         getContent.launch(arrayOf("*/*"))
     }
 
+    private fun logSubsDebug(source: String, uri: String? = null) {
+        val engine = if (this::playerManager.isInitialized) playerManager.playbackEngine else null
+        val engineName = engine?.javaClass?.simpleName ?: "null"
+        val mime = uri?.let { ani.dantotsu.media.anime.player.DrmTransportPlan.subtitleMimeFor(it) } ?: "n/a"
+        val textTracks = currentTracks.count { it.type == TrackType.SUBTITLE }
+        val xmlSubViewVisible = if (this::playerView.isInitialized) {
+            playerView.findViewById<View>(androidx.media3.ui.R.id.exo_subtitles)?.visibility == View.VISIBLE
+        } else false
+        val anySubVisible = if (this::playerView.isInitialized) playerView.isSubtitleViewVisible else false
+        android.util.Log.d(
+            "SubsDebug",
+            "source=$source engine=$engineName uri=$uri mime=$mime textTracks=$textTracks subtitleViewVisible=$anySubVisible xmlExoSubtitlesVisible=$xmlSubViewVisible"
+        )
+    }
+
     fun applyLocalSubtitle(uri: Uri) {
+        logSubsDebug("local", uri.toString())
         subtitleManager.applyLocalSubtitle(uri, media)
     }
 
@@ -1443,20 +1564,27 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         applyLocalSubtitle(Uri.parse(uriString))
     }
 
+    private fun currentSubtitleEpisodeNumber(): String? =
+        if (this::episode.isInitialized) episode.number else media.anime?.selectedEpisode
+
     fun applyOnlineSubtitle(subtitle: StremioSub, displayName: String = subtitle.lang, provider: String = "OpenSubtitles") {
-        subtitleManager.applyOnlineSubtitle(subtitle, displayName, provider)
+        logSubsDebug("stremio/$provider", subtitle.url)
+        subtitleManager.applyOnlineSubtitle(subtitle, displayName, provider, currentSubtitleEpisodeNumber())
     }
 
     fun applyWyzieSubtitle(subtitle: WyzieSub) {
-        subtitleManager.applyWyzieSubtitle(subtitle)
+        logSubsDebug("wyzie", subtitle.url)
+        subtitleManager.applyWyzieSubtitle(subtitle, currentSubtitleEpisodeNumber())
     }
 
     fun applySubSourceSubtitle(sub: SubSourceSub) {
-        subtitleManager.applySubSourceSubtitle(sub)
+        logSubsDebug("subsource", sub.id)
+        subtitleManager.applySubSourceSubtitle(sub, currentSubtitleEpisodeNumber())
     }
 
     fun applyOpenSubRestSubtitle(item: OpenSubRestItem) {
-        subtitleManager.applyOpenSubRestSubtitle(item)
+        logSubsDebug("opensub_rest", item.fileName.ifBlank { item.fileId.toString() })
+        subtitleManager.applyOpenSubRestSubtitle(item, currentSubtitleEpisodeNumber())
     }
 
     fun onSelectTrack(track: PlayerTrack?, type: TrackType) {
@@ -1470,10 +1598,24 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                     audioChoiceRestored = true
                 }
                 snackString("Audio: ${track?.name ?: "Off"}", this)
+                if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
+                    populatePortraitTrackLists()
+                }
             }
             TrackType.SUBTITLE -> {
                 engine.selectSubtitleTrack(track?.id)
+                currentTracks = currentTracks.map { t ->
+                    if (t.type == TrackType.SUBTITLE) {
+                        t.copy(selected = track != null && t.id == track.id)
+                    } else {
+                        t
+                    }
+                }
+                logSubsDebug("onSelectTrack(${track?.id ?: "off"})", track?.externalFilename)
                 snackString("Subtitle: ${track?.name ?: "Off"}", this)
+                if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
+                    populatePortraitTrackLists()
+                }
             }
             TrackType.VIDEO -> {}
         }
@@ -1666,13 +1808,20 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
         exoAudioTrack.isVisible = audioTracks.size > 1
         exoAudioTrack.setOnClickListener {
-            TrackGroupDialogFragment.newInstance(TrackType.AUDIO)
-                .show(supportFragmentManager, "dialog")
+            sidePanel.setHeaderTabs(null)
+            sidePanel.contentContainer.removeAllViews()
+            supportFragmentManager.beginTransaction()
+                .replace(sidePanel.contentContainer.id, TrackGroupDialogFragment.newInstance(TrackType.AUDIO))
+                .commit()
+            sidePanel.open(getString(R.string.audio_tracks))
         }
 
         exoSubtitle.isVisible = true
         exoSubtitle.setOnClickListener {
             subClick()
+        }
+        if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
+            populatePortraitTrackLists()
         }
     }
 
@@ -2322,11 +2471,478 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         }
     }
 
+    private var portraitTopInset = 0
+    private var portraitServerLoadJob: Job? = null
+    private var portraitLoadedEpKey: String? = null
+
+    private fun applySystemBarsForOrientation(
+        isLandscape: Boolean = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    ) {
+        if (isLandscape) {
+            hideSystemBars()
+        } else {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    private fun setupPortraitUi() {
+        ViewCompat.setOnApplyWindowInsetsListener(binding.playerRootLayout) { _, insets ->
+            val sysBars = insets.getInsets(
+                WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            portraitTopInset = sysBars.top
+            val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            if (!isLandscape) {
+                binding.playerContainer.updateLayoutParams<LinearLayout.LayoutParams> {
+                    topMargin = portraitTopInset
+                }
+            }
+            binding.portraitContentContainer.setPadding(
+                binding.portraitContentContainer.paddingLeft,
+                binding.portraitContentContainer.paddingTop,
+                binding.portraitContentContainer.paddingRight,
+                navBars.bottom
+            )
+            insets
+        }
+
+        binding.portraitEpisodeList.layoutManager = LinearLayoutManager(this)
+        binding.portraitTabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab?) {
+                val pos = tab?.position ?: 0
+                binding.portraitEpisodeList.isVisible = pos == 0
+                binding.portraitLanguagesList.isVisible = pos == 1
+                binding.portraitSubtitlesContainer.isVisible = pos == 2
+                if (pos == 2) ensurePortraitSubtitlesFragment()
+            }
+            override fun onTabUnselected(tab: TabLayout.Tab?) {}
+            override fun onTabReselected(tab: TabLayout.Tab?) {}
+        })
+    }
+
+    private fun ensurePortraitSubtitlesFragment() {
+        if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved) return
+        val existing = supportFragmentManager.findFragmentById(R.id.portraitSubtitlesContainer) as? SubtitleDialogFragment
+        if (existing != null) {
+            existing.refreshTracks(if (this::episode.isInitialized) episode else null)
+            return
+        }
+        supportFragmentManager.beginTransaction()
+            .replace(R.id.portraitSubtitlesContainer, SubtitleDialogFragment())
+            .commitAllowingStateLoss()
+    }
+
+    private fun refreshPortraitUi() {
+        if (isFinishing || isDestroyed || !this::binding.isInitialized) return
+        if (!this::media.isInitialized || !this::episode.isInitialized) return
+
+        binding.portraitTitleText.text = media.userPreferredName
+        binding.portraitSubTitleText.text = getString(R.string.episode_num, episode.number)
+
+        val epList = if (this::episodes.isInitialized) episodes.values.toList()
+        else media.anime?.episodes?.values?.toList().orEmpty()
+        binding.portraitEpisodeList.adapter = PortraitEpisodeAdapter(
+            episodes = epList,
+            currentEpKey = episode.number,
+            userProgress = media.userProgress ?: 0
+        ) { selectedEp ->
+            val idx = if (this::episodeArr.isInitialized) {
+                episodeArr.indexOfFirst { episodes[it]?.number == selectedEp.number || it == selectedEp.number }
+            } else -1
+            if (idx >= 0) {
+                binding.portraitTabLayout.getTabAt(1)?.select()
+                changeEpisode(idx)
+            }
+        }
+
+        populatePortraitTrackLists()
+
+        if (!themeMode && (episode.extractors.isNullOrEmpty() || !episode.allStreams)) {
+            loadEpisodeStreamsInParallel(episode)
+        }
+    }
+
+    private fun populatePortraitTrackLists() {
+        if (isFinishing || isDestroyed || !this::binding.isInitialized || !this::episode.isInitialized) return
+
+        val audioServerItems = mutableListOf<PortraitTrackItem>()
+
+        val audioTracks = currentTracks.filter { it.type == TrackType.AUDIO }
+        if (audioTracks.isNotEmpty()) {
+            audioServerItems.add(PortraitTrackItem.Header("Embedded Audio"))
+            audioTracks.forEach { track ->
+                val label = track.name?.takeIf { it.isNotBlank() }
+                    ?: track.language?.takeIf { it.isNotBlank() }
+                    ?: "Track #${track.id}"
+                audioServerItems.add(PortraitTrackItem.EmbeddedTrack(track, label, track.selected))
+            }
+        }
+
+        val extractors = episode.extractors.orEmpty()
+        if (extractors.isNotEmpty()) {
+            audioServerItems.add(PortraitTrackItem.Header("Available Servers & Qualities"))
+            val grouped = extractors.groupBy { it.server.name.substringBefore(" - ").trim() }
+            for ((groupName, exts) in grouped) {
+                val isGroupSel = exts.any { it.server.name == episode.selectedExtractor }
+                val selectedVideoIdx = if (isGroupSel) episode.selectedVideo else null
+                audioServerItems.add(
+                    PortraitTrackItem.ServerLanguageGroup(
+                        serverName = groupName,
+                        extractors = exts,
+                        selectedExtractor = if (isGroupSel) episode.selectedExtractor else null,
+                        selectedVideoIndex = selectedVideoIdx
+                    )
+                )
+            }
+        }
+
+        binding.portraitLanguagesList.layoutManager = GridLayoutManager(this, 2).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int): Int {
+                    val item = audioServerItems.getOrNull(position)
+                    return if (item is PortraitTrackItem.Header || item is PortraitTrackItem.ServerLanguageGroup) 2 else 1
+                }
+            }
+        }
+        binding.portraitLanguagesList.adapter = PortraitLanguageAdapter(
+            items = audioServerItems,
+            onSelectTrack = { track -> onSelectTrack(track, TrackType.AUDIO) },
+            onSelectStream = { ext, vIdx ->
+                episode.selectedExtractor = ext.server.name
+                episode.selectedVideo = vIdx
+                PrefManager.setVal(PrefName.PreferredWatchServer, ext.server.name)
+                val pos = if (this::playerManager.isInitialized) {
+                    playerManager.playbackEngine?.positionMs?.takeIf { it > 0L } ?: playbackPosition
+                } else playbackPosition
+                saveActivePosition()
+                playbackPosition = pos
+                changingServer = true
+                releasePlayer()
+                subtitleManager.setCurrentEpisodeNumber(episode.number)
+                initPlayer()
+                changingServer = false
+                populatePortraitTrackLists()
+            },
+            onSubOff = {}
+        )
+
+        (supportFragmentManager.findFragmentById(R.id.portraitSubtitlesContainer) as? SubtitleDialogFragment)
+            ?.refreshTracks(episode)
+    }
+
+    private fun loadEpisodeStreamsInParallel(ep: Episode) {
+        if (portraitLoadedEpKey == ep.number) return
+        val link = ep.link ?: return
+        val sEp = ep.sEpisode ?: return
+        val sourceIndex = media.selected?.sourceIndex ?: 0
+        val sourcesList = if (media.isAdult) HAnimeSources.list else AnimeSources.list
+        val parser = sourcesList.getOrNull(sourceIndex)?.get?.value as? ani.dantotsu.parsers.AnimeParser ?: return
+
+        portraitLoadedEpKey = ep.number
+        portraitServerLoadJob?.cancel()
+        portraitServerLoadJob = lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val servers = parser.loadVideoServers(link, ep.extra, sEp)
+                val loadedExtractors = coroutineScope {
+                    servers.map { srv ->
+                        async {
+                            withTimeoutOrNull(8000L) {
+                                val ext = parser.getVideoExtractor(srv)
+                                ext?.load()
+                                ext?.takeIf { it.videos.isNotEmpty() }
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                if (loadedExtractors.isNotEmpty()) {
+                    val existing = ep.extractors.orEmpty().toMutableList()
+                    loadedExtractors.forEach { fresh ->
+                        if (existing.none { it.server.name == fresh.server.name }) {
+                            existing.add(fresh)
+                        }
+                    }
+                    ep.extractors = existing
+                    ep.allStreams = true
+                    if (ep.selectedExtractor.isNullOrBlank()) {
+                        val prefServer = PrefManager.getVal<String>(PrefName.PreferredWatchServer)
+                        val pick = existing.find { it.server.name == prefServer } ?: existing.firstOrNull()
+                        if (pick != null) {
+                            ep.selectedExtractor = pick.server.name
+                            ep.selectedVideo = 0
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (!isFinishing && !isDestroyed && this@PlayerActivity::episode.isInitialized && episode.number == ep.number) {
+                            populatePortraitTrackLists()
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.log("PlayerActivity portrait server load error: ${e.message}")
+            }
+        }
+    }
+
+    private var landscapeTimeRow: LinearLayout? = null
+    private var landscapeRotateParent: LinearLayout? = null
+    private var landscapeRotateIndex: Int = 1
+
+    private fun applyBottomRowForOrientation(isLandscape: Boolean) {
+        if (!this::exoPositionText.isInitialized || !this::exoDurationText.isInitialized ||
+            !this::timeline.isInitialized || !this::exoRotate.isInitialized
+        ) return
+        val timelineCont = playerView.findViewById<LinearLayout>(R.id.exo_timeline_cont) ?: return
+
+        if (landscapeTimeRow == null) {
+            landscapeTimeRow = exoPositionText.parent as? LinearLayout
+        }
+        if (landscapeRotateParent == null) {
+            val parent = exoRotate.parent as? LinearLayout
+            if (parent != null && parent !== timelineCont) {
+                landscapeRotateParent = parent
+                landscapeRotateIndex = parent.indexOfChild(exoRotate).coerceAtLeast(0)
+            }
+        }
+
+        val timeRow = landscapeTimeRow
+        val rotateParent = landscapeRotateParent
+
+        if (!isLandscape) {
+            if (exoPositionText.parent === timelineCont) {
+                exoRotate.isVisible = true
+                return
+            }
+            (exoPositionText.parent as? ViewGroup)?.removeView(exoPositionText)
+            (exoDurationText.parent as? ViewGroup)?.removeView(exoDurationText)
+            (timeline.parent as? ViewGroup)?.removeView(timeline)
+            (exoRotate.parent as? ViewGroup)?.removeView(exoRotate)
+
+            timeRow?.isVisible = false
+            timelineCont.orientation = LinearLayout.HORIZONTAL
+            timelineCont.gravity = Gravity.CENTER_VERTICAL
+            timelineCont.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                marginStart = 8.toPx
+                marginEnd = 4.toPx
+                bottomMargin = 4.toPx
+            }
+
+            exoPositionText.textSize = 12f
+            exoPositionText.setPadding(0, 0, 6.toPx, 0)
+            timelineCont.addView(
+                exoPositionText,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            timelineCont.addView(
+                timeline,
+                LinearLayout.LayoutParams(0, 24.toPx, 1f)
+            )
+            exoDurationText.textSize = 12f
+            exoDurationText.setPadding(6.toPx, 0, 2.toPx, 0)
+            timelineCont.addView(
+                exoDurationText,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            exoRotate.setPadding(8.toPx, 8.toPx, 8.toPx, 8.toPx)
+            exoRotate.isVisible = true
+            timelineCont.addView(
+                exoRotate,
+                LinearLayout.LayoutParams(40.toPx, 40.toPx)
+            )
+        } else {
+            if (exoPositionText.parent === timeRow && exoRotate.parent === rotateParent) {
+                exoRotate.isVisible = true
+                exoRotate.setPadding(6.toPx, 6.toPx, 6.toPx, 6.toPx)
+                return
+            }
+            (exoPositionText.parent as? ViewGroup)?.removeView(exoPositionText)
+            (exoDurationText.parent as? ViewGroup)?.removeView(exoDurationText)
+            (timeline.parent as? ViewGroup)?.removeView(timeline)
+            (exoRotate.parent as? ViewGroup)?.removeView(exoRotate)
+
+            timelineCont.orientation = LinearLayout.VERTICAL
+            timelineCont.gravity = Gravity.NO_GRAVITY
+            timelineCont.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                marginStart = 8.toPx
+                marginEnd = 8.toPx
+                bottomMargin = 36.toPx
+            }
+
+            if (timeRow != null) {
+                exoPositionText.textSize = 14f
+                exoPositionText.setPadding(0, 0, 0, 0)
+                timeRow.addView(
+                    exoPositionText,
+                    0,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+                exoDurationText.textSize = 14f
+                exoDurationText.setPadding(0, 0, 0, 0)
+                val durIdx = 2.coerceAtMost(timeRow.childCount)
+                timeRow.addView(
+                    exoDurationText,
+                    durIdx,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+                timeRow.isVisible = true
+            }
+            timelineCont.addView(
+                timeline,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 24.toPx)
+            )
+            if (rotateParent != null) {
+                exoRotate.setPadding(6.toPx, 6.toPx, 6.toPx, 6.toPx)
+                exoRotate.isVisible = true
+                val rotIdx = landscapeRotateIndex.coerceAtMost(rotateParent.childCount)
+                rotateParent.addView(
+                    exoRotate,
+                    rotIdx,
+                    LinearLayout.LayoutParams(48.toPx, 48.toPx)
+                )
+            }
+        }
+    }
+
+    private fun updateOrientationUi(isLandscape: Boolean) {
+        val playCard = if (this::exoPlay.isInitialized) exoPlay.parent as? View else null
+        val prevCard = playerView.findViewById<View>(R.id.exo_prev_ep)?.parent as? View
+        val nextCard = playerView.findViewById<View>(R.id.exo_next_ep)?.parent as? View
+        val skipCard = playerView.findViewById<View>(R.id.exo_skip)
+        val backBtn = playerView.findViewById<ImageButton>(R.id.exo_back)
+        val videoInfo = playerView.findViewById<View>(R.id.exo_video_info)
+        val lockBtn = playerView.findViewById<View>(R.id.exo_lock)
+        val topCont = playerView.findViewById<LinearLayout>(R.id.exo_top_cont)
+        val topActions = playerView.findViewById<View>(R.id.exo_top_actions)
+        val bottomCont = playerView.findViewById<View>(R.id.exo_bottom_cont)
+        val controllerMargin = playerView.findViewById<View>(R.id.exo_controller_margin)
+        val epSpinner = playerView.findViewById<View>(R.id.exo_ep_sel)
+        val titleView = playerView.findViewById<TextView>(R.id.exo_anime_title)
+
+        if (!isLandscape) {
+            val h = resources.displayMetrics.widthPixels * 9 / 16
+            binding.playerContainer.updateLayoutParams<LinearLayout.LayoutParams> {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = h
+                weight = 0f
+                topMargin = portraitTopInset
+            }
+            binding.portraitContentContainer.isVisible = true
+            if (this::sidePanel.isInitialized && sidePanel.isOpen) {
+                sidePanel.close()
+            }
+            applySystemBarsForOrientation(false)
+
+            controllerMargin?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = 0
+                marginStart = 0
+                marginEnd = 0
+            }
+            topCont?.setPadding(4.toPx, 4.toPx, 4.toPx, 0)
+            topCont?.gravity = Gravity.CENTER_VERTICAL
+            backBtn?.updateLayoutParams<ViewGroup.LayoutParams> { width = 40.toPx; height = 40.toPx }
+            epSpinner?.isVisible = false
+            titleView?.apply {
+                isSingleLine = true
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                textSize = 14f
+                alpha = 1f
+                updateLayoutParams<ViewGroup.MarginLayoutParams> { marginEnd = 8.toPx }
+            }
+            playerView.findViewById<View>(R.id.exo_now_playing)?.isVisible = false
+            topActions?.isVisible = false
+            videoInfo?.isVisible = false
+            prevCard?.isVisible = false
+            nextCard?.isVisible = false
+            playCard?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                width = 56.toPx
+                height = 56.toPx
+                marginStart = 0
+                marginEnd = 0
+            }
+            applyBottomRowForOrientation(false)
+            bottomCont?.isVisible = false
+            refreshPortraitUi()
+            return
+        }
+
+        binding.playerContainer.updateLayoutParams<LinearLayout.LayoutParams> {
+            width = ViewGroup.LayoutParams.MATCH_PARENT
+            height = 0
+            weight = 1f
+            topMargin = 0
+        }
+        binding.portraitContentContainer.isVisible = false
+        applySystemBarsForOrientation(true)
+
+        bottomCont?.isVisible = true
+        applyBottomRowForOrientation(true)
+        topCont?.setPadding(8.toPx, 8.toPx, 8.toPx, 8.toPx)
+        topCont?.gravity = Gravity.TOP
+        epSpinner?.isVisible = true
+        titleView?.apply {
+            isSingleLine = false
+            maxLines = Int.MAX_VALUE
+            ellipsize = null
+            textSize = 12f
+            alpha = 0.75f
+            updateLayoutParams<ViewGroup.MarginLayoutParams> { marginEnd = 48.toPx }
+        }
+        topActions?.isVisible = true
+        prevCard?.isVisible = true
+        nextCard?.isVisible = true
+
+        playerView.findViewById<View>(R.id.exo_cast)?.isVisible = true
+        if (this::exoPip.isInitialized) exoPip.isVisible = true
+        if (this::exoSleepTimer.isInitialized) exoSleepTimer.isVisible = true
+        playerView.findViewById<View>(R.id.exo_theme_repeat)?.isVisible = true
+        if (this::exoScreenshot.isInitialized) exoScreenshot.isVisible = true
+        if (this::exoSkipOpEd.isInitialized) exoSkipOpEd.isVisible = true
+        if (this::exoScreen.isInitialized) exoScreen.isVisible = true
+        lockBtn?.isVisible = true
+        videoInfo?.isVisible = true
+
+        if (this::exoSettings.isInitialized) exoSettings.isVisible = true
+        if (this::exoSource.isInitialized) exoSource.isVisible = true
+        if (this::exoSubtitle.isInitialized) exoSubtitle.isVisible = true
+        if (this::exoSpeed.isInitialized) exoSpeed.isVisible = true
+        if (this::exoRotate.isInitialized) {
+            exoRotate.isVisible = true
+            exoRotate.setPadding(6.toPx, 6.toPx, 6.toPx, 6.toPx)
+        }
+
+        backBtn?.updateLayoutParams<ViewGroup.LayoutParams> { width = 48.toPx; height = ViewGroup.LayoutParams.MATCH_PARENT }
+        playCard?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            width = 80.toPx
+            height = 80.toPx
+            marginStart = 48.toPx
+            marginEnd = 48.toPx
+        }
+        prevCard?.updateLayoutParams<ViewGroup.LayoutParams> { width = 64.toPx; height = 64.toPx }
+        nextCard?.updateLayoutParams<ViewGroup.LayoutParams> { width = 64.toPx; height = 64.toPx }
+        skipCard?.updateLayoutParams<ViewGroup.MarginLayoutParams> { bottomMargin = 0 }
+        if (this::exoSettings.isInitialized) exoSettings.updateLayoutParams<ViewGroup.LayoutParams> { width = 48.toPx; height = 48.toPx }
+        if (this::exoSource.isInitialized) exoSource.updateLayoutParams<ViewGroup.LayoutParams> { width = 48.toPx; height = 48.toPx }
+        if (this::exoSubtitle.isInitialized) exoSubtitle.updateLayoutParams<ViewGroup.LayoutParams> { width = 48.toPx; height = 48.toPx }
+        if (this::exoRotate.isInitialized) exoRotate.updateLayoutParams<ViewGroup.LayoutParams> { width = 48.toPx; height = 48.toPx }
+        if (this::gestureManager.isInitialized) gestureManager.checkNotch()
+    }
+
     // configChanges includes orientation, so rotation does not recreate the
     // activity: re-read the cutout and redo the notch margins here, otherwise
     // the portrait margins from start-up stay until the controls are toggled.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val isLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        updateOrientationUi(isLandscape)
+        if (this::sidePanel.isInitialized && sidePanel.isOpen) {
+            setSidePanelChromeHidden(isLandscape)
+        }
         if (!this::gestureManager.isInitialized) return
         window.decorView.post {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -2378,7 +2994,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 return
             }
             unregisterPipReceiver()
-            hideSystemBars()
+            applySystemBarsForOrientation()
             if (!themeMode && this::aniSkipManager.isInitialized && PrefManager.getVal(PrefName.TimeStampsEnabled)) {
                 aniSkipManager.startTracking()
             }
@@ -2410,7 +3026,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             sourcePickerPending = false
             if (!themeMode) sourceClick()
         }
-        hideSystemBars()
+        applySystemBarsForOrientation()
         if (this::playerManager.isInitialized && playerManager.isInitialized) {
             playerManager.playbackCoordinator?.setLifecycleSuppressed(false)
         }
@@ -2500,19 +3116,17 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 it < 0 -> getString(R.string.sleep_timer_end_of_episode)
                 else -> getString(R.string.sleep_timer_minutes, it)
             }
-        }.toTypedArray()
+        }
         val current = sleepTimer.checkedChoice()
         val title = when (sleepTimer.mode) {
             SleepTimer.Mode.Off -> getString(R.string.sleep_timer)
             SleepTimer.Mode.EndOfEpisode -> getString(R.string.sleep_timer_title_episode)
             is SleepTimer.Mode.At -> getString(R.string.sleep_timer_title_remaining, sleepTimer.remainingMinutes(now) ?: 0)
         }
-        ani.dantotsu.settings.rows.ChoiceSheet.single(
-            context = this,
+        sidePanel.openChoices(
             title = title,
             options = labels.map { ani.dantotsu.settings.rows.ChoiceOption(it) },
-            selected = current,
-            onCancel = { hideSystemBars() },
+            selected = current
         ) { i ->
             val minutes = choices[i]
             sleepTimerHandler.removeCallbacks(sleepTimerFire)
@@ -2532,7 +3146,6 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 }
             }
             exoSleepTimer.alpha = if (sleepTimer.mode == SleepTimer.Mode.Off) 1f else 0.6f
-            hideSystemBars()
         }
     }
 
@@ -2950,3 +3563,4 @@ fun snapSkipSliderValue(skipTime: Int, step: Float = 1f, max: Float = 120f): Flo
     val clamped = skipTime.toFloat().coerceIn(0f, max)
     return kotlin.math.round(clamped / step) * step
 }
+

@@ -28,6 +28,7 @@ enum class PrefName(val data: Pref) {
             listOf("1080p", "720p", "480p", "360p", "240p", "144p")
         )
     ),
+    PreferredWatchServer(Pref(Location.General, String::class, "")),
     SmartDownloadAnime(Pref(Location.General, Boolean::class, false)),
     SmartDownloadManga(Pref(Location.General, Boolean::class, false)),
     AutoBackupInterval(Pref(Location.General, Int::class, 0)),

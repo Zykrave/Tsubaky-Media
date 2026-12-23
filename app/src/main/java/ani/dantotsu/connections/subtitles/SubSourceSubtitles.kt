@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
 import okhttp3.Request
 import java.io.ByteArrayInputStream
 import java.util.Locale
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 
 object SubSourceSubtitles {
@@ -130,6 +131,18 @@ object SubSourceSubtitles {
                             return@withContext Pair(entry.name, content)
                         }
                         entry = zipIn.nextEntry
+                    }
+                }
+                // Fallback for raw GZIP stream
+                if (bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()) {
+                    val gzText = runCatching {
+                        GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes().toString(Charsets.UTF_8) }
+                    }.getOrNull()
+                    if (!gzText.isNullOrBlank()) {
+                        val gzName = if (gzText.trimStart().startsWith("WEBVTT")) "subtitle.vtt"
+                        else if (gzText.contains("[Script Info]")) "subtitle.ass"
+                        else "subtitle.srt"
+                        return@withContext Pair(gzName, gzText)
                     }
                 }
                 // Fallback for non-zip plain text

@@ -105,13 +105,12 @@ class PlayerGestureManager(
                         marginEnd = if (sidePanelOpen) 0 else notchHeight
                         topMargin = 0
                     } else {
-                        topMargin = notchHeight
+                        topMargin = 0
                         marginStart = 0
                         marginEnd = 0
                     }
                 }
-            playerView.findViewById<View>(androidx.media3.ui.R.id.exo_buffering)?.translationY =
-                (if (orientation == Configuration.ORIENTATION_LANDSCAPE) 0 else (notchHeight + 8.toPx)).dp
+            playerView.findViewById<View>(androidx.media3.ui.R.id.exo_buffering)?.translationY = 0f
             exoBrightnessCont.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 marginEnd = if (orientation == Configuration.ORIENTATION_LANDSCAPE && !sidePanelOpen) notchHeight else 0
             }
@@ -358,11 +357,22 @@ class PlayerGestureManager(
                 }
             }
 
+            exoBrightness.valueFrom = -5f
+            exoBrightness.valueTo = 10f
             exoBrightness.value = (getCurrentBrightnessValue(activity) * 10f)
                 .takeIf { it.isFinite() }?.coerceIn(0f, 10f) ?: 0f
             exoBrightness.addOnChangeListener { _, value, _ ->
                 val lp = activity.window.attributes
-                lp.screenBrightness = brightnessConverter((value.takeIf { !it.isNaN() } ?: 0f) / 10, false)
+                val dimmerOverlay = playerView.findViewById<View>(R.id.dimmer_overlay)
+                val v = value.takeIf { !it.isNaN() } ?: 0f
+                if (v >= 0f) {
+                    lp.screenBrightness = brightnessConverter(v / 10f, false)
+                    dimmerOverlay?.alpha = 0f
+                } else {
+                    lp.screenBrightness = brightnessConverter(0f, false)
+                    val dimFraction = (-v / 5f).coerceIn(0f, 1f)
+                    dimmerOverlay?.alpha = dimFraction * 0.8f
+                }
                 activity.window.attributes = lp
                 brightnessHide()
             }
@@ -433,7 +443,8 @@ class PlayerGestureManager(
 
                         override fun onScrollYClick(y: Float) {
                             if (!isLocked && PrefManager.getVal(PrefName.Gestures)) {
-                                slider.value = clamp(slider.value + y / 100, 0f, 10f)
+                                val minVal = if (slider === exoBrightness) -5f else 0f
+                                slider.value = clamp(slider.value + y / 100, minVal, 10f)
                                 container.alpha = 1f
                                 if (container.visibility != View.VISIBLE) {
                                     container.visibility = View.VISIBLE

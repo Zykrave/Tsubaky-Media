@@ -19,6 +19,10 @@ object OpenSubtitlesRestApi {
 
     /** `Editotsu/<version>`; the build id after `+` stays out of requests. */
     internal fun userAgent(versionName: String): String = "Editotsu/${versionName.substringBefore('+').trim()}"
+    internal fun downloadHeaders(): Map<String, String> = mapOf(
+        "Api-Key" to API_KEY,
+        "User-Agent" to USER_AGENT
+    )
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
     suspend fun search(imdbId: String, episode: Int, season: Int? = null, queryText: String? = null): List<OpenSubRestItem> {

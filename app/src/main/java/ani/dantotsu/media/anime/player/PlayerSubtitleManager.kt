@@ -30,9 +30,13 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import android.widget.Toast
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
 import java.util.Locale
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipInputStream
 
 class PlayerSubtitleManager(
     private val activity: AppCompatActivity,
@@ -171,7 +175,9 @@ class PlayerSubtitleManager(
         val intentGen = serverSubIntentGate.newRequest()
         val rawUrl = sub.file.url
         val resolvedUrl = resolveSubtitleUrl(rawUrl, "", "")
-        if (resolvedUrl.isNotBlank()) {
+        val hasSupportedScheme = resolvedUrl.startsWith("http://", ignoreCase = true) ||
+            resolvedUrl.startsWith("https://", ignoreCase = true)
+        if (resolvedUrl.isNotBlank() && hasSupportedScheme) {
             serverSubJob = activity.lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     val client = Injekt.get<NetworkHelper>().client
@@ -180,16 +186,28 @@ class PlayerSubtitleManager(
                     sub.file.headers?.forEach { (k, v) -> requestBuilder.addHeader(k, v) }
                     client.newCall(requestBuilder.build()).execute().use { response ->
                         if (response.isSuccessful) {
-                            val content = response.body?.string()
+                            val bytes = response.body?.bytes()
+                            val decoded = if (bytes != null && bytes.isNotEmpty()) {
+                                decodeSubtitleBytes(bytes, resolvedUrl)
+                            } else {
+                                null
+                            }
+                            val content = decoded?.second
                             if (!content.isNullOrBlank()) {
-                                val ext = when (formatStr) {
+                                val detected = detectSubtitleFormat(content, decoded.first)
+                                val ext = when (detected) {
                                     "ASS" -> "ass"
                                     "VTT" -> "vtt"
-                                    else -> "srt"
+                                    "TTML" -> "ttml"
+                                    else -> when (formatStr) {
+                                        "ASS" -> "ass"
+                                        "VTT" -> "vtt"
+                                        else -> "srt"
+                                    }
                                 }
                                 val langName = sub.language
                                 val file = File(activity.cacheDir, "server_sub_${langName.hashCode()}.$ext")
-                                file.writeText(content)
+                                file.writeText(if (ext == "ass") stripAssPositioning(content) else content)
                                 currentActiveSubFile = file
                                 currentActiveSubRawContent = content
                                 // 0.5.0-beta02: mpv's remote `sub-add` fetch often fails on
@@ -200,16 +218,34 @@ class PlayerSubtitleManager(
                                 withContext(Dispatchers.Main) {
                                     // Beta03: stale completions never register as
                                     // the newest intent (CP3-B02-1..4).
-                                    if (!serverSubIntentGate.isCurrent(intentGen)) return@withContext
+                                    if (!serverSubIntentGate.isCurrent(intentGen)) {
+                                        Log.e("SubsDebug", "Server sub dropped: stale intentGen=$intentGen current=${serverSubIntentGate.current()}")
+                                        return@withContext
+                                    }
                                     applyServerSubFallback(file, langName, explicitUserAction)
                                 }
+                            } else {
+                                Log.e("SubsDebug", "Server sub blank body: url=$resolvedUrl")
+                                clearPendingSelectionIfMatch(sub.language)
+                                showSubErrorToast("Subtitle download returned empty content")
                             }
+                        } else {
+                            Log.e("SubsDebug", "Server sub HTTP ${response.code}: url=$resolvedUrl")
+                            clearPendingSelectionIfMatch(sub.language)
+                            showSubErrorToast("Failed to download subtitle: HTTP ${response.code}")
                         }
                     }
                 } catch (e: Exception) {
+                    Log.e("SubsDebug", "Server sub exception: url=$resolvedUrl err=${e.message}")
                     Logger.log("PlayerSubtitleManager: Server sub cache error: ${e.message}")
+                    clearPendingSelectionIfMatch(sub.language)
+                    showSubErrorToast("Failed to load server subtitle: ${e.message}")
                 }
             }
+        } else {
+            Log.e("SubsDebug", "Server sub unresolved/blank URL: raw=$rawUrl resolved=$resolvedUrl")
+            clearPendingSelectionIfMatch(sub.language)
+            showSubErrorToast("Failed to load server subtitle: invalid URL")
         }
     }
 
@@ -228,15 +264,26 @@ class PlayerSubtitleManager(
      * no-op so no duplicate track is created.
      */
     private fun applyServerSubFallback(file: File, lang: String, explicitUserAction: Boolean) {
-        if (!file.exists()) return
-        val engine = getEngine() ?: return
+        if (!file.exists()) {
+            Log.e("SubsDebug", "applyServerSubFallback skipped: file missing ${file.absolutePath}")
+            return
+        }
+        val engine = getEngine() ?: run {
+            Log.e("SubsDebug", "applyServerSubFallback skipped: engine null")
+            return
+        }
         if (!explicitUserAction) {
             val selectedExternalPresent = engine.availableTracks.any {
                 it.type == TrackType.SUBTITLE && it.external && it.selected
             }
-            if (selectedExternalPresent) return
+            if (selectedExternalPresent) {
+                Log.e("SubsDebug", "applyServerSubFallback skipped: external track already selected")
+                return
+            }
         }
         val label = "Server: $lang"
+        val serverHead200 = runCatching { file.readText().take(200).replace("\r", "\\r").replace("\n", "\\n") }.getOrDefault("<unreadable>")
+        Log.e("SubsDebug", "applyServerSubFallback -> addExternalSubtitle path=${file.absolutePath} bytes=${file.length()} lang=$lang explicit=$explicitUserAction head200=$serverHead200")
         engine.addExternalSubtitle(
             file.absolutePath,
             label,
@@ -406,7 +453,94 @@ class PlayerSubtitleManager(
                 sourceFile = sourceFile,
                 isCurrent = isCurrent
             )
+        }.onFailure { err ->
+            Log.e("SubsDebug", "persistOnlineRecord failed: id=$id media=$mediaId ep=$episodeNumber err=${err.message}")
         }.getOrDefault(false)
+    }
+
+    @Volatile
+    private var activeEpisodeNumber: String? = null
+
+    fun setCurrentEpisodeNumber(episodeNumber: String?) {
+        activeEpisodeNumber = episodeNumber?.takeIf { it.isNotBlank() }
+    }
+
+    private fun resolveActiveEpisodeNumber(explicitEpisodeNumber: String? = null): String? {
+        if (!explicitEpisodeNumber.isNullOrBlank()) return explicitEpisodeNumber
+        activeEpisodeNumber?.takeIf { it.isNotBlank() }?.let { return it }
+        runCatching { model.getEpisode().value?.number }.getOrNull()
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        runCatching { PlayerActivity.media.anime?.selectedEpisode }.getOrNull()
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        return runCatching { model.getMedia().value?.anime?.selectedEpisode }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    private fun markPendingOnlineSelection(id: String, displayName: String, provider: String) {
+        activeSubtitleDisplayName = "$displayName ($provider)"
+        activeSubtitleId = id
+    }
+
+    private fun clearPendingSelectionIfMatch(id: String) {
+        if (activeSubtitleId == id) {
+            activeSubtitleId = null
+            activeSubtitleDisplayName = null
+        }
+    }
+
+    private fun showSubErrorToast(message: String) {
+        activity.runOnUiThread {
+            Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun detectSubtitleFormat(content: String, hintName: String = ""): String {
+        val trimmed = content.trimStart()
+        val hint = hintName.lowercase(Locale.ROOT)
+        return when {
+            trimmed.startsWith("WEBVTT") || hint.endsWith(".vtt") -> "VTT"
+            content.contains("[Script Info]") || content.contains("[Events]") || hint.endsWith(".ass") || hint.endsWith(".ssa") -> "ASS"
+            content.contains("<tt ") || content.contains("<tt>") || hint.endsWith(".ttml") -> "TTML"
+            else -> "SRT"
+        }
+    }
+
+    private fun decodeSubtitleBytes(bytes: ByteArray, hintName: String = ""): Pair<String, String>? {
+        if (bytes.isEmpty()) return null
+        // ZIP magic bytes: PK\x03\x04
+        if (bytes.size >= 4 &&
+            bytes[0] == 0x50.toByte() &&
+            bytes[1] == 0x4B.toByte() &&
+            bytes[2] == 0x03.toByte() &&
+            bytes[3] == 0x04.toByte()
+        ) {
+            runCatching {
+                ZipInputStream(ByteArrayInputStream(bytes)).use { zipIn ->
+                    var entry = zipIn.nextEntry
+                    while (entry != null) {
+                        val lower = entry.name.lowercase(Locale.ROOT)
+                        if (!entry.isDirectory && (lower.endsWith(".srt") || lower.endsWith(".ass") || lower.endsWith(".vtt") || lower.endsWith(".ssa") || lower.endsWith(".ttml"))) {
+                            return Pair(entry.name, zipIn.readBytes().toString(Charsets.UTF_8))
+                        }
+                        entry = zipIn.nextEntry
+                    }
+                }
+            }.onFailure { err ->
+                Log.e("SubsDebug", "ZIP decode error ($hintName): ${err.message}")
+            }
+        }
+        // GZIP magic bytes: 0x1F 0x8B
+        if (bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()) {
+            val gzText = runCatching {
+                GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes().toString(Charsets.UTF_8) }
+            }.onFailure { err ->
+                Log.e("SubsDebug", "GZIP decode error ($hintName): ${err.message}")
+            }.getOrNull()
+            if (!gzText.isNullOrBlank()) {
+                return Pair(hintName.removeSuffix(".gz"), gzText)
+            }
+        }
+        return Pair(hintName, bytes.toString(Charsets.UTF_8))
     }
 
     /**
@@ -518,43 +652,60 @@ class PlayerSubtitleManager(
         }
     }
 
-    fun applyOnlineSubtitleUrl(url: String, id: String, lang: String, displayName: String = lang, provider: String = "Online") {
+    fun applyOnlineSubtitleUrl(
+        url: String,
+        id: String,
+        lang: String,
+        displayName: String = lang,
+        provider: String = "Online",
+        extraHeaders: Map<String, String> = emptyMap(),
+        episodeNumber: String? = null
+    ) {
         // Beta03: an online selection is a newer intent; invalidate any
         // in-flight server download (CP3-B02).
         noteSupersedingIntent()
+        // Persist pending UI selection immediately so reopening SubtitleDialogFragment
+        // during download does not revert to Off.
+        markPendingOnlineSelection(id, displayName, provider)
         // HOLD1 item 2: capture the intent generation AND the episode
         // identity at request start, on the existing CP3 gate (no parallel
         // counter). A late completion for episode A must never save under
         // episode B or resurrect a superseded choice.
         val reqGen = serverSubIntentGate.newRequest()
         val reqMedia = runCatching { PlayerActivity.media.id }.getOrNull() ?: -1
-        val reqEp = runCatching { model.getEpisode().value?.number }.getOrNull()
+        val reqEp = resolveActiveEpisodeNumber(episodeNumber)
         activity.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val client = Injekt.get<NetworkHelper>().client
-                val request = Request.Builder().url(url).build()
-                client.newCall(request).execute().use { response ->
+                val reqBuilder = Request.Builder().url(url)
+                extraHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
+                client.newCall(reqBuilder.build()).execute().use { response ->
                     if (!response.isSuccessful) {
+                        Log.e("SubsDebug", "Online sub HTTP ${response.code}: id=$id url=$url")
+                        clearPendingSelectionIfMatch(id)
                         withContext(Dispatchers.Main) {
                             snackString("Failed to download subtitle: HTTP ${response.code}", activity)
                         }
                         return@launch
                     }
 
-                    val subtitleContent = response.body?.string()
+                    val rawBytes = response.body?.bytes()
+                    val decoded = if (rawBytes != null && rawBytes.isNotEmpty()) {
+                        decodeSubtitleBytes(rawBytes, response.header("Content-Disposition") ?: url)
+                    } else {
+                        null
+                    }
+                    val subtitleContent = decoded?.second
                     if (subtitleContent.isNullOrEmpty()) {
+                        Log.e("SubsDebug", "Online sub empty body: id=$id url=$url")
+                        clearPendingSelectionIfMatch(id)
                         withContext(Dispatchers.Main) {
                             snackString("Subtitle file is empty", activity)
                         }
                         return@launch
                     }
 
-                    val detectedFormat = when {
-                        subtitleContent.trimStart().startsWith("WEBVTT") -> "VTT"
-                        subtitleContent.contains("[Script Info]") || subtitleContent.contains("\\[Events\\]") -> "ASS"
-                        subtitleContent.contains("<tt ") || subtitleContent.contains("<tt>") -> "TTML"
-                        else -> "SRT"
-                    }
+                    val detectedFormat = detectSubtitleFormat(subtitleContent, decoded.first)
 
                     val cleanedContent = if (detectedFormat == "ASS") {
                         stripAssPositioning(subtitleContent)
@@ -577,21 +728,36 @@ class PlayerSubtitleManager(
                     // before the commit so an Off landing mid-persist cannot
                     // resurrect a cleared record.
                     val curMedia = runCatching { PlayerActivity.media.id }.getOrNull()
-                    val curEp = model.getEpisode().value?.number
-                    if (!serverSubIntentGate.isCurrent(reqGen)) return@launch
+                    val curEp = resolveActiveEpisodeNumber()
+                    if (!serverSubIntentGate.isCurrent(reqGen)) {
+                        Log.e("SubsDebug", "Online sub dropped pre-persist: id=$id reqGen=$reqGen current=${serverSubIntentGate.current()}")
+                        return@launch
+                    }
                     when (ani.dantotsu.media.anime.shouldPersistCompletedRequest(
-                        reqGen, serverSubIntentGate.current(), reqMedia, reqEp ?: "", curMedia, curEp
+                        reqGen, serverSubIntentGate.current(), reqMedia, reqEp ?: "", curMedia, curEp,
+                        isUserInitiated = true
                     )) {
-                        ani.dantotsu.media.anime.PersistDecision.DROP -> return@launch
+                        ani.dantotsu.media.anime.PersistDecision.DROP -> {
+                            Log.e("SubsDebug", "Online sub PersistDecision.DROP: id=$id reqMedia=$reqMedia curMedia=$curMedia reqEp=$reqEp curEp=$curEp")
+                            return@launch
+                        }
                         ani.dantotsu.media.anime.PersistDecision.PERSIST_ONLY -> {
-                            persistOnlineRecord(reqMedia, reqEp ?: "", id, displayName, provider, lang, subtitleFile) { serverSubIntentGate.isCurrent(reqGen) }
+                            Log.e("SubsDebug", "Online sub PersistDecision.PERSIST_ONLY: id=$id reqEp=$reqEp curEp=$curEp")
+                            if (!reqEp.isNullOrBlank()) {
+                                persistOnlineRecord(reqMedia, reqEp, id, displayName, provider, lang, subtitleFile) { serverSubIntentGate.isCurrent(reqGen) }
+                            }
                             return@launch
                         }
                         ani.dantotsu.media.anime.PersistDecision.PERSIST_AND_ATTACH -> {
-                            val committed = persistOnlineRecord(reqMedia, reqEp ?: "", id, displayName, provider, lang, subtitleFile) { serverSubIntentGate.isCurrent(reqGen) }
-                            // Superseded between IO decision and commit:
-                            // record refused, attach must not proceed.
-                            if (!committed) return@launch
+                            if (!reqEp.isNullOrBlank()) {
+                                val committed = persistOnlineRecord(reqMedia, reqEp, id, displayName, provider, lang, subtitleFile) { serverSubIntentGate.isCurrent(reqGen) }
+                                // Superseded between IO decision and commit:
+                                // record refused, attach must not proceed.
+                                if (!committed) {
+                                    Log.e("SubsDebug", "Online sub persistOnlineRecord returned false: id=$id reqEp=$reqEp")
+                                    return@launch
+                                }
+                            }
                         }
                     }
 
@@ -600,18 +766,22 @@ class PlayerSubtitleManager(
                         // at the actual attach boundary — a selection made
                         // after the IO decision still wins.
                         val attachMedia = runCatching { PlayerActivity.media.id }.getOrNull()
-                        val attachEp = model.getEpisode().value?.number
+                        val attachEp = resolveActiveEpisodeNumber()
                         if (!ani.dantotsu.media.anime.shouldAttachCompletedFetch(
                                 reqGen, serverSubIntentGate.current(),
-                                reqMedia, reqEp ?: "", attachMedia, attachEp
+                                reqMedia, reqEp ?: "", attachMedia, attachEp,
+                                isUserInitiated = true
                             )
                         ) {
+                            Log.e("SubsDebug", "Online sub attach gate rejected: id=$id reqGen=$reqGen current=${serverSubIntentGate.current()} reqEp=$reqEp attachEp=$attachEp")
                             return@withContext
                         }
-                        applySubtitleFromFile(subtitleFile, lang, detectedFormat, displayName, id, provider)
+                        applySubtitleFromFile(subtitleFile, lang, detectedFormat, displayName, id, provider, reqEp ?: attachEp)
                     }
                 }
             } catch (e: Exception) {
+                Log.e("SubsDebug", "Online sub exception: id=$id url=$url err=${e.message}")
+                clearPendingSelectionIfMatch(id)
                 withContext(Dispatchers.Main) {
                     snackString("Failed to load subtitle: ${e.message}", activity)
                 }
@@ -619,33 +789,49 @@ class PlayerSubtitleManager(
         }
     }
 
-    fun applyOnlineSubtitle(subtitle: StremioSub, displayName: String = subtitle.lang, provider: String = "OpenSubtitles") {
-        applyOnlineSubtitleUrl(subtitle.url, subtitle.id.ifBlank { subtitle.url }, subtitle.lang, displayName, provider)
+    fun applyOnlineSubtitle(
+        subtitle: StremioSub,
+        displayName: String = subtitle.lang,
+        provider: String = "OpenSubtitles",
+        episodeNumber: String? = null
+    ) {
+        applyOnlineSubtitleUrl(
+            subtitle.url,
+            subtitle.id.ifBlank { subtitle.url },
+            subtitle.lang,
+            displayName,
+            provider,
+            episodeNumber = episodeNumber
+        )
     }
 
-    fun applyWyzieSubtitle(subtitle: WyzieSub) {
+    fun applyWyzieSubtitle(subtitle: WyzieSub, episodeNumber: String? = null) {
         val display = subtitle.displayLabel.ifBlank { subtitle.language }
-        applyOnlineSubtitleUrl(subtitle.url, subtitle.url, subtitle.language, display, "Wyzie")
+        applyOnlineSubtitleUrl(
+            subtitle.url,
+            subtitle.url,
+            subtitle.language,
+            display,
+            "Wyzie",
+            episodeNumber = episodeNumber
+        )
     }
 
-    fun applySubSourceSubtitle(sub: SubSourceSub) {
+    fun applySubSourceSubtitle(sub: SubSourceSub, episodeNumber: String? = null) {
         // Beta03: newer intent (CP3-B02).
         noteSupersedingIntent()
+        val display = sub.releaseName.ifBlank { sub.lang }
+        markPendingOnlineSelection(sub.id, display, "SubSource")
         // HOLD1 item 2: same capture contract as applyOnlineSubtitleUrl —
         // SubSource downloads outside that funnel.
         val reqGen = serverSubIntentGate.newRequest()
         val reqMedia = runCatching { PlayerActivity.media.id }.getOrNull() ?: -1
-        val reqEp = runCatching { model.getEpisode().value?.number }.getOrNull()
+        val reqEp = resolveActiveEpisodeNumber(episodeNumber)
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val result = SubSourceSubtitles.downloadSubtitleContent(sub.id)
             if (result != null) {
                 val (filename, content) = result
-                val detectedFormat = when {
-                    filename.endsWith(".vtt", ignoreCase = true) || content.trimStart().startsWith("WEBVTT") -> "VTT"
-                    filename.endsWith(".ass", ignoreCase = true) || filename.endsWith(".ssa", ignoreCase = true) || content.contains("[Script Info]") -> "ASS"
-                    filename.endsWith(".ttml", ignoreCase = true) || content.contains("<tt>") -> "TTML"
-                    else -> "SRT"
-                }
+                val detectedFormat = detectSubtitleFormat(content, filename)
                 val cleaned = if (detectedFormat == "ASS") stripAssPositioning(content) else content
                 val ext = when (detectedFormat) {
                     "VTT" -> "vtt"
@@ -655,35 +841,54 @@ class PlayerSubtitleManager(
                 }
                 val cacheFile = File(activity.cacheDir, "online_subtitle_${sub.id.hashCode()}.$ext")
                 cacheFile.writeText(cleaned)
-                val display = sub.releaseName.ifBlank { sub.lang }
                 val curMedia = runCatching { PlayerActivity.media.id }.getOrNull()
-                val curEp = model.getEpisode().value?.number
-                if (!serverSubIntentGate.isCurrent(reqGen)) return@launch
+                val curEp = resolveActiveEpisodeNumber()
+                if (!serverSubIntentGate.isCurrent(reqGen)) {
+                    Log.e("SubsDebug", "SubSource dropped pre-persist: id=${sub.id} reqGen=$reqGen current=${serverSubIntentGate.current()}")
+                    return@launch
+                }
                 when (ani.dantotsu.media.anime.shouldPersistCompletedRequest(
-                    reqGen, serverSubIntentGate.current(), reqMedia, reqEp ?: "", curMedia, curEp
+                    reqGen, serverSubIntentGate.current(), reqMedia, reqEp ?: "", curMedia, curEp,
+                    isUserInitiated = true
                 )) {
-                    ani.dantotsu.media.anime.PersistDecision.DROP -> return@launch
+                    ani.dantotsu.media.anime.PersistDecision.DROP -> {
+                        Log.e("SubsDebug", "SubSource PersistDecision.DROP: id=${sub.id} reqEp=$reqEp curEp=$curEp")
+                        return@launch
+                    }
                     ani.dantotsu.media.anime.PersistDecision.PERSIST_ONLY -> {
-                        persistOnlineRecord(reqMedia, reqEp ?: "", sub.id, display, "SubSource", sub.lang, cacheFile) { serverSubIntentGate.isCurrent(reqGen) }
+                        Log.e("SubsDebug", "SubSource PersistDecision.PERSIST_ONLY: id=${sub.id} reqEp=$reqEp curEp=$curEp")
+                        if (!reqEp.isNullOrBlank()) {
+                            persistOnlineRecord(reqMedia, reqEp, sub.id, display, "SubSource", sub.lang, cacheFile) { serverSubIntentGate.isCurrent(reqGen) }
+                        }
                         return@launch
                     }
                     ani.dantotsu.media.anime.PersistDecision.PERSIST_AND_ATTACH -> {
-                        val committed = persistOnlineRecord(reqMedia, reqEp ?: "", sub.id, display, "SubSource", sub.lang, cacheFile) { serverSubIntentGate.isCurrent(reqGen) }
-                        if (!committed) return@launch
+                        if (!reqEp.isNullOrBlank()) {
+                            val committed = persistOnlineRecord(reqMedia, reqEp, sub.id, display, "SubSource", sub.lang, cacheFile) { serverSubIntentGate.isCurrent(reqGen) }
+                            if (!committed) {
+                                Log.e("SubsDebug", "SubSource persistOnlineRecord returned false: id=${sub.id} reqEp=$reqEp")
+                                return@launch
+                            }
+                        }
                     }
                 }
                 withContext(Dispatchers.Main) {
+                    val attachEp = resolveActiveEpisodeNumber()
                     if (!ani.dantotsu.media.anime.shouldAttachCompletedFetch(
                             reqGen, serverSubIntentGate.current(),
                             reqMedia, reqEp ?: "", runCatching { PlayerActivity.media.id }.getOrNull(),
-                            model.getEpisode().value?.number
+                            attachEp,
+                            isUserInitiated = true
                         )
                     ) {
+                        Log.e("SubsDebug", "SubSource attach gate rejected: id=${sub.id}")
                         return@withContext
                     }
-                    applySubtitleFromFile(cacheFile, sub.lang, detectedFormat, display, sub.id, "SubSource")
+                    applySubtitleFromFile(cacheFile, sub.lang, detectedFormat, display, sub.id, "SubSource", reqEp ?: attachEp)
                 }
             } else {
+                Log.e("SubsDebug", "SubSource download returned null: id=${sub.id}")
+                clearPendingSelectionIfMatch(sub.id)
                 withContext(Dispatchers.Main) {
                     snackString("Failed to download SubSource subtitle", activity)
                 }
@@ -691,15 +896,28 @@ class PlayerSubtitleManager(
         }
     }
 
-    fun applyOpenSubRestSubtitle(item: OpenSubRestItem) {
+    fun applyOpenSubRestSubtitle(item: OpenSubRestItem, episodeNumber: String? = null) {
         // Beta03: newer intent (CP3-B02).
         noteSupersedingIntent()
+        val display = item.fileName.ifBlank { item.language }
+        val itemId = item.fileId.toString()
+        val capturedEp = resolveActiveEpisodeNumber(episodeNumber)
+        markPendingOnlineSelection(itemId, display, "OpenSubtitles")
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val downloadUrl = OpenSubtitlesRestApi.getDownloadUrl(item.fileId)
             if (downloadUrl != null) {
-                val display = item.fileName.ifBlank { item.language }
-                applyOnlineSubtitleUrl(downloadUrl, item.fileId.toString(), item.language, display, "OpenSubtitles")
+                applyOnlineSubtitleUrl(
+                    downloadUrl,
+                    itemId,
+                    item.language,
+                    display,
+                    "OpenSubtitles",
+                    extraHeaders = OpenSubtitlesRestApi.downloadHeaders(),
+                    episodeNumber = capturedEp
+                )
             } else {
+                Log.e("SubsDebug", "OpenSubRest getDownloadUrl returned null: fileId=${item.fileId}")
+                clearPendingSelectionIfMatch(itemId)
                 withContext(Dispatchers.Main) {
                     snackString("Failed to get OpenSubtitles download link", activity)
                 }
@@ -713,9 +931,13 @@ class PlayerSubtitleManager(
         mimeType: String,
         displayName: String = lang,
         id: String = file.name,
-        provider: String = "Online"
+        provider: String = "Online",
+        episodeNumber: String? = null
     ) {
-        val engine = getEngine() ?: return
+        val engine = getEngine() ?: run {
+            Log.e("SubsDebug", "applySubtitleFromFile skipped: engine null id=$id")
+            return
+        }
         currentActiveSubFile = file
         currentActiveSubRawContent = runCatching { file.readText() }.getOrNull()
         currentActiveSubFormat = when {
@@ -729,6 +951,8 @@ class PlayerSubtitleManager(
         activeSubtitleId = id
 
         val label = "Online: $displayName"
+        val head200 = (currentActiveSubRawContent ?: "").take(200).replace("\r", "\\r").replace("\n", "\\n")
+        Log.e("SubsDebug", "applySubtitleFromFile -> addExternalSubtitle ep=$episodeNumber id=$id provider=$provider path=${file.absolutePath} exists=${file.exists()} bytes=${file.length()} lang=$lang head200=$head200")
         engine.addExternalSubtitle(file.absolutePath, label, lang.ifBlank { "und" }, select = true, explicitUserAction = true)
         snackString("Subtitle loaded: $label", activity)
     }

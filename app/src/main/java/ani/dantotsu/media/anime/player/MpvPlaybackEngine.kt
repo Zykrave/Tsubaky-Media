@@ -446,7 +446,7 @@ class MpvPlaybackEngine(
                     ResolvedInitSetting.Apply(MpvInitOption("sub-auto", MpvSettingValue.StringValue("fuzzy"))),
                     ResolvedInitSetting.Apply(MpvInitOption("slang", MpvSettingValue.StringValue("eng,en,enUS,en-US,English,enm"))),
                     ResolvedInitSetting.Apply(MpvInitOption("alang", MpvSettingValue.StringValue("jpn,ja,eng,en,Japanese,English"))),
-                    ResolvedInitSetting.Apply(MpvInitOption("sub-font-provider", MpvSettingValue.StringValue("none"))),
+                    ResolvedInitSetting.Apply(MpvInitOption("sub-font-provider", MpvSettingValue.StringValue("auto"))),
                     ResolvedInitSetting.Apply(MpvInitOption("sub-font", MpvSettingValue.StringValue(MpvSubtitleFonts.DEFAULT.family))),
                     ResolvedInitSetting.Apply(MpvInitOption("embeddedfonts", MpvSettingValue.StringValue("yes"))),
                     ResolvedInitSetting.Apply(MpvInitOption("keep-open", MpvSettingValue.StringValue("no"))),
@@ -1176,14 +1176,44 @@ class MpvPlaybackEngine(
         }
     }
 
+    private fun formatMpvSubTracks(): String {
+        return try {
+            val array = mpvClient.getPropertyNode("track-list")?.asArray() ?: return "count=0 []"
+            val subs = array.mapNotNull { itemNode ->
+                val map = itemNode.asMap() ?: return@mapNotNull null
+                if (map["type"]?.asString() != "sub") return@mapNotNull null
+                val tid = map["id"]?.asInt() ?: map["id"]?.asDouble()?.toInt()
+                val sel = map["selected"]?.asBoolean()
+                val ext = map["external"]?.asBoolean()
+                val lang = map["lang"]?.asString()
+                val title = map["title"]?.asString()
+                val file = map["external-filename"]?.asString()
+                "{id=$tid,sel=$sel,ext=$ext,lang=$lang,title=$title,file=$file}"
+            }
+            "count=${subs.size} $subs"
+        } catch (e: Exception) {
+            "error=${e.message}"
+        }
+    }
+
     private fun selectSubtitleTrackInternal(id: Int?) {
         try {
             if (id == null) {
                 mpvClient.setPropertyString("sid", "no")
             } else {
+                mpvClient.setPropertyString("sub-visibility", "yes")
                 mpvClient.setPropertyInt("sid", id)
             }
-        } catch (_: Exception) {}
+            android.util.Log.e(
+                "SubsDebug",
+                "MPV cmd=[sid=${id ?: "no"}${if (id != null) ", sub-visibility=yes" else ""}] " +
+                    "readbackSid=${mpvClient.getPropertyString("sid")} " +
+                    "subVis=${mpvClient.getPropertyString("sub-visibility")} " +
+                    "subs=${formatMpvSubTracks()}"
+            )
+        } catch (e: Exception) {
+            android.util.Log.e("SubsDebug", "MPV selectSubtitleTrackInternal error: ${e.message}")
+        }
     }
 
     /**
@@ -1267,8 +1297,26 @@ class MpvPlaybackEngine(
             if (select) {
                 val op = activeOperation
                 if (explicitUserAction) {
+                    op?.pendingSubtitleTrackId = null
+                    op?.pendingExternalSelection = false
                     op?.liveExternalSelectionPending = true
                     op?.liveExternalRequestedUri = uri
+                    // If the same URI was already attached in this playback, select it directly
+                    // instead of letting the baseline filter reject it and turn subtitles back off.
+                    val existing = currentSnapshot.tracks.firstOrNull {
+                        it.type == TrackType.SUBTITLE && it.external && it.externalFilenameMatches(uri)
+                    }
+                    if (existing != null) {
+                        op?.liveExternalSelectionPending = false
+                        op?.liveExternalRequestedUri = null
+                        op?.subtitleSelection = SubtitleSelection.Track(existing.id)
+                        selectSubtitleTrackInternal(existing.id)
+                        android.util.Log.e(
+                            "SubsDebug",
+                            "MPV addExternalSubtitle reused existing track id=${existing.id}, uri=$uri, mime=${DrmTransportPlan.subtitleMimeFor(uri)}"
+                        )
+                        return@post
+                    }
                 } else {
                     op?.pendingExternalSelection = true
                 }
@@ -1279,8 +1327,75 @@ class MpvPlaybackEngine(
             val flag = if (select) "select" else "auto"
             stageExtensionFonts()
             try {
-                mpvClient.command("sub-add", uri, flag, title ?: "", language ?: "")
-            } catch (_: Exception) {}
+                val beforeSubs = formatMpvSubTracks()
+                if (select) {
+                    mpvClient.setPropertyString("sub-visibility", "yes")
+                }
+                val safeTitle = title ?: ""
+                val safeLang = language ?: ""
+                android.util.Log.e(
+                    "SubsDebug",
+                    "MPV sub-add cmd=[sub-add, $uri, $flag, $safeTitle, $safeLang] explicit=$explicitUserAction before=$beforeSubs"
+                )
+                mpvClient.command("sub-add", uri, flag, safeTitle, safeLang)
+                val immediateTrackList = mpvClient.getPropertyNode("track-list")?.asArray()
+                    ?.mapNotNull { itemNode ->
+                        val map = itemNode.asMap() ?: return@mapNotNull null
+                        val convertedMap = mutableMapOf<String, Any?>()
+                        for ((k, v) in map) {
+                            val str = v.asString()
+                            val bool = v.asBoolean()
+                            val num = v.asInt() ?: v.asDouble()
+                            convertedMap[k] = str ?: bool ?: num
+                        }
+                        convertedMap
+                    }
+                    ?.let { MpvTrackMapper.parseTrackList(it) }
+                    .orEmpty()
+                if (select && explicitUserAction) {
+                    val op = activeOperation
+                    val immediateMatch = immediateTrackList.firstOrNull {
+                        it.type == TrackType.SUBTITLE &&
+                            it.external &&
+                            it.externalFilenameMatches(uri) &&
+                            (it.id !in (op?.pendingExternalBaselineExternalIds ?: emptySet()) || it.selected)
+                    }
+                    if (immediateMatch != null) {
+                        op?.pendingExternalSelection = false
+                        op?.liveExternalSelectionPending = false
+                        op?.liveExternalRequestedUri = null
+                        op?.subtitleSelection = SubtitleSelection.Track(immediateMatch.id)
+                        selectSubtitleTrackInternal(immediateMatch.id)
+                    }
+                }
+                val afterSubs = formatMpvSubTracks()
+                val subFile = java.io.File(uri)
+                val fileSize = if (subFile.exists()) subFile.length() else -1L
+                val head200 = if (subFile.exists() && subFile.isFile) {
+                    runCatching { subFile.readText().take(200).replace("\r", "\\r").replace("\n", "\\n") }.getOrDefault("<unreadable>")
+                } else {
+                    "<non-file>"
+                }
+                android.util.Log.e(
+                    "SubsDebug",
+                    "MPV sub-add done uri=$uri mime=${DrmTransportPlan.subtitleMimeFor(uri)} " +
+                        "bytes=$fileSize head200=$head200 " +
+                        "sid=${mpvClient.getPropertyString("sid")} " +
+                        "subVis=${mpvClient.getPropertyString("sub-visibility")} " +
+                        "subScale=${mpvClient.getPropertyString("sub-scale")} " +
+                        "subColor=${mpvClient.getPropertyString("sub-color")} " +
+                        "subPos=${mpvClient.getPropertyString("sub-pos")} " +
+                        "subMarginY=${mpvClient.getPropertyString("sub-margin-y")} " +
+                        "subFontSize=${mpvClient.getPropertyString("sub-font-size")} " +
+                        "subAssOverride=${mpvClient.getPropertyString("sub-ass-override")} " +
+                        "subFont=${mpvClient.getPropertyString("sub-font")} " +
+                        "subFontProvider=${mpvClient.getPropertyString("sub-font-provider")} " +
+                        "livePending=${activeOperation?.liveExternalSelectionPending} " +
+                        "after=$afterSubs"
+                )
+            } catch (e: Exception) {
+                android.util.Log.e("SubsDebug", "MPV sub-add error for uri=$uri: ${e.message}")
+            }
         }
     }
 
@@ -1857,35 +1972,46 @@ class MpvPlaybackEngine(
                     var finalSelection = decision.selection
                     var finalSid = decision.sid
                     val pendingExternal = op.pendingExternalSelection || op.liveExternalSelectionPending
-                    if (pendingExternal && subId != null) {
-                        val selectedSub = parsedTracks.firstOrNull {
-                            it.type == TrackType.SUBTITLE && it.id == subId && it.external
-                        }
-                        if (selectedSub != null && subId !in op.pendingExternalBaselineExternalIds) {
-                            val liveUserAction = op.liveExternalSelectionPending
-                            // A live request is only satisfied by the track it actually requested.
-                            // If a different (older) new external appears, keep the live intent
-                            // pending so the latest request can still win (do NOT clear it).
-                            val requestedUri = op.liveExternalRequestedUri
-                            val liveMatchesRequested = !liveUserAction ||
-                                requestedUri == null ||
-                                selectedSub.externalFilenameMatches(requestedUri)
-                            if (liveMatchesRequested) {
-                                if (currentSelection is SubtitleSelection.Off && !liveUserAction) {
-                                    // Persisted/automatic Off wins over request-carried external attach.
-                                    op.pendingExternalSelection = false
-                                    op.liveExternalSelectionPending = false
-                                    op.liveExternalRequestedUri = null
-                                } else {
-                                    finalSelection = SubtitleSelection.Track(subId)
-                                    finalSid = subId
-                                    op.pendingExternalSelection = false
-                                    op.liveExternalSelectionPending = false
-                                    op.liveExternalRequestedUri = null
-                                    // Assert the adopted external track in mpv.
-                                    selectSubtitleTrackInternal(subId)
-                                }
+                    if (pendingExternal) {
+                        val liveUserAction = op.liveExternalSelectionPending
+                        val requestedUri = op.liveExternalRequestedUri
+                        val matchedSub = if (liveUserAction && requestedUri != null) {
+                            // Match by requested URI even if mpv emitted track-list before flipping selected=true.
+                            parsedTracks.firstOrNull {
+                                it.type == TrackType.SUBTITLE &&
+                                    it.external &&
+                                    it.externalFilenameMatches(requestedUri) &&
+                                    (it.id !in op.pendingExternalBaselineExternalIds || it.selected || subId == it.id)
                             }
+                        } else if (subId != null) {
+                            parsedTracks.firstOrNull {
+                                it.type == TrackType.SUBTITLE &&
+                                    it.id == subId &&
+                                    it.external &&
+                                    it.id !in op.pendingExternalBaselineExternalIds
+                            }
+                        } else {
+                            null
+                        }
+                        if (matchedSub != null) {
+                            if (currentSelection is SubtitleSelection.Off && !liveUserAction) {
+                                // Persisted/automatic Off wins over request-carried external attach.
+                                op.pendingExternalSelection = false
+                                op.liveExternalSelectionPending = false
+                                op.liveExternalRequestedUri = null
+                            } else {
+                                finalSelection = SubtitleSelection.Track(matchedSub.id)
+                                finalSid = matchedSub.id
+                                op.pendingExternalSelection = false
+                                op.liveExternalSelectionPending = false
+                                op.liveExternalRequestedUri = null
+                                // Assert the adopted external track in mpv.
+                                selectSubtitleTrackInternal(matchedSub.id)
+                            }
+                        } else if (liveUserAction && requestedUri != null) {
+                            // Do not clobber a pending live sub-add before its track appears.
+                            finalSelection = currentSelection
+                            finalSid = subId
                         }
                     }
 
@@ -1897,6 +2023,15 @@ class MpvPlaybackEngine(
                         selectSubtitleTrackInternal(finalSid)
                         subId = finalSid
                     }
+                    val parsedSubSummary = parsedTracks
+                        .filter { it.type == TrackType.SUBTITLE }
+                        .map { "{id=${it.id},sel=${it.selected},ext=${it.external},file=${it.externalFilename}}" }
+                    android.util.Log.e(
+                        "SubsDebug",
+                        "MPV track-list: textTracks=${parsedSubSummary.size} mpvSid=${mpvClient.getPropertyString("sid")} " +
+                            "subVis=${mpvClient.getPropertyString("sub-visibility")} subId=$subId finalSid=$finalSid " +
+                            "selection=$finalSelection livePending=${op.liveExternalSelectionPending} subs=$parsedSubSummary"
+                    )
                 }
 
                 updateSnapshot(currentSnapshot.copy(

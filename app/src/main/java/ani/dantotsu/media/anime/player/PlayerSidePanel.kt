@@ -4,6 +4,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.TextView
@@ -20,12 +22,9 @@ import ani.dantotsu.R
 import ani.dantotsu.databinding.ItemChoiceOptionBinding
 import ani.dantotsu.settings.rows.ChoiceOption
 import ani.dantotsu.settings.rows.SettingsCards
-import com.google.android.material.color.MaterialColors
-import kotlin.math.min
 
 /**
- * Reusable player-only right-side panel that sits beside [VideoPlayerView] inside a horizontal
- * container so opening it resizes the video instead of covering it.
+ * Reusable player-only right-side panel that slides in over the right edge of the player.
  */
 class PlayerSidePanel(
     private val activity: AppCompatActivity,
@@ -33,9 +32,13 @@ class PlayerSidePanel(
     private val onOpened: (() -> Unit)? = null,
     private val onClosed: (() -> Unit)? = null,
 ) {
+    private val headerView: ViewGroup = panelView.findViewById(R.id.sidePanelHeader)
     private val titleView: TextView = panelView.findViewById(R.id.sidePanelTitle)
     private val closeButton: ImageButton = panelView.findViewById(R.id.sidePanelClose)
     val contentContainer: FrameLayout = panelView.findViewById(R.id.sidePanelContent)
+    private var headerTabsView: View? = null
+    private var isClosing = false
+    private var panelWidthPx = 0
 
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -44,22 +47,60 @@ class PlayerSidePanel(
     }
 
     val isOpen: Boolean
-        get() = panelView.isVisible
+        get() = panelView.isVisible && !isClosing
 
     init {
+        panelView.isClickable = true
+        panelView.isFocusable = true
+        panelView.setOnTouchListener { _, _ -> true }
+        contentContainer.isClickable = true
+        contentContainer.isFocusable = true
         activity.onBackPressedDispatcher.addCallback(activity, backCallback)
         closeButton.setOnClickListener { close() }
     }
 
+    fun setHeaderTabs(tabsView: View?) {
+        headerTabsView?.let { existing ->
+            (existing.parent as? ViewGroup)?.removeView(existing)
+        }
+        headerTabsView = tabsView
+        if (tabsView != null) {
+            (tabsView.parent as? ViewGroup)?.removeView(tabsView)
+            val insertIndex = headerView.indexOfChild(closeButton).coerceAtLeast(0)
+            headerView.addView(tabsView, insertIndex)
+        }
+    }
+
     fun open(title: CharSequence) {
         val dm = activity.resources.displayMetrics
-        val maxWidthPx = (320f * dm.density).toInt()
-        val widthPx = min((dm.widthPixels * 0.4f).toInt(), maxWidthPx)
+        val isLandscape = activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val widthPx = if (isLandscape) {
+            (340f * dm.density).toInt()
+        } else {
+            (dm.widthPixels * 0.85f).toInt()
+        }
+        panelWidthPx = widthPx
         panelView.updateLayoutParams<ViewGroup.LayoutParams> {
             width = widthPx
         }
+        panelView.isClickable = true
+        panelView.isFocusable = true
         titleView.text = title
-        panelView.visibility = View.VISIBLE
+        panelView.animate().cancel()
+        if (!panelView.isVisible || isClosing) {
+            isClosing = false
+            panelView.translationX = widthPx.toFloat()
+            panelView.visibility = View.VISIBLE
+            panelView.animate()
+                .translationX(0f)
+                .setDuration(OPEN_ANIM_MS)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction(null)
+                .start()
+        } else {
+            panelView.translationX = 0f
+            panelView.visibility = View.VISIBLE
+        }
         backCallback.isEnabled = true
         onOpened?.invoke()
     }
@@ -79,6 +120,7 @@ class PlayerSidePanel(
         selected: Int,
         onPick: (Int) -> Unit,
     ) {
+        setHeaderTabs(null)
         val dm = activity.resources.displayMetrics
         val padV = (12f * dm.density).toInt()
         val layoutManager = LinearLayoutManager(activity)
@@ -108,15 +150,37 @@ class PlayerSidePanel(
     }
 
     fun close() {
-        if (!isOpen) return
-        panelView.visibility = View.GONE
+        if (!panelView.isVisible || isClosing) return
+        isClosing = true
         backCallback.isEnabled = false
-        onClosed?.invoke()
+        panelView.animate().cancel()
+        val targetX = (
+            panelView.width.takeIf { it > 0 }
+                ?: panelWidthPx.takeIf { it > 0 }
+                ?: (340f * activity.resources.displayMetrics.density).toInt()
+            ).toFloat()
+        panelView.animate()
+            .translationX(targetX)
+            .setDuration(CLOSE_ANIM_MS)
+            .setInterpolator(AccelerateInterpolator())
+            .withEndAction {
+                isClosing = false
+                setHeaderTabs(null)
+                panelView.visibility = View.GONE
+                panelView.translationX = 0f
+                onClosed?.invoke()
+            }
+            .start()
     }
 
-    private class Holder(val binding: ItemChoiceOptionBinding) : RecyclerView.ViewHolder(binding.root)
+    private companion object {
+        const val OPEN_ANIM_MS = 250L
+        const val CLOSE_ANIM_MS = 200L
+    }
 
-    private class SingleChoiceAdapter(
+    class Holder(val binding: ItemChoiceOptionBinding) : RecyclerView.ViewHolder(binding.root)
+
+    class SingleChoiceAdapter(
         private val options: List<ChoiceOption>,
         private var selected: Int,
         private val onSelect: (Int) -> Unit,
@@ -142,15 +206,13 @@ class PlayerSidePanel(
             o.optionSelectedMark.isVisible = false
             o.optionRadio.isChecked = on
 
-            val selectedFill = if (on) {
-                MaterialColors.getColor(view, com.google.android.material.R.attr.colorSecondaryContainer)
-            } else null
-            val onFill = if (on) {
-                MaterialColors.getColor(view, com.google.android.material.R.attr.colorOnSecondaryContainer)
-            } else {
-                MaterialColors.getColor(view, com.google.android.material.R.attr.colorOnSurface)
-            }
+            val selectedFill = if (on) android.graphics.Color.parseColor("#26FFFFFF") else android.graphics.Color.TRANSPARENT
+            val onFill = if (on) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#E6FFFFFF")
             o.optionLabel.setTextColor(onFill)
+            o.optionDetail.setTextColor(android.graphics.Color.parseColor("#B3FFFFFF"))
+            o.optionRadio.buttonTintList = android.content.res.ColorStateList.valueOf(
+                if (on) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#80FFFFFF")
+            )
 
             SettingsCards.apply(
                 view,

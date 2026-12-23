@@ -1,6 +1,8 @@
 package ani.dantotsu.media.anime
 
 import android.annotation.SuppressLint
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -30,6 +32,24 @@ import java.util.Locale
  */
 class TrackGroupDialogFragment : BottomSheetDialogFragment() {
 
+    override fun dismiss() {
+        val player = activity as? PlayerActivity
+        if (player != null && player.isSidePanelOpen) {
+            player.closeSidePanel()
+        } else {
+            super.dismiss()
+        }
+    }
+
+    override fun dismissAllowingStateLoss() {
+        val player = activity as? PlayerActivity
+        if (player != null && player.isSidePanelOpen) {
+            player.closeSidePanel()
+        } else {
+            super.dismissAllowingStateLoss()
+        }
+    }
+
     private val instance: PlayerActivity? get() = activity as? PlayerActivity
     private val type: TrackType
         get() = TrackType.valueOf(requireArguments().getString(ARG_TYPE, TrackType.AUDIO.name))
@@ -55,6 +75,9 @@ class TrackGroupDialogFragment : BottomSheetDialogFragment() {
         return binding.root
     }
 
+    private fun isInSidePanel(): Boolean =
+        id == R.id.sidePanelContent || (view?.parent as? View)?.id == R.id.sidePanelContent
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val player = instance
@@ -67,6 +90,14 @@ class TrackGroupDialogFragment : BottomSheetDialogFragment() {
         if (tracks.isEmpty()) {
             dismissAllowingStateLoss()
             return
+        }
+
+        val inSidePanel = isInSidePanel()
+        if (inSidePanel) {
+            binding.root.background = null
+            binding.root.backgroundTintList = null
+            binding.trackGroupHandle.isVisible = false
+            binding.selectionTitle.isVisible = false
         }
 
         if (type == TrackType.AUDIO) {
@@ -107,6 +138,18 @@ class TrackGroupDialogFragment : BottomSheetDialogFragment() {
             position: Int,
             selected: Boolean,
         ) {
+            if (isInSidePanel()) {
+                itemBinding.trackOptionCard.setCardBackgroundColor(
+                    if (selected) Color.parseColor("#26FFFFFF") else Color.TRANSPARENT
+                )
+                itemBinding.trackOptionCard.strokeWidth = 0
+                itemBinding.subtitleTitle.setTextColor(
+                    if (selected) Color.WHITE else Color.parseColor("#E6FFFFFF")
+                )
+                itemBinding.trackSelectedCheck.imageTintList = ColorStateList.valueOf(Color.WHITE)
+                itemBinding.trackSelectedCheck.isVisible = selected
+                return
+            }
             val outer = 20f.px.toFloat()
             val inner = 6f.px.toFloat()
             val isFirst = position == 0
