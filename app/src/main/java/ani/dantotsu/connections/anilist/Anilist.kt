@@ -84,7 +84,9 @@ object Anilist {
     private var lastRateLimitSnackMs: Long = 0L
 
     var initialized = false
-    var adult: Boolean = false
+    var adult: Boolean
+        get() = PrefManager.getVal(PrefName.AdultOnly)
+        set(_) {}
     var titleLanguage: String? = null
     var staffNameLanguage: String? = null
     var airingNotifications: Boolean = false

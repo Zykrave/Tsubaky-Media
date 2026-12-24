@@ -134,7 +134,7 @@ class AnilistQueries {
         Anilist.avatar = user.avatar?.medium
         Anilist.episodesWatched = user.statistics?.anime?.episodesWatched
         Anilist.chapterRead = user.statistics?.manga?.chaptersRead
-        Anilist.adult = user.options?.displayAdultContent ?: false
+        Anilist.adult = getPreference(PrefName.AdultOnly)
         val anilistCount = user.unreadNotificationCount ?: 0
         val userCount = PrefManager.getVal<Int>(PrefName.UnreadUserNotifications)
         val mediaCount = PrefManager.getVal<Int>(PrefName.UnreadMediaNotifications)
@@ -665,12 +665,12 @@ class AnilistQueries {
             PrefManager.getVal(PrefName.HomeLayout)
         )
         if (toShow.getOrNull(HomeLayoutDefaults.SOCIAL_FEEDS) != true) return arrayListOf()
+        val myQuery = myStatus()
+        if (Anilist.token == null || Anilist.userid == null || myQuery.isEmpty()) return arrayListOf()
         if (!forceRefresh) {
             loadUserStatusCache()?.let { return sortUserStatusList(it) }
         }
-        // Merge following (Page1, Page2) and own activities (MyActivities) into one GraphQL
-        // request to cut Home startup / refresh traffic in half.
-        val combinedQuery = """{Page1:${status(1)} Page2:${status(2)} ${myStatus()}}"""
+        val combinedQuery = """{$myQuery}"""
         val response = executeQuery<Query.HomePageMedia>(
             combinedQuery,
             force = false,
@@ -682,8 +682,6 @@ class AnilistQueries {
         )
 
         val pages = mutableListOf<List<Activity>>()
-        response?.data?.page1?.activities?.let { pages.add(it) }
-        response?.data?.page2?.activities?.let { pages.add(it) }
         response?.data?.myActivities?.activities?.let { pages.add(it) }
 
         if (pages.isEmpty() && response == null) {
@@ -836,6 +834,8 @@ class AnilistQueries {
         ) ?: return null
         val cacheExpired = System.currentTimeMillis() - cached.cachedAt > 15 * 60 * 1000L
         if (cacheExpired) return null
+        val uid = Anilist.userid ?: return null
+        if (cached.users.any { it.id != uid }) return null
         return ArrayList(cached.users)
     }
 
@@ -2117,7 +2117,7 @@ class AnilistQueries {
             type == "MANGA" && !getPreference(PrefName.IncludeMangaList) -> "onList:false"
             else -> ""
         }
-        val isAdult = if (getPreference(PrefName.AdultOnly)) "isAdult:true" else ""
+        val isAdult = if (getPreference(PrefName.AdultOnly)) "isAdult:true" else "isAdult:false"
         val formatFilter = format?.let { "format:$it, " } ?: ""
         val countryFilter = country?.let { "countryOfOrigin:$it, " } ?: ""
 
@@ -2137,7 +2137,7 @@ class AnilistQueries {
     private fun queryAnimeList(onList: Boolean = true): String {
         val (season, year) = Anilist.currentSeasons[1]
         val includeList = if (!onList) "onList:false" else ""
-        val isAdult = if (getPreference(PrefName.AdultOnly)) "isAdult:true" else ""
+        val isAdult = if (getPreference(PrefName.AdultOnly)) "isAdult:true" else "isAdult:false"
         return buildString {
             append(
                 """{recentUpdates:${recentAnimeUpdates(1)} trendingMovies:${
@@ -2158,7 +2158,7 @@ class AnilistQueries {
 
     private fun queryMangaList(onList: Boolean = true): String {
         val includeList = if (!onList) "onList:false" else ""
-        val isAdult = if (getPreference(PrefName.AdultOnly)) "isAdult:true" else ""
+        val isAdult = if (getPreference(PrefName.AdultOnly)) "isAdult:true" else "isAdult:false"
         return buildString {
             append(
                 """{trendingManga:${
@@ -2226,7 +2226,7 @@ class AnilistQueries {
                     val shouldAdd = when {
                         !listOnly && adultOnly && it.isAdult == true -> true
                         !listOnly && !adultOnly && it.countryOfOrigin == "JP" && it.isAdult == false -> true
-                        listOnly && it.mediaListEntry != null -> true
+                        listOnly && it.mediaListEntry != null && (adultOnly || it.isAdult == false) -> true
                         else -> false
                     }
                     if (shouldAdd) {

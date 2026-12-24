@@ -48,15 +48,13 @@ internal open class AvailableExtensionPagingSource<T : Any, I>(
         val position = params.key ?: 0
         val installedPkgs = installedExtensions.map(installedPkgName).toSet()
         val available = availableExtensions.filterNot { meta.pkgName(it) in installedPkgs }
-        val isNsfwEnabled: Boolean = PrefManager.getVal(PrefName.AdultOnly)
         val filtered = if (searchQuery.isEmpty()) {
             available
         } else {
             available.filter { meta.name(it).contains(searchQuery, ignoreCase = true) }
         }
         val lang: String = PrefManager.getVal(PrefName.LangSort)
-        val langFiltered = if (lang != "all") filtered.filter { meta.lang(it) == lang } else filtered
-        val finalList = if (isNsfwEnabled) langFiltered else langFiltered.filterNot(meta.isNsfw)
+        val finalList = if (lang != "all") filtered.filter { meta.lang(it) == lang } else filtered
         return try {
             val sublist = finalList.subList(
                 fromIndex = position,
