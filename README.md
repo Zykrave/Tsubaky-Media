@@ -10,6 +10,8 @@
   </p>
 </div>
 
+<h1 align="center">This project supports Palestine 🇵🇸</h1>
+
 # Tsubaky: AniList and MAL tracking client
 
 **Tsubaky** is a fork of Editotsu, built on [Dantotsu](https://github.com/rebelonion/Dantotsu).
