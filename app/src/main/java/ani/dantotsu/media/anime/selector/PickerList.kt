@@ -446,9 +446,9 @@ object AudioKindFilter {
 
     /**
      * Initial audio chip when the user has not chosen one manually.
-     * Existing best match (remembered exact/family or single extension-preferred)
-     * takes priority; otherwise selects DUB/SUB from [preferDub] when available,
-     * falling back to null (All) so DUAL and unknown entries remain accessible.
+     * Selects DUB/SUB from [preferDub] when available; falls back to
+     * [bestIndex]'s kind only when the preferred kind has no entries,
+     * otherwise null (All).
      */
     fun initialFilter(
         entries: List<PickerEntry>,
@@ -456,9 +456,10 @@ object AudioKindFilter {
         preferDub: Boolean,
     ): AudioKind? {
         if (!shouldShow(entries)) return null
-        if (bestIndex >= 0) return entries.getOrNull(bestIndex)?.audioKind
+        val available = kinds(entries)
         val preferred = if (preferDub) AudioKind.DUB else AudioKind.SUB
-        return preferred.takeIf { it in kinds(entries) }
+        if (preferred in available) return preferred
+        return if (bestIndex >= 0) entries.getOrNull(bestIndex)?.audioKind else null
     }
 
     /** Null selection = All. Entries with an unknown kind appear only under All. */

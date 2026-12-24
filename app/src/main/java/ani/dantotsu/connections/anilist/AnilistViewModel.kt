@@ -1036,39 +1036,47 @@ class AnilistSearch : ViewModel() {
             mixedResult.postIfLatest(SearchType.ALL, requestId, MixedSearchResults(search = null))
             return
         }
+        val includeAnime = PrefManager.getVal<Boolean>(PrefName.SearchIncludeAnime)
+        val includeManga = PrefManager.getVal<Boolean>(PrefName.SearchIncludeManga)
+        val includeCharacters = PrefManager.getVal<Boolean>(PrefName.SearchIncludeCharacters)
+        val includeStaff = PrefManager.getVal<Boolean>(PrefName.SearchIncludeStaff)
+        val includeStudios = PrefManager.getVal<Boolean>(PrefName.SearchIncludeStudios)
+        val includeUsers = PrefManager.getVal<Boolean>(PrefName.SearchIncludeUsers)
+        val allowAdult = PrefManager.getVal<Boolean>(PrefName.AdultOnly)
+
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
             val result = coroutineScope {
-                val animeJob = async {
+                val animeJob = if (includeAnime) async {
                     tryWithSuspend {
-                        MAL.jikan.search(query = search, endpoint = "anime", page = 1, sfw = true)
+                        MAL.jikan.search(query = search, endpoint = "anime", page = 1, sfw = !allowAdult)
                             ?.data?.take(8)?.map { Media(it, true) }
                     }.orEmpty()
-                }
-                val mangaJob = async {
+                } else null
+                val mangaJob = if (includeManga) async {
                     tryWithSuspend {
-                        MAL.jikan.search(query = search, endpoint = "manga", page = 1, sfw = true)
+                        MAL.jikan.search(query = search, endpoint = "manga", page = 1, sfw = !allowAdult)
                             ?.data?.take(8)?.map { Media(it, false) }
                     }.orEmpty()
-                }
-                val charJob = async {
+                } else null
+                val charJob = if (includeCharacters) async {
                     tryWithSuspend {
                         MAL.jikan.searchCharacters(search, 1)?.data?.take(4)
                             ?.map { Character(it.malId, it.name, it.images?.jpg?.imageUrl, null, "", false) }
                     }.orEmpty()
-                }
-                val staffJob = async {
+                } else null
+                val staffJob = if (includeStaff) async {
                     tryWithSuspend {
                         MAL.jikan.searchStaff(search, 1)?.data?.take(4)
                             ?.map { Author(it.malId, it.name ?: "", it.images?.jpg?.imageUrl, "STAFF") }
                     }.orEmpty()
-                }
-                val studioJob = async {
+                } else null
+                val studioJob = if (includeStudios) async {
                     tryWithSuspend {
                         MAL.jikan.searchStudios(search, 1)?.data?.take(4)
                             ?.map { Studio(it.malId.toString(), it.name ?: "", false, it.favorites ?: 0, it.images?.jpg?.imageUrl) }
                     }.orEmpty()
-                }
-                val userJob = async {
+                } else null
+                val userJob = if (includeUsers) async {
                     tryWithSuspend {
                         MAL.jikan.searchUsers(search, 1)?.data?.take(4)?.map {
                             User(
@@ -1079,21 +1087,34 @@ class AnilistSearch : ViewModel() {
                             )
                         }
                     }.orEmpty()
-                }
+                } else null
                 MixedSearchResults(
                     search = search,
-                    anime = animeJob.await().toMutableList(),
-                    manga = mangaJob.await().toMutableList(),
-                    characters = charJob.await().toMutableList(),
-                    staff = staffJob.await().toMutableList(),
-                    studios = studioJob.await().toMutableList(),
-                    users = userJob.await().toMutableList(),
+                    anime = animeJob?.await().orEmpty().toMutableList(),
+                    manga = mangaJob?.await().orEmpty().toMutableList(),
+                    characters = charJob?.await().orEmpty().toMutableList(),
+                    staff = staffJob?.await().orEmpty().toMutableList(),
+                    studios = studioJob?.await().orEmpty().toMutableList(),
+                    users = userJob?.await().orEmpty().toMutableList(),
                 )
             }
             mixedResult.postIfLatest(SearchType.ALL, requestId, result)
             return
         }
-        mixedResult.postIfLatest(SearchType.ALL, requestId, Anilist.query.searchAll(search, isAdult = false))
+        mixedResult.postIfLatest(
+            SearchType.ALL,
+            requestId,
+            Anilist.query.searchAll(
+                search = search,
+                isAdult = if (allowAdult) null else false,
+                includeAnime = includeAnime,
+                includeManga = includeManga,
+                includeCharacters = includeCharacters,
+                includeStaff = includeStaff,
+                includeStudios = includeStudios,
+                includeUsers = includeUsers,
+            ),
+        )
     }
 
     private suspend fun loadAniMangaSearch(r: AniMangaSearchResults, type: SearchType, requestId: Long) =

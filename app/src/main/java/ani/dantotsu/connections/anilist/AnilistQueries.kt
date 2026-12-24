@@ -1926,45 +1926,116 @@ class AnilistQueries {
         return null
     }
 
-    suspend fun searchAll(search: String?, isAdult: Boolean = false): MixedSearchResults? {
+    suspend fun searchAll(
+        search: String?,
+        isAdult: Boolean? = false,
+        includeAnime: Boolean = true,
+        includeManga: Boolean = true,
+        includeCharacters: Boolean = true,
+        includeStaff: Boolean = true,
+        includeStudios: Boolean = true,
+        includeUsers: Boolean = true,
+    ): MixedSearchResults? {
         if (search.isNullOrBlank()) return null
+        val isAdultArg = if (isAdult != null) ", isAdult: ${"$"}isAdult" else ""
+        val blocks = buildList {
+            if (includeAnime) {
+                add(
+                    """
+                    anime: Page(page: 1, perPage: 8) {
+                      media(type: ANIME, search: ${"$"}search$isAdultArg) {
+                        ${mixedMediaInformation()}
+                      }
+                    }
+                    """.trimIndent()
+                )
+            }
+            if (includeManga) {
+                add(
+                    """
+                    manga: Page(page: 1, perPage: 8) {
+                      media(type: MANGA, search: ${"$"}search$isAdultArg) {
+                        ${mixedMediaInformation()}
+                      }
+                    }
+                    """.trimIndent()
+                )
+            }
+            if (includeCharacters) {
+                add(
+                    """
+                    characters: Page(page: 1, perPage: 4) {
+                      characters(search: ${"$"}search) {
+                        ${mixedCharacterInformation()}
+                      }
+                    }
+                    """.trimIndent()
+                )
+            }
+            if (includeStaff) {
+                add(
+                    """
+                    staff: Page(page: 1, perPage: 4) {
+                      staff(search: ${"$"}search) {
+                        ${mixedStaffInformation()}
+                      }
+                    }
+                    """.trimIndent()
+                )
+            }
+            if (includeStudios) {
+                add(
+                    """
+                    studios: Page(page: 1, perPage: 4) {
+                      studios(search: ${"$"}search) {
+                        ${mixedStudioInformation()}
+                      }
+                    }
+                    """.trimIndent()
+                )
+            }
+            if (includeUsers) {
+                add(
+                    """
+                    users: Page(page: 1, perPage: 4) {
+                      users(search: ${"$"}search) {
+                        ${mixedUserInformation()}
+                      }
+                    }
+                    """.trimIndent()
+                )
+            }
+        }
+        if (blocks.isEmpty()) return MixedSearchResults(search = search)
+
         val escaped = search.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
+        val needsIsAdult = isAdult != null && (includeAnime || includeManga)
+        val header = if (needsIsAdult) {
+            "query (${"$"}search: String, ${"$"}isAdult: Boolean = false)"
+        } else {
+            "query (${"$"}search: String)"
+        }
         val query = """
-            query (${"$"}search: String, ${"$"}isAdult: Boolean = false) {
-              anime: Page(page: 1, perPage: 8) {
-                media(type: ANIME, search: ${"$"}search, isAdult: ${"$"}isAdult) {
-                  ${standardMediaInformation()}
-                }
-              }
-              manga: Page(page: 1, perPage: 8) {
-                media(type: MANGA, search: ${"$"}search, isAdult: ${"$"}isAdult) {
-                  ${standardMediaInformation()}
-                }
-              }
-              characters: Page(page: 1, perPage: 4) {
-                characters(search: ${"$"}search) {
-                  ${characterInformation(false)}
-                }
-              }
-              staff: Page(page: 1, perPage: 4) {
-                staff(search: ${"$"}search) {
-                  ${staffInformation(1, 1)}
-                }
-              }
-              studios: Page(page: 1, perPage: 4) {
-                studios(search: ${"$"}search) {
-                  ${studioInformation(1, 1)}
-                }
-              }
-              users: Page(page: 1, perPage: 4) {
-                users(search: ${"$"}search) {
-                  ${userInformation()}
-                }
-              }
+            $header {
+              ${blocks.joinToString("\n              ")}
             }
         """.prepare()
-        val variables = """{"search":"$escaped","isAdult":$isAdult}"""
-        val data = executeQuery<Query.MixedSearch>(query, variables, force = true)?.data ?: return null
+        val variables = if (needsIsAdult) {
+            """{"search":"$escaped","isAdult":$isAdult}"""
+        } else {
+            """{"search":"$escaped"}"""
+        }
+        // Keep force = true so logged-out users can search; responseCache keys on query+variables
+        // (OkHttp disk cache cannot cache GraphQL POST bodies by URL alone).
+        val data = executeQuery<Query.MixedSearch>(
+            query,
+            variables,
+            force = true,
+            cacheSpec = AnilistCacheSpec(
+                category = AnilistCacheCategory.SEARCH,
+                freshTtlMs = 2 * 60_000L,
+            ),
+        )?.data ?: return null
 
         val anime = data.anime?.media?.map { i ->
             Media(i).apply {

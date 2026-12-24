@@ -728,47 +728,57 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                 currentSeasonEpisode = seasonEpisode
 
                 val onlineSubs = mutableListOf<Any>()
-                if (imdbId != null) {
+                val onlineEnabled = PrefManager.getVal<Boolean>(PrefName.OnlineSubtitlesEnabled)
+                val enabledProviders = PrefManager.getVal<Set<String>>(PrefName.OnlineSubtitleProviders)
+                if (onlineEnabled && imdbId != null) {
                     // 1. Fetch Wyzie Subtitles
-                    try {
-                        val wyzieSubs = WyzieSubtitles.getWyzieSubtitles(imdbId, seasonEpisode.season, seasonEpisode.episode)
-                        onlineSubs.addAll(wyzieSubs)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
+                    if ("Wyzie" in enabledProviders) {
+                        try {
+                            val wyzieSubs = WyzieSubtitles.getWyzieSubtitles(imdbId, seasonEpisode.season, seasonEpisode.episode)
+                            onlineSubs.addAll(wyzieSubs)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
                     }
 
                     // 2. Fetch SubSource Subtitles (from AnymeX / CloudStream)
-                    try {
-                        val subSourceSubs = SubSourceSubtitles.getSubtitles(imdbId, targetEpisodeNum, seasonEpisode.season)
-                        onlineSubs.addAll(subSourceSubs)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
+                    if ("SubSource" in enabledProviders) {
+                        try {
+                            val subSourceSubs = SubSourceSubtitles.getSubtitles(imdbId, targetEpisodeNum, seasonEpisode.season)
+                            onlineSubs.addAll(subSourceSubs)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
                     }
 
                     // 3. Fetch OpenSubtitles REST API (from CloudStream)
-                    try {
-                        val openSubRest = OpenSubtitlesRestApi.search(imdbId, targetEpisodeNum, seasonEpisode.season, queryText)
-                        onlineSubs.addAll(openSubRest)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
+                    if ("OpenSubtitles" in enabledProviders) {
+                        try {
+                            val openSubRest = OpenSubtitlesRestApi.search(imdbId, targetEpisodeNum, seasonEpisode.season, queryText)
+                            onlineSubs.addAll(openSubRest)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
                     }
 
                     // 4. Fetch Stremio / OpenSubtitles (filter out mismatched S1E1 files)
-                    try {
-                        val fetchedStremio = StremioSubtitles.getSubtitles(media, seasonEpisode.season, seasonEpisode.episode)
-                        val existingUrls = onlineSubs.mapNotNull {
-                            when (it) {
-                                is WyzieSub -> it.url
-                                is StremioSub -> it.url
-                                else -> null
+                    if ("Stremio" in enabledProviders) {
+                        try {
+                            val fetchedStremio = StremioSubtitles.getSubtitles(media, seasonEpisode.season, seasonEpisode.episode)
+                            val existingUrls = onlineSubs.mapNotNull {
+                                when (it) {
+                                    is WyzieSub -> it.url
+                                    is StremioSub -> it.url
+                                    else -> null
+                                }
+                            }.toSet()
+                            val uniqueStremio = fetchedStremio.filter { sub ->
+                                sub.url !in existingUrls && (!sub.id.contains(":1:1") || targetEpisodeNum == 1)
                             }
-                        }.toSet()
-                        val uniqueStremio = fetchedStremio.filter { sub ->
-                            sub.url !in existingUrls && (!sub.id.contains(":1:1") || targetEpisodeNum == 1)
+                            onlineSubs.addAll(uniqueStremio)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
                         }
-                        onlineSubs.addAll(uniqueStremio)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
                     }
                 }
 

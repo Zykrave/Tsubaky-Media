@@ -103,6 +103,18 @@ class SearchFragment : Fragment(), SearchHost {
     private var state: Parcelable? = null
     private var genresPendingLoad = false
     private var pendingFocus = false
+    private var lastSearchCategoriesMask: Int? = null
+
+    private fun searchCategoriesMask(): Int {
+        var mask = 0
+        if (PrefManager.getVal(PrefName.SearchIncludeAnime)) mask = mask or 1
+        if (PrefManager.getVal(PrefName.SearchIncludeManga)) mask = mask or 2
+        if (PrefManager.getVal(PrefName.SearchIncludeCharacters)) mask = mask or 4
+        if (PrefManager.getVal(PrefName.SearchIncludeStaff)) mask = mask or 8
+        if (PrefManager.getVal(PrefName.SearchIncludeStudios)) mask = mask or 16
+        if (PrefManager.getVal(PrefName.SearchIncludeUsers)) mask = mask or 32
+        return mask
+    }
 
     /** Standalone search that started on All goes back to All first; its results are still there. */
     private val backToAll = object : OnBackPressedCallback(false) {
@@ -219,6 +231,7 @@ class SearchFragment : Fragment(), SearchHost {
                         autoSearch = q.isNotBlank(),
                     )
                 }
+                lastSearchCategoriesMask = searchCategoriesMask()
                 mixedAdaptor.submit(model.mixedSearchResults)
             }
 
@@ -231,7 +244,7 @@ class SearchFragment : Fragment(), SearchHost {
                     model.notSet = false
                     model.aniMangaSearchResults = AniMangaSearchResults(
                         currentArgs.getString("type") ?: "ANIME",
-                        isAdult = if (Anilist.adult) currentArgs.getBoolean(
+                        isAdult = if (PrefManager.getVal<Boolean>(PrefName.AdultOnly)) currentArgs.getBoolean(
                             "hentai",
                             false
                         ) else false,
@@ -442,7 +455,8 @@ class SearchFragment : Fragment(), SearchHost {
                 users.addAll(it.users)
             }
             mixedAdaptor.submit(model.mixedSearchResults)
-            finishEmission(model.mixedSearchResults.totalCount(), hasNextPage = false)
+            val visibleCount = if (mixedAdaptor.itemCount > 0) model.mixedSearchResults.totalCount() else 0
+            finishEmission(visibleCount, hasNextPage = false)
         }
 
         model.getSearch<AniMangaSearchResults>(SearchType.ANIME).observe(viewLifecycleOwner) {
@@ -1004,6 +1018,18 @@ class SearchFragment : Fragment(), SearchHost {
     override fun onResume() {
         super.onResume()
         _binding?.searchRecyclerView?.layoutManager?.onRestoreInstanceState(state)
+        if (searchType == SearchType.ALL && this::mixedAdaptor.isInitialized) {
+            val currentMask = searchCategoriesMask()
+            if (lastSearchCategoriesMask != null && lastSearchCategoriesMask != currentMask) {
+                lastSearchCategoriesMask = currentMask
+                mixedAdaptor.submit(model.mixedSearchResults)
+                if (uiState != UiState.IDLE && this::headerAdaptor.isInitialized && headerAdaptor.currentQuery().isNotBlank()) {
+                    search(0L)
+                } else if (uiState == UiState.RESULTS && mixedAdaptor.itemCount == 0) {
+                    renderState(UiState.EMPTY)
+                }
+            }
+        }
         if (genresPendingLoad) startGenreLoad()
         if (pendingFocus) focusSearchInput()
     }

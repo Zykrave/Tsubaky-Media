@@ -16,7 +16,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import ani.dantotsu.others.NeighbourSwipe
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.R
-import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.anilist.AniMangaSearchResults
 import ani.dantotsu.connections.anilist.AnilistSearch.SearchType
 import ani.dantotsu.databinding.ActivitySearchBinding
@@ -139,8 +138,8 @@ abstract class HeaderInterface(protected val binding: ActivitySearchBinding) {
         val kept = binding.searchGenreList.adapter as? GenreAdapter
         val adapter = kept ?: GenreAdapter("ANIME", big = true)
         adapter.onPick = onPick
-        // the adult genre only for accounts that show adult content
-        fun shown(genre: String) = Anilist.adult || !genre.equals("hentai", true)
+        // the adult genre only when adult content is enabled
+        fun shown(genre: String) = PrefManager.getVal<Boolean>(PrefName.AdultOnly) || !genre.equals("hentai", true)
         val known = host.loadGenres { pair ->
             if (shown(pair.first)) {
                 adapter.addGenre(pair)

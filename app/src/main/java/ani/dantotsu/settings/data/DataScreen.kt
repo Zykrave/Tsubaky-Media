@@ -237,9 +237,6 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
                 onClick = { host, _ -> showAppLockDialog(host) }),
             switchRow(PrefName.HidePrivate, R.string.hide_private, R.string.hide_private_desc,
                 R.drawable.ic_round_remove_red_eye_24, onChange = { _, _ -> MainActivity.accountChanged() }),
-            switchRow(PrefName.AdultOnly, R.string.adult_only_content, R.string.adult_only_content_desc,
-                R.drawable.ic_round_nsfw_24, visible = { Anilist.adult },
-                onChange = { _, _ -> MainActivity.accountChanged() }),
         )),
     )
 

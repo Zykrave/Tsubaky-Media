@@ -10,7 +10,7 @@ data class Selected(
     //var source: String = "",
     var sourceIndex: Int = 0,
     var langIndex: Int = 0,
-    var preferDub: Boolean = false,
+    var preferDub: Boolean? = null,
     var server: String? = null,
     var video: Int = 0,
     var latest: Float = 0f,

@@ -378,6 +378,25 @@ class PlayerGestureManager(
             }
 
             val volumeMax = audioManager.getStreamMaxVolume(STREAM_MUSIC)
+            fun maxVolumeSliderValue(): Float {
+                val boostCap = PrefManager.getVal<Int>(PrefName.VolumeBoostCap).coerceIn(0, 100)
+                return 10f + (boostCap / 10f)
+            }
+            fun syncVolumeSliderBounds(): Float {
+                val maxSliderVal = maxVolumeSliderValue()
+                if (exoVolume.value > maxSliderVal) {
+                    exoVolume.value = maxSliderVal
+                    if (maxSliderVal <= 10f) {
+                        getEngine()?.setSoftwareVolume(100.0)
+                    }
+                }
+                if (exoVolume.valueTo != maxSliderVal) {
+                    exoVolume.valueTo = maxSliderVal
+                }
+                return maxSliderVal
+            }
+
+            syncVolumeSliderBounds()
             exoVolume.value = if (volumeMax > 0) {
                 (audioManager.getStreamVolume(STREAM_MUSIC).toFloat() / volumeMax * 10f)
                     .takeIf { it.isFinite() }?.coerceIn(0f, 10f) ?: 0f
@@ -386,8 +405,17 @@ class PlayerGestureManager(
             }
 
             exoVolume.addOnChangeListener { _, value, _ ->
-                val volume = ((value.takeIf { !it.isNaN() } ?: 0f) / 10 * volumeMax).roundToInt()
-                audioManager.setStreamVolume(STREAM_MUSIC, volume, 0)
+                val boostCap = PrefManager.getVal<Int>(PrefName.VolumeBoostCap).coerceIn(0, 100)
+                val safeValue = value.takeIf { !it.isNaN() } ?: 0f
+                if (safeValue <= 10f) {
+                    val volume = (safeValue / 10f * volumeMax).roundToInt()
+                    audioManager.setStreamVolume(STREAM_MUSIC, volume, 0)
+                    getEngine()?.setSoftwareVolume(100.0)
+                } else {
+                    audioManager.setStreamVolume(STREAM_MUSIC, volumeMax, 0)
+                    val mpvPercent = (safeValue * 10f).toDouble().coerceAtMost(100.0 + boostCap)
+                    getEngine()?.setSoftwareVolume(mpvPercent)
+                }
                 volumeHide()
             }
 
@@ -444,7 +472,8 @@ class PlayerGestureManager(
                         override fun onScrollYClick(y: Float) {
                             if (!isLocked && PrefManager.getVal(PrefName.Gestures)) {
                                 val minVal = if (slider === exoBrightness) -5f else 0f
-                                slider.value = clamp(slider.value + y / 100, minVal, 10f)
+                                val maxVal = if (slider === exoVolume) syncVolumeSliderBounds() else 10f
+                                slider.value = clamp(slider.value + y / 100, minVal, maxVal)
                                 container.alpha = 1f
                                 if (container.visibility != View.VISIBLE) {
                                     container.visibility = View.VISIBLE

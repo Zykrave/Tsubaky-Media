@@ -64,6 +64,7 @@ class PlayerManager(
         mimeType: String? = null,
         preferredSubLang: String? = null,
         fallbackSubLang: String? = null,
+        preferDub: Boolean = false,
         embedUrl: String? = null,
         audioTracks: List<eu.kanade.tachiyomi.animesource.model.Track> = emptyList(),
         // Beta03: validated extension mpv per-file options for this extractor.
@@ -152,6 +153,7 @@ class PlayerManager(
             externalAudioTracks = externalAudios,
             preferredSubLang = preferredSubLang,
             fallbackSubLang = fallbackSubLang,
+            preferDub = preferDub,
             sourceClass = sourceClass,
             // Beta03: validated extension mpv per-file options.
             extraMpvOptions = mpvFileOptions,
@@ -169,14 +171,15 @@ class PlayerManager(
         listener: PlaybackListener,
         // MAX MERGE M4B DRM: true creates the narrow Media3 DRM backend
         // instead of MPV. Caller decides via DrmBackendPolicy.selectBackend.
-        preferDrmBackend: Boolean = false
+        preferDrmBackend: Boolean = false,
+        preferDub: Boolean = false
     ): PlaybackEngine {
         releasePlayer()
 
         val engine: PlaybackEngine = if (preferDrmBackend) {
             Media3DrmPlaybackEngine(activity)
         } else {
-            MpvPlaybackEngine(activity)
+            MpvPlaybackEngine(activity, initialPreferDub = preferDub)
         }
         this.playbackEngine = engine
 

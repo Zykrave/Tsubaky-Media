@@ -31,7 +31,6 @@ class SubscriptionHelper {
                 PrefManager.getNullableCustomVal("Selected-${mediaId}", null, Selected::class.java)
                     ?: Selected().let {
                         it.sourceIndex = 0
-                        it.preferDub = PrefManager.getVal(PrefName.SettingsPreferDub)
                         it
                     }
             return data
@@ -173,7 +172,7 @@ class SubscriptionHelper {
                 saveSelected(id, selected)
             }
             val parser = sources[selected.sourceIndex]
-            parser.selectDub = selected.preferDub
+            parser.selectDub = selected.preferDub ?: PrefManager.getVal(PrefName.SettingsPreferDub)
             return parser
         }
 
@@ -357,7 +356,6 @@ class SubscriptionHelper {
                         val selected = Selected().apply {
                             sourceIndex = media.selected?.sourceIndex ?: 0
                             preferDub = media.selected?.preferDub
-                                ?: PrefManager.getVal(PrefName.SettingsPreferDub)
                             latest = media.selected?.latest ?: 0f
                         }
                         saveSelected(media.id, selected)
