@@ -29,14 +29,16 @@ object OpenSubtitlesRestApi {
         return withContext(Dispatchers.IO) {
             try {
                 val cleanImdb = imdbId.removePrefix("tt")
+                val languages = OnlineSubtitleLanguages.forOpenSubtitlesRest()
+                val langParam = if (languages.isNotBlank()) "&languages=$languages" else ""
                 val urls = mutableListOf<String>()
 
-                urls.add("$HOST/subtitles?imdb_id=$cleanImdb&episode_number=$episode")
+                urls.add("$HOST/subtitles?imdb_id=$cleanImdb&episode_number=$episode$langParam")
                 if (season != null && season > 1) {
-                    urls.add("$HOST/subtitles?imdb_id=$cleanImdb&season_number=$season&episode_number=$episode")
+                    urls.add("$HOST/subtitles?imdb_id=$cleanImdb&season_number=$season&episode_number=$episode$langParam")
                 }
                 if (!queryText.isNullOrBlank()) {
-                    urls.add("$HOST/subtitles?query=${java.net.URLEncoder.encode(queryText, "UTF-8")}&episode_number=$episode")
+                    urls.add("$HOST/subtitles?query=${java.net.URLEncoder.encode(queryText, "UTF-8")}&episode_number=$episode$langParam")
                 }
 
                 val results = mutableListOf<OpenSubRestItem>()

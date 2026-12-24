@@ -48,7 +48,7 @@ internal open class AvailableExtensionPagingSource<T : Any, I>(
         val position = params.key ?: 0
         val installedPkgs = installedExtensions.map(installedPkgName).toSet()
         val available = availableExtensions.filterNot { meta.pkgName(it) in installedPkgs }
-        val isNsfwEnabled: Boolean = PrefManager.getVal(PrefName.NSFWExtension)
+        val isNsfwEnabled: Boolean = PrefManager.getVal(PrefName.AdultOnly)
         val filtered = if (searchQuery.isEmpty()) {
             available
         } else {

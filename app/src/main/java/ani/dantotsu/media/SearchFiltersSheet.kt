@@ -83,7 +83,7 @@ object SearchFiltersSheet {
         if (context is Activity && (context.isFinishing || context.isDestroyed)) return null
         val anime = type == SearchType.ANIME
         val signedIn = Anilist.userid != null
-        val adultEnabled = Anilist.adult
+        val adultEnabled = PrefManager.getVal<Boolean>(PrefName.AdultOnly)
         val initialSnapshot = SearchFilterPolicy.FilterSnapshot.from(filters)
         var committed = false
 
@@ -339,7 +339,7 @@ object SearchFiltersSheet {
         onChanged: () -> Unit,
     ): BottomSheetDialog? {
         if (context is Activity && (context.isFinishing || context.isDestroyed)) return null
-        val adultEnabled = Anilist.adult
+        val adultEnabled = PrefManager.getVal<Boolean>(PrefName.AdultOnly)
         val dialog = BottomSheetDialog(context)
         val inflater = LayoutInflater.from(context)
         val b = SheetSearchFiltersBinding.inflate(inflater)

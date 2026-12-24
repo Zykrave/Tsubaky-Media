@@ -51,6 +51,7 @@ object StremioSubtitles {
             // 2. Try OpenSubtitles (Stremio) if enabled
             if (providers.contains("Stremio")) {
                 Logger.log("StremioSubtitles: Fetching OpenSubtitles for S${season}:E${episode}...")
+                val selectedCodes = OnlineSubtitleLanguages.codes()
                 try {
                     val imdbId = media.idIMDB
                     if (imdbId != null) {
@@ -75,7 +76,9 @@ object StremioSubtitles {
                                         val data = Mapper.json.decodeFromString<StremioResponse>(text)
                                         val existingUrls = allSubs.map { it.url }.toSet()
                                         val newSubs = data.subtitles.filter { sub ->
-                                            sub.url !in existingUrls && (!sub.id.contains(":1:1") || episode == 1)
+                                            sub.url !in existingUrls &&
+                                                (!sub.id.contains(":1:1") || episode == 1) &&
+                                                OnlineSubtitleLanguages.matches(sub.lang, selectedCodes)
                                         }
                                         allSubs.addAll(newSubs)
                                     }

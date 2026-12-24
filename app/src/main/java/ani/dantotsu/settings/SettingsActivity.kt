@@ -17,7 +17,9 @@ import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import ani.dantotsu.BuildConfig
+import ani.dantotsu.MainActivity
 import ani.dantotsu.R
+import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.copyToClipboard
 import ani.dantotsu.databinding.ActivitySettingsBinding
 import ani.dantotsu.initActivity
@@ -39,6 +41,7 @@ import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.screens.NotificationsScreen
 import ani.dantotsu.settings.screens.PlayerScreen
 import ani.dantotsu.settings.screens.ReaderScreen
+import ani.dantotsu.settings.screens.SearchScreen
 import ani.dantotsu.settings.screens.SourcesScreen
 import ani.dantotsu.settings.screens.TrackingScreen
 import ani.dantotsu.settings.saving.PrefName
@@ -48,6 +51,7 @@ import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.themes.followThemeStatusBarIcons
 import ani.dantotsu.toast
+import ani.dantotsu.util.customAlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,6 +67,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     lateinit var binding: ActivitySettingsBinding
     private var cursedCounter = 0
+    private var adultTapCount = 0
+    private var adultLastTapAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +80,29 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
         val context = this
         binding.apply {
+            settingsTitle.setOnClickListener {
+                val now = System.currentTimeMillis()
+                adultTapCount = if (now - adultLastTapAt <= 1500L) adultTapCount + 1 else 1
+                adultLastTapAt = now
+                if (adultTapCount >= 4) {
+                    adultTapCount = 0
+                    val enabled = PrefManager.getVal<Boolean>(PrefName.AdultOnly)
+                    val messageRes = if (enabled) R.string.turn_off_adult_content else R.string.turn_on_adult_content
+                    customAlertDialog().apply {
+                        setTitle(R.string.hentai_and_others)
+                        setMessage(messageRes)
+                        setPosButton(R.string.yes) {
+                            val next = !enabled
+                            PrefManager.setVal(PrefName.AdultOnly, next)
+                            Anilist.adult = next
+                            MainActivity.accountChanged()
+                            toast(if (next) R.string.adult_content_turned_on else R.string.adult_content_turned_off)
+                        }
+                        setNegButton(R.string.no) {}
+                        show()
+                    }
+                }
+            }
             settingsVersion.apply {
                 text = getString(R.string.version_current, BuildConfig.VERSION_NAME.substringBefore('+'))
 
@@ -268,7 +297,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private fun homeSections() = listOf(
         Section(R.string.settings_section_account, listOf(TrackingScreen, NotificationsScreen).map(::screenRow)),
         Section(R.string.settings_section_playback, listOf(PlayerScreen.preferredAudioLanguageRow())),
-        Section(R.string.settings_section_media_sources, listOf(PlayerScreen, ReaderScreen, SourcesScreen).map(::screenRow)),
+        Section(R.string.settings_section_media_sources, listOf(PlayerScreen, ReaderScreen, SourcesScreen, SearchScreen).map(::screenRow)),
         Section(R.string.app, listOf(AppearanceScreen, DataScreen, AboutScreen).map(::screenRow)),
     )
 

@@ -246,7 +246,7 @@ class SearchFilterChips(
             )
         }
 
-        if (f.isAdult && Anilist.adult) {
+        if (f.isAdult && PrefManager.getVal<Boolean>(PrefName.AdultOnly)) {
             activeChip(
                 text = activity.getString(R.string.adult),
                 onClear = {

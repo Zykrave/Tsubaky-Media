@@ -5,10 +5,14 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.anilist.AnilistSearch.SearchType
+import ani.dantotsu.openLinkInBrowser
 import ani.dantotsu.others.imagesearch.ImageSearchActivity
+import ani.dantotsu.settings.saving.PrefManager
+import ani.dantotsu.settings.saving.PrefName
 
 /**
  * Controller for mixed "All" search (Home) as well as character, staff, studio and user search:
@@ -38,7 +42,16 @@ class SupportingSearchAdapter(private val host: SearchHost, private val type: Se
         }
 
     private fun searchTitle(debounceMs: Long) {
-        val searchText = binding.searchBarText.text?.toString()?.takeIf { it.isNotEmpty() }
+        val raw = binding.searchBarText.text?.toString().orEmpty()
+        val normalized = raw.trim().lowercase()
+        val isEasterEgg = normalized.contains("hentai") || normalized.contains("overflow")
+        if (isEasterEgg && !PrefManager.getVal<Boolean>(PrefName.AdultOnly, false)) {
+            val intent = Intent(Intent.ACTION_VIEW, VERGIL_STATUS_URL.toUri())
+            runCatching { host.hostActivity.startActivity(intent) }
+                .onFailure { openLinkInBrowser(VERGIL_STATUS_URL) }
+            return
+        }
+        val searchText = raw.takeIf { it.isNotEmpty() }
         currentSearchText = searchText
         host.search(debounceMs)
     }
@@ -92,10 +105,11 @@ class SupportingSearchAdapter(private val host: SearchHost, private val type: Se
 
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
                 if (programmaticTextChange) return
-                if (s.toString().isBlank()) {
+                val trimmed = s.toString().trim()
+                if (trimmed.isEmpty()) {
                     currentSearchText = null
                     host.showIdle()
-                } else {
+                } else if (trimmed.length >= 2) {
                     searchTitle(debounceMs = 400L)
                 }
             }
@@ -119,5 +133,9 @@ class SupportingSearchAdapter(private val host: SearchHost, private val type: Se
 
         search = { debounceMs -> searchTitle(debounceMs) }
         requestFocus = Runnable { binding.searchBarText.requestFocus() }
+    }
+
+    companion object {
+        private const val VERGIL_STATUS_URL = "https://www.youtube.com/watch?v=GgJrEOo0QoA"
     }
 }

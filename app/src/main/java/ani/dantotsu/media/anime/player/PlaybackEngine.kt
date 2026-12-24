@@ -49,6 +49,8 @@ interface PlaybackEngine {
     fun addExternalSubtitle(uri: String, title: String?, language: String?, select: Boolean, explicitUserAction: Boolean = false)
     fun setSubtitleDelay(delayMs: Long) {}
     fun setAudioDelay(delayMs: Long) {}
+    /** Sets engine software volume percentage (0..100+ when volume boost is enabled). */
+    fun setSoftwareVolume(percent: Double) {}
     /**
      * HOLD4 B6: delay capability gate. MPV supports both; backends without a
      * real delay path override to false so the Sync UI can refuse to display

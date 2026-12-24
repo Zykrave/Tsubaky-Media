@@ -205,11 +205,6 @@ object AnilistScreen : SettingsScreen("anilist", R.string.anilist_settings, R.dr
                 m.updateSettings(airingNotifications = on)
                 Anilist.airingNotifications = on
             },
-            accountSwitch("anilist_adult", R.string.display_adult_content, R.string.display_adult_content_desc,
-                R.drawable.ic_round_nsfw_24, { Anilist.adult }) { m, on ->
-                m.updateSettings(displayAdultContent = on)
-                Anilist.adult = on
-            },
         )),
         Section(R.string.list_settings, listOf(
             accountChoice("anilist_score_format", R.string.selected_score_format, R.drawable.ic_round_star_24,

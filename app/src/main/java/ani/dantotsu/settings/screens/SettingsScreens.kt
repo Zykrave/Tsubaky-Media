@@ -13,6 +13,7 @@ object SettingsScreens {
         PlayerScreen,
         ReaderScreen,
         SourcesScreen,
+        SearchScreen,
         AppearanceScreen,
         DataScreen,
         AboutScreen,

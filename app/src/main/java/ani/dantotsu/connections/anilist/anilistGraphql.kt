@@ -274,6 +274,79 @@ mediaListEntry {
 }
 """.prepare()
 
+fun mixedMediaInformation() = """
+id
+idMal
+isAdult
+status(version: 2)
+chapters
+episodes
+nextAiringEpisode {
+  episode
+  airingAt
+}
+type
+meanScore
+favourites
+isFavourite
+format
+coverImage {
+  large
+}
+title {
+  english
+  romaji
+  userPreferred
+}
+""".prepare()
+
+fun mixedCharacterInformation() = """
+id
+name {
+  full
+}
+image {
+  medium
+  large
+}
+isFavourite
+""".prepare()
+
+fun mixedStaffInformation() = """
+id
+name {
+  userPreferred
+}
+image {
+  large
+}
+""".prepare()
+
+fun mixedStudioInformation() = """
+id
+name
+isFavourite
+favourites
+media(page: 1, sort: START_DATE_DESC, perPage: 1) {
+  edges {
+    node {
+      coverImage {
+        large
+      }
+    }
+  }
+}
+""".prepare()
+
+fun mixedUserInformation() = """
+id
+name
+avatar {
+  medium
+}
+bannerImage
+""".prepare()
+
 fun fullMediaInformation(id: Int) = """
 {
   Media(id: $id) {
