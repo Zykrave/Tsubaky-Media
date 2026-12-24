@@ -257,11 +257,30 @@ fun hasExplicitServer(
  * null when nothing is playable. Callers always consult the explicit
  * name hit first and never pass its result through here.
  */
+private val REGEX_DUB_TOKEN = Regex("""\bdub(?:bed)?\b""", RegexOption.IGNORE_CASE)
+private val REGEX_SUB_TOKEN = Regex("""\bsub(?:bed)?\b""", RegexOption.IGNORE_CASE)
+private val REGEX_DUAL_TOKEN = Regex("""\bdual[\s._-]*audio\b""", RegexOption.IGNORE_CASE)
+
+private fun extractorMatchesPreferDub(extractor: VideoExtractor, preferDub: Boolean): Boolean {
+    val name = extractor.server.name
+    if (REGEX_DUAL_TOKEN.containsMatchIn(name)) return false
+    val isDub = REGEX_DUB_TOKEN.containsMatchIn(name)
+    val isSub = REGEX_SUB_TOKEN.containsMatchIn(name)
+    return if (preferDub) isDub && !isSub else isSub && !isDub
+}
+
 fun preferredPlayableFallback(
     extractors: List<VideoExtractor>?,
-): VideoExtractor? =
-    extractors?.firstOrNull { it.isPreferred && it.videos.isNotEmpty() }
-        ?: extractors?.firstOrNull { it.videos.isNotEmpty() }
+    preferDub: Boolean? = null,
+): VideoExtractor? {
+    val playable = extractors?.filter { it.videos.isNotEmpty() }.orEmpty()
+    if (playable.isEmpty()) return null
+    if (preferDub != null) {
+        playable.firstOrNull { it.isPreferred && extractorMatchesPreferDub(it, preferDub) }?.let { return it }
+        playable.firstOrNull { extractorMatchesPreferDub(it, preferDub) }?.let { return it }
+    }
+    return playable.firstOrNull { it.isPreferred } ?: playable.firstOrNull()
+}
 
 enum class SubtitleType {
     VTT, ASS, SRT, UNKNOWN

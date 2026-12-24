@@ -2,14 +2,20 @@ package ani.dantotsu.others
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Application
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.os.Environment
+import android.provider.Settings
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.fragment.app.FragmentActivity
@@ -19,23 +25,31 @@ import ani.dantotsu.R
 import ani.dantotsu.buildMarkwon
 import ani.dantotsu.client
 import ani.dantotsu.currContext
-import ani.dantotsu.decodeBase64ToString
 import ani.dantotsu.logError
 import ani.dantotsu.openLinkInBrowser
+import ani.dantotsu.px
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.snackString
 import ani.dantotsu.toast
 import ani.dantotsu.tryWithSuspend
 import ani.dantotsu.util.Logger
+import ani.dantotsu.util.customAlertDialog
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.decodeFromJsonElement
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 object AppUpdater {
 
@@ -148,19 +162,30 @@ object AppUpdater {
                     }
                 }
                 setPositiveButton(activity.getString(R.string.lets_go)) {
+                    val sheet = this
+                    val activityRef = WeakReference(activity)
                     MainScope().launch(Dispatchers.IO) {
                         try {
                             val apkUrl = fetchApkUrl(repo, version)
-                            if (apkUrl != null) {
-                                activity.downloadUpdate(version, apkUrl)
-                            } else {
-                                openLinkInBrowser(releasePage(repo, decision.release))
+                            withContext(Dispatchers.Main) {
+                                sheet.dismiss()
+                                val live = activityRef.get()
+                                if (apkUrl != null && live != null && !live.isFinishing && !live.isDestroyed) {
+                                    live.downloadUpdate(version, apkUrl)
+                                } else if (apkUrl != null) {
+                                    activity.downloadUpdate(version, apkUrl)
+                                } else {
+                                    openLinkInBrowser(releasePage(repo, decision.release))
+                                }
                             }
                         } catch (e: Exception) {
                             logError(e)
+                            withContext(Dispatchers.Main) {
+                                sheet.dismiss()
+                                toast("Update failed: ${e.message ?: "Unknown error"}")
+                            }
                         }
                     }
-                    dismiss()
                 }
                 setNegativeButton(activity.getString(R.string.cope)) {
                     dismiss()
@@ -207,14 +232,127 @@ object AppUpdater {
     private fun releasePage(repo: String, release: AppUpdatePolicy.ReleaseInfo) =
         "https://github.com/$repo/releases/tag/${release.tag}"
 
+    private var permissionCallback: Application.ActivityLifecycleCallbacks? = null
+
+    private fun unregisterPermissionCallback(app: Application) {
+        permissionCallback?.let {
+            app.unregisterActivityLifecycleCallbacks(it)
+            permissionCallback = null
+        }
+    }
+
+    private class UpdateProgressUi(
+        val dialog: () -> AlertDialog?,
+        val progressBar: LinearProgressIndicator,
+        val percentText: TextView,
+        val sizeText: TextView,
+    ) {
+        fun update(downloaded: Long, total: Long) {
+            if (total > 0L) {
+                val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                if (progressBar.isIndeterminate) progressBar.isIndeterminate = false
+                progressBar.setProgressCompat(pct, true)
+                percentText.text = "$pct%"
+                sizeText.text = String.format(
+                    Locale.US,
+                    "%.1f / %.1f MB",
+                    downloaded / (1024f * 1024f),
+                    total / (1024f * 1024f),
+                )
+            } else {
+                progressBar.isIndeterminate = true
+                percentText.text = ""
+                sizeText.text = if (downloaded > 0L) {
+                    String.format(Locale.US, "%.1f MB", downloaded / (1024f * 1024f))
+                } else {
+                    "Preparing download…"
+                }
+            }
+        }
+
+        fun dismiss() {
+            runCatching { dialog()?.takeIf { it.isShowing }?.dismiss() }
+        }
+    }
+
+    private fun showProgressDialog(
+        activity: Activity,
+        version: String,
+        onCancel: () -> Unit,
+    ): UpdateProgressUi {
+        val density = activity.resources.displayMetrics.density
+        val padH = (20 * density).toInt()
+        val padV = (12 * density).toInt()
+
+        val progressBar = LinearProgressIndicator(activity).apply {
+            isIndeterminate = true
+            max = 100
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val sizeText = TextView(activity).apply {
+            text = "Preparing download…"
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val percentText = TextView(activity).apply {
+            text = ""
+            textSize = 13f
+        }
+        val labelRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (8 * density).toInt() }
+            addView(sizeText)
+            addView(percentText)
+        }
+        val container = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, padV, padH, padV)
+            addView(progressBar)
+            addView(labelRow)
+        }
+
+        var alertDialog: AlertDialog? = null
+        activity.customAlertDialog().apply {
+            setTitle("Downloading Tsubaky $version")
+            setCustomView(container)
+            setCancelable(false)
+            setNegButton(activity.getString(R.string.cancel)) {
+                onCancel()
+            }
+            attach { alertDialog = it }
+            show()
+        }
+        return UpdateProgressUi({ alertDialog }, progressBar, percentText, sizeText)
+    }
+
+    private fun downloadFailureReason(reason: Int): String = when (reason) {
+        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Not enough storage space."
+        DownloadManager.ERROR_CANNOT_RESUME -> "Download cannot be resumed."
+        DownloadManager.ERROR_FILE_ERROR -> "Storage file error."
+        DownloadManager.ERROR_DEVICE_NOT_FOUND -> "Storage device not found."
+        DownloadManager.ERROR_HTTP_DATA_ERROR,
+        DownloadManager.ERROR_TOO_MANY_REDIRECTS,
+        DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "Network or server error (code $reason)."
+        else -> "Download failed (code $reason)."
+    }
+
     // Download flow based on CloudStream's in-app updater (InAppUpdater.kt).
     private fun Activity.downloadUpdate(version: String, url: String) {
-        toast(getString(R.string.downloading_update, version))
-
+        val activityRef = WeakReference(this)
         // Application context: the download outlives this screen, and the install prompt must
-        // still open after the user leaves it.
-        val app = applicationContext
-        val downloadManager = app.getSystemService<DownloadManager>()!!
+        // still be able to react after the user leaves it.
+        val app = applicationContext as Application
+        val downloadManager = app.getSystemService<DownloadManager>()
+        if (downloadManager == null) {
+            toast("Download service unavailable.")
+            return
+        }
 
         val request = DownloadManager.Request(Uri.parse(url))
             .setMimeType("application/vnd.android.package-archive")
@@ -231,49 +369,240 @@ object AppUpdater {
             downloadManager.enqueue(request)
         } catch (e: Exception) {
             logError(e)
-            -1
+            toast("Failed to start update download: ${e.message ?: "Unknown error"}")
+            -1L
         }
         if (id == -1L) return
-        ContextCompat.registerReceiver(
-            app,
-            object : BroadcastReceiver() {
-                @SuppressLint("Range")
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    // Other DownloadManager downloads (theme songs, for one) finish through the
-                    // same broadcast; only this update's id opens the installer.
-                    val downloadId = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
-                    if (!AppUpdatePolicy.isOwnDownload(id, downloadId)) return
-                    try {
-                        app.unregisterReceiver(this)
-                    } catch (e: IllegalArgumentException) {
-                        Logger.log("Update receiver already unregistered")
+
+        val finished = AtomicBoolean(false)
+        var receiver: BroadcastReceiver? = null
+        var pollJob: Job? = null
+        var progressUi: UpdateProgressUi? = null
+
+        fun cleanup() {
+            pollJob?.cancel()
+            pollJob = null
+            receiver?.let { r ->
+                try {
+                    app.unregisterReceiver(r)
+                } catch (_: IllegalArgumentException) {
+                    Logger.log("Update receiver already unregistered")
+                }
+                receiver = null
+            }
+        }
+
+        fun showError(message: String) {
+            val live = activityRef.get()
+            if (live != null && !live.isFinishing && !live.isDestroyed) {
+                live.customAlertDialog().apply {
+                    setTitle("Update failed")
+                    setMessage(message)
+                    setPosButton(live.getString(R.string.ok))
+                    show()
+                }
+            } else {
+                toast(message)
+            }
+        }
+
+        fun handleTerminalStatus(status: Int, reason: Int) {
+            if (!finished.compareAndSet(false, true)) return
+            cleanup()
+            MainScope().launch(Dispatchers.Main) {
+                progressUi?.dismiss()
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    val uri = try {
+                        downloadManager.getUriForDownloadedFile(id)
+                    } catch (e: Exception) {
+                        logError(e)
+                        null
                     }
+                    if (uri != null) {
+                        installWithPermissionCheck(activityRef, app, uri)
+                    } else {
+                        showError("Downloaded APK could not be accessed.")
+                    }
+                } else {
+                    showError(downloadFailureReason(reason))
+                }
+            }
+        }
+
+        if (!isFinishing && !isDestroyed) {
+            progressUi = showProgressDialog(this, version) {
+                if (finished.compareAndSet(false, true)) {
+                    cleanup()
                     try {
-                        downloadManager.getUriForDownloadedFile(id)?.let { openApk(app, it) }
+                        downloadManager.remove(id)
                     } catch (e: Exception) {
                         logError(e)
                     }
+                    toast("Update download cancelled.")
                 }
-            }, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            ContextCompat.RECEIVER_NOT_EXPORTED
+            }
+        }
+
+        receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                // Other DownloadManager downloads finish through the same broadcast; only this
+                // update's id should proceed to the installer.
+                val downloadId = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+                if (!AppUpdatePolicy.isOwnDownload(id, downloadId)) return
+                val (status, reason) = queryDownloadStatus(downloadManager, id)
+                handleTerminalStatus(status, reason)
+            }
+        }
+        ContextCompat.registerReceiver(
+            app,
+            receiver,
+            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            ContextCompat.RECEIVER_EXPORTED,
         )
+
+        pollJob = MainScope().launch(Dispatchers.IO) {
+            while (isActive && !finished.get()) {
+                val query = DownloadManager.Query().setFilterById(id)
+                var status = -1
+                var reason = 0
+                var downloaded = 0L
+                var total = -1L
+                try {
+                    downloadManager.query(query)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val statusIdx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                            val reasonIdx = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
+                            val dlIdx = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                            val totalIdx = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                            if (statusIdx >= 0) status = cursor.getInt(statusIdx)
+                            if (reasonIdx >= 0) reason = cursor.getInt(reasonIdx)
+                            if (dlIdx >= 0) downloaded = cursor.getLong(dlIdx)
+                            if (totalIdx >= 0) total = cursor.getLong(totalIdx)
+                        }
+                    }
+                } catch (e: Exception) {
+                    logError(e)
+                }
+
+                when (status) {
+                    DownloadManager.STATUS_SUCCESSFUL,
+                    DownloadManager.STATUS_FAILED -> {
+                        handleTerminalStatus(status, reason)
+                        return@launch
+                    }
+                    else -> {
+                        withContext(Dispatchers.Main) {
+                            if (!finished.get()) progressUi?.update(downloaded, total)
+                        }
+                    }
+                }
+                delay(400L)
+            }
+        }
     }
 
-    private fun openApk(context: Context, uri: Uri) {
-        try {
-            uri.path?.let {
-                val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    // Started from the application context, so it needs its own task.
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                    data = uri
+    private fun queryDownloadStatus(downloadManager: DownloadManager, id: Long): Pair<Int, Int> {
+        return try {
+            downloadManager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val statusIdx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                    val reasonIdx = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
+                    val status = if (statusIdx >= 0) cursor.getInt(statusIdx) else DownloadManager.STATUS_FAILED
+                    val reason = if (reasonIdx >= 0) cursor.getInt(reasonIdx) else 0
+                    status to reason
+                } else {
+                    DownloadManager.STATUS_FAILED to 0
                 }
-                context.startActivity(installIntent)
-            }
+            } ?: (DownloadManager.STATUS_FAILED to 0)
         } catch (e: Exception) {
             logError(e)
+            DownloadManager.STATUS_FAILED to 0
+        }
+    }
+
+    private fun installWithPermissionCheck(
+        activityRef: WeakReference<Activity>,
+        app: Application,
+        uri: Uri,
+    ) {
+        val live = activityRef.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !(live?.packageManager ?: app.packageManager).canRequestPackageInstalls()
+
+        if (!needsPermission) {
+            openApk(live, app, uri)
+            return
+        }
+
+        if (live == null) {
+            toast("Allow \"Install unknown apps\" permission in Settings to install the update.")
+            return
+        }
+
+        live.customAlertDialog().apply {
+            setTitle("Permission required")
+            setMessage("Allow \"Install unknown apps\" permission so Tsubaky can install this update.")
+            setPosButton("Allow") {
+                unregisterPermissionCallback(app)
+                var leftForSettings = false
+                val callback = object : Application.ActivityLifecycleCallbacks {
+                    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+                    override fun onActivityStarted(activity: Activity) {}
+                    override fun onActivityPaused(activity: Activity) {
+                        if (activity === live) leftForSettings = true
+                    }
+                    override fun onActivityResumed(activity: Activity) {
+                        if (!leftForSettings || activity.packageName != app.packageName) return
+                        unregisterPermissionCallback(app)
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                            activity.packageManager.canRequestPackageInstalls()
+                        ) {
+                            openApk(activity, app, uri)
+                        } else {
+                            toast("Install permission was not granted.")
+                        }
+                    }
+                    override fun onActivityStopped(activity: Activity) {}
+                    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+                    override fun onActivityDestroyed(activity: Activity) {
+                        if (activity === live && !leftForSettings) {
+                            unregisterPermissionCallback(app)
+                        }
+                    }
+                }
+                permissionCallback = callback
+                app.registerActivityLifecycleCallbacks(callback)
+
+                try {
+                    val settingsIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${live.packageName}"),
+                    )
+                    live.startActivity(settingsIntent)
+                } catch (e: Exception) {
+                    unregisterPermissionCallback(app)
+                    logError(e)
+                    toast("Could not open install permission settings: ${e.message ?: "Unknown error"}")
+                }
+            }
+            setNegButton(live.getString(R.string.cancel))
+            show()
+        }
+    }
+
+    private fun openApk(activity: Activity?, app: Context, uri: Uri) {
+        val launchContext = activity?.takeIf { !it.isFinishing && !it.isDestroyed } ?: app
+        try {
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            launchContext.startActivity(installIntent)
+        } catch (e: Exception) {
+            logError(e)
+            toast("Failed to open APK installer: ${e.message ?: "Unknown error"}")
         }
     }
 

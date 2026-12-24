@@ -6,6 +6,7 @@ import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.core.view.updatePaddingRelative
 import ani.dantotsu.px
@@ -43,10 +44,15 @@ class SearchAdapter(private val host: SearchHost, private val type: SearchType) 
 
     private fun searchTitle(debounceMs: Long) {
         val raw = binding.searchBarText.text?.toString().orEmpty()
-        host.aniMangaResult.search = raw.takeIf { it.isNotEmpty() }
-        if (raw.equals("hentai", true)) {
-            openLinkInBrowser("https://www.youtube.com/watch?v=GgJrEOo0QoA")
+        val normalized = raw.trim().lowercase()
+        val isEasterEgg = normalized.contains("hentai") || normalized.contains("overflow")
+        if (isEasterEgg && !PrefManager.getVal<Boolean>(PrefName.AdultOnly, false)) {
+            val intent = Intent(Intent.ACTION_VIEW, VERGIL_STATUS_URL.toUri())
+            runCatching { host.hostActivity.startActivity(intent) }
+                .onFailure { openLinkInBrowser(VERGIL_STATUS_URL) }
+            return
         }
+        host.aniMangaResult.search = raw.takeIf { it.isNotEmpty() }
         if (raw.equals("ciapciap", true)) {
             openLinkInBrowser("https://www.tiktok.com/@hejsiematuedi")
         }
@@ -95,10 +101,11 @@ class SearchAdapter(private val host: SearchHost, private val type: SearchType) 
 
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
                 if (programmaticTextChange) return
-                if (s.toString().isBlank() && !hasActiveFilters()) {
+                val trimmed = s.toString().trim()
+                if (trimmed.isEmpty() && !hasActiveFilters()) {
                     host.aniMangaResult.search = null
                     host.showIdle()
-                } else {
+                } else if (trimmed.length >= 2 || (trimmed.isEmpty() && hasActiveFilters())) {
                     searchTitle(debounceMs = 400L)
                 }
             }
@@ -174,5 +181,9 @@ class SearchAdapter(private val host: SearchHost, private val type: SearchType) 
         companion object {
             private const val VIEW_TYPE = 6969
         }
+    }
+
+    companion object {
+        private const val VERGIL_STATUS_URL = "https://www.youtube.com/watch?v=GgJrEOo0QoA"
     }
 }

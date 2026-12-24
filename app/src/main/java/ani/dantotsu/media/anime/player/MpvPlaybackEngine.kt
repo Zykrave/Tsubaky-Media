@@ -112,7 +112,8 @@ class MpvPlaybackEngine(
     private val engineDispatcher: EngineDispatcher = if (context != null) HandlerEngineDispatcher() else DirectEngineDispatcher(),
     private val postToMain: (Runnable) -> Unit = createDefaultMainDispatcher(context),
     /** Injectable upscaler provider lookup; defaults to the installed-bundle registry. */
-    private val upscalerProviderLookup: ((providerId: String) -> ani.dantotsu.media.anime.player.upscaler.UpscalerProvider?)? = null
+    private val upscalerProviderLookup: ((providerId: String) -> ani.dantotsu.media.anime.player.upscaler.UpscalerProvider?)? = null,
+    private val initialPreferDub: Boolean = false
 ) : PlaybackEngine, MPV.EventObserver {
 
     // Backward-compatible constructor for direct MpvClient injection (e.g. testing)
@@ -436,7 +437,7 @@ class MpvPlaybackEngine(
             ani.dantotsu.util.Logger.log("MPVSTEP 02 after create")
 
             val settings = if (context != null) {
-                buildCurrentBootstrapSettings(context)
+                buildCurrentBootstrapSettings(context, initialPreferDub)
             } else {
                 listOf(
                     ResolvedInitSetting.Apply(MpvInitOption("config", MpvSettingValue.StringValue("no"))),
@@ -445,7 +446,7 @@ class MpvPlaybackEngine(
                     ResolvedInitSetting.Apply(MpvInitOption("hwdec-codecs", MpvSettingValue.StringValue("all"))),
                     ResolvedInitSetting.Apply(MpvInitOption("sub-auto", MpvSettingValue.StringValue("fuzzy"))),
                     ResolvedInitSetting.Apply(MpvInitOption("slang", MpvSettingValue.StringValue("eng,en,enUS,en-US,English,enm"))),
-                    ResolvedInitSetting.Apply(MpvInitOption("alang", MpvSettingValue.StringValue("jpn,ja,eng,en,Japanese,English"))),
+                    ResolvedInitSetting.Apply(MpvInitOption("alang", MpvSettingValue.StringValue(alangFor(initialPreferDub)))),
                     ResolvedInitSetting.Apply(MpvInitOption("sub-font-provider", MpvSettingValue.StringValue("auto"))),
                     ResolvedInitSetting.Apply(MpvInitOption("sub-font", MpvSettingValue.StringValue(MpvSubtitleFonts.DEFAULT.family))),
                     ResolvedInitSetting.Apply(MpvInitOption("embeddedfonts", MpvSettingValue.StringValue("yes"))),
@@ -1042,6 +1043,8 @@ class MpvPlaybackEngine(
             // Apply subtitle style if session-configured
             applySubtitleStyleInternal(sessionSubtitleStyle)
 
+            runCatching { mpvClient.setPropertyString("alang", alangFor(request.preferDub)) }
+
             ani.dantotsu.util.Logger.log("MPVSTEP 41 before loadfile command (${MpvNetworkOptions.getRedactedOptionsDescription(request.headers, request.startPositionMs, request.sourceClass)})")
             // Beta03: append validated extension mpv per-file options (e.g.
             // SourceKay's demuxer-lavf-o). Already sanitized at the adapter seam;
@@ -1426,6 +1429,16 @@ class MpvPlaybackEngine(
             if (!ensureInitialized()) return@post
             try {
                 mpvClient.setPropertyDouble("audio-delay", delayMs / 1000.0)
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun setSoftwareVolume(percent: Double) {
+        engineDispatcher.post {
+            if (releaseRequested.get()) return@post
+            if (!ensureInitialized()) return@post
+            try {
+                mpvClient.setPropertyDouble("volume", percent.coerceAtLeast(0.0))
             } catch (_: Exception) {}
         }
     }
@@ -2158,9 +2171,17 @@ class MpvPlaybackEngine(
                             op.externalAudioAttached = true
                             val audioTracks = op.request.externalAudioTracks
                             if (audioTracks.isNotEmpty()) {
-                                attachExternalAudioTrack(audioTracks.first(), "select")
+                                val targetLang = if (op.request.preferDub) "English" else "Japanese"
+                                val targetWord = if (op.request.preferDub) "dub" else "sub"
+                                val preferredIdx = audioTracks.indexOfFirst { track ->
+                                    SubtitleLanguageMatch.matches(track.language, track.title, targetLang)
+                                }.takeIf { it >= 0 } ?: audioTracks.indexOfFirst { track ->
+                                    val label = "${track.language.orEmpty()} ${track.title.orEmpty()}"
+                                    Regex("\\b${targetWord}(bed)?\\b", RegexOption.IGNORE_CASE).containsMatchIn(label)
+                                }.takeIf { it >= 0 } ?: 0
+                                attachExternalAudioTrack(audioTracks[preferredIdx], "select")
                                 if (audioTracks.size > 1) {
-                                    deferredAudio.addAll(audioTracks.drop(1))
+                                    deferredAudio.addAll(audioTracks.filterIndexed { i, _ -> i != preferredIdx })
                                 }
                             }
                         }

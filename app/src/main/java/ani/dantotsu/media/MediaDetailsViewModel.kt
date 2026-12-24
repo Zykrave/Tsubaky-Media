@@ -95,7 +95,6 @@ class MediaDetailsViewModel : ViewModel() {
             PrefManager.getNullableCustomVal("Selected-${media.id}", null, Selected::class.java)
                 ?: Selected().let {
                     it.sourceIndex = 0
-                    it.preferDub = PrefManager.getVal(PrefName.SettingsPreferDub)
                     saveSelected(media.id, it)
                     it
                 }

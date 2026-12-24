@@ -173,7 +173,7 @@ class OneTapPlayCoordinator(
                 sourceIndex = sel.sourceIndex,
                 sourceName = savedSourceName,
                 langIndex = sel.langIndex,
-                preferDub = sel.preferDub,
+                preferDub = sel.preferDub ?: PrefManager.getVal(PrefName.SettingsPreferDub),
                 serverName = sel.server,
                 videoIndex = sel.video,
                 exactKey = storedExactKey,
@@ -205,7 +205,7 @@ class OneTapPlayCoordinator(
 
         val parser = watchSources[plan.resolvedSourceIndex]
         (parser as? DynamicAnimeParser)?.sourceLanguage = selectedCopy.langIndex
-        parser.selectDub = selectedCopy.preferDub
+        parser.selectDub = selectedCopy.preferDub ?: PrefManager.getVal(PrefName.SettingsPreferDub)
 
         val watchPercentage = PrefManager.getVal<Float>(PrefName.WatchPercentage)
         val currentEpKey = PrefManager.getNullableCustomVal(

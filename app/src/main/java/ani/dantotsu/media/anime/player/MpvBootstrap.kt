@@ -131,7 +131,12 @@ fun prepareMpvDirectories(context: Context): ResolvedMpvPaths {
     return ResolvedMpvPaths(fontsDir, validCache)
 }
 
-fun buildCurrentBootstrapSettings(context: Context): List<ResolvedInitSetting> {
+const val ALANG_SUB = "jpn,ja,eng,en,Japanese,English"
+const val ALANG_DUB = "eng,en,English,jpn,ja,Japanese"
+
+fun alangFor(preferDub: Boolean): String = if (preferDub) ALANG_DUB else ALANG_SUB
+
+fun buildCurrentBootstrapSettings(context: Context, preferDub: Boolean = false): List<ResolvedInitSetting> {
     val paths = prepareMpvDirectories(context)
     val settings = mutableListOf<ResolvedInitSetting>()
 
@@ -190,7 +195,7 @@ fun buildCurrentBootstrapSettings(context: Context): List<ResolvedInitSetting> {
         MpvInitOption("hwdec-codecs", MpvSettingValue.StringValue("all")),
         MpvInitOption("sub-auto", MpvSettingValue.StringValue("fuzzy")),
         MpvInitOption("slang", MpvSettingValue.StringValue("eng,en,enUS,en-US,English,enm")),
-        MpvInitOption("alang", MpvSettingValue.StringValue("jpn,ja,eng,en,Japanese,English")),
+        MpvInitOption("alang", MpvSettingValue.StringValue(alangFor(preferDub))),
         MpvInitOption("sub-font-provider", MpvSettingValue.StringValue("auto")),
         // Allow system font fallback so unmatched sub-font values never render blank subs.
         *defaultSubtitleFontOptions().toTypedArray(),

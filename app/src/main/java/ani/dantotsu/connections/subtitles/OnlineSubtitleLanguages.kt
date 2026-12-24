@@ -29,4 +29,29 @@ object OnlineSubtitleLanguages {
 
     /** SubSource takes lowercase English names: "english,japanese" (what the "English" default sent). */
     fun forSubSource(): String = codes().joinToString(",") { englishName(it).lowercase(Locale.ROOT) }
+
+    /** OpenSubtitles REST API takes lowercase ISO 639-1 codes: "en,ja". */
+    fun forOpenSubtitlesRest(): String = codes().joinToString(",") { it.lowercase(Locale.ROOT) }
+
+    /**
+     * Checks whether a Stremio / OpenSubtitles language tag (ISO 639-1, ISO 639-2/B,
+     * ISO 639-2/T, or display name) matches any selected language code.
+     */
+    fun matches(langTag: String, selectedCodes: Set<String> = codes()): Boolean {
+        if (selectedCodes.isEmpty()) return true
+        val normalized = langTag.trim().lowercase(Locale.ROOT)
+        if (normalized.isEmpty()) return false
+        val base = normalized.substringBefore('-').substringBefore('_')
+        val iso6392To1 = mapOf(
+            "eng" to "en", "ara" to "ar", "por" to "pt", "pob" to "pt", "spa" to "es",
+            "ind" to "id", "fra" to "fr", "fre" to "fr", "rus" to "ru", "zho" to "zh",
+            "chi" to "zh", "jpn" to "ja", "tur" to "tr", "ita" to "it", "deu" to "de",
+            "ger" to "de", "pol" to "pl", "tha" to "th", "vie" to "vi", "kor" to "ko",
+        )
+        val candidateCode = iso6392To1[base] ?: base
+        return selectedCodes.any { selected ->
+            val code = selected.lowercase(Locale.ROOT)
+            candidateCode == code || normalized.contains(englishName(code).lowercase(Locale.ROOT))
+        }
+    }
 }

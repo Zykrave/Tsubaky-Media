@@ -180,6 +180,7 @@
             android:configChanges="orientation|screenSize|layoutDirection|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".settings.ReaderSettingsActivity" />
+        <activity android:name=".settings.SearchSettingsActivity" />
         <activity android:name=".settings.FAQActivity" />
         <activity android:name=".settings.DownloadQueueActivity" android:parentActivityName=".settings.SettingsActivity" />
         <activity

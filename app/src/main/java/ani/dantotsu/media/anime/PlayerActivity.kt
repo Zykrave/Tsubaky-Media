@@ -24,6 +24,7 @@ import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.Rational
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.OrientationEventListener
@@ -98,6 +99,7 @@ import ani.dantotsu.media.EpisodeMapper
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaDetailsViewModel
 import ani.dantotsu.media.MediaNameAdapter
+import ani.dantotsu.media.SourcePicker
 import ani.dantotsu.media.continueListWith
 import ani.dantotsu.media.isUnlinkedPlayback
 import ani.dantotsu.torrent.TorrentRelayLink
@@ -159,8 +161,12 @@ import ani.dantotsu.download.anime.AnimeDownloader
 import ani.dantotsu.download.video.Helper
 import ani.dantotsu.download.video.findBestVideoForDownload
 import ani.dantotsu.media.MediaType
+import ani.dantotsu.parsers.DynamicAnimeParser
+import ani.dantotsu.util.StoragePermissions.Companion.hasDirAccess
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Resume-position prefs key (M7A G2 HOLD1): namespaced by media id, so
@@ -1177,8 +1183,9 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         // preferred wins only among playable extractors, then the first
         // playable nonpreferred choice. An empty preferred extractor can
         // never shadow playable video (or abort playback).
+        val preferDub = effectivePreferDub()
         val ext = episode.extractors?.find { it.server.name == episode.selectedExtractor }
-            ?: preferredPlayableFallback(episode.extractors) ?: return
+            ?: preferredPlayableFallback(episode.extractors, preferDub) ?: return
         extractor = ext
         video = ext.videos.getOrNull(episode.selectedVideo) ?: ext.videos.firstOrNull() ?: return
 
@@ -1394,13 +1401,15 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             )
             return
         }
+        val preferDub = effectivePreferDub()
         val engine = playerManager.initPlayer(
             savedPosition,
             currentSpeed,
             object : PlaybackListener {},
             // DRM-tagged streams route to the narrow
             // Media3 DRM backend; everything else stays on MPV.
-            preferDrmBackend = drmDecision is ani.dantotsu.media.anime.player.DrmBackendPolicy.BackendDecision.DrmReady
+            preferDrmBackend = drmDecision is ani.dantotsu.media.anime.player.DrmBackendPolicy.BackendDecision.DrmReady,
+            preferDub = preferDub
         )
         val active = playbackSession.bind(selEp ?: episode.number, engine)
         engine.addListener(playbackSession.listener(active, { selectedEpisodeKey() }, this))
@@ -1418,6 +1427,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             coverUrl = media.cover,
             preferredSubLang = savedSubLang,
             fallbackSubLang = settingsSubtitleLanguage(),
+            preferDub = preferDub,
             embedUrl = extractor?.server?.embed?.url,
             audioTracks = extractor?.audioTracks ?: emptyList(),
             // Beta03: validated extension mpv per-file options (SourceKay etc.).
@@ -1788,6 +1798,16 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     /** The engine's current tracks, for sheets that are recreated without arguments. */
     var currentTracks: List<PlayerTrack> = emptyList()
         private set
+
+    private fun effectivePreferDub(): Boolean =
+        (if (this::media.isInitialized) {
+            media.selected?.preferDub
+                ?: PrefManager.getNullableCustomVal(
+                    "Selected-${media.id}",
+                    null,
+                    ani.dantotsu.media.Selected::class.java
+                )?.preferDub
+        } else null) ?: PrefManager.getVal(PrefName.SettingsPreferDub)
 
     private fun audioChoiceKey() = "${media.id}_audio_track"
 
@@ -2240,7 +2260,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                         ?: nextEpisode.extractors?.firstOrNull { it.isPreferred && it.videos.isNotEmpty() }
                 } else {
                     model.loadEpisodeVideos(nextEpisode, sourceIndex, false)
-                    preferredPlayableFallback(nextEpisode.extractors)
+                    preferredPlayableFallback(nextEpisode.extractors, effectivePreferDub())
                 } ?: return@launch
 
                 val sourceName = model.watchSources?.get(sourceIndex)?.name
@@ -2522,6 +2542,14 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             override fun onTabUnselected(tab: TabLayout.Tab?) {}
             override fun onTabReselected(tab: TabLayout.Tab?) {}
         })
+        binding.portraitTabLayout.getTabAt(0)?.view?.setOnLongClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            if (binding.portraitTabLayout.selectedTabPosition != 0) {
+                binding.portraitTabLayout.getTabAt(0)?.select()
+            }
+            showPortraitEpisodeOptions()
+            true
+        }
     }
 
     private fun ensurePortraitSubtitlesFragment() {
@@ -2543,12 +2571,42 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         binding.portraitTitleText.text = media.userPreferredName
         binding.portraitSubTitleText.text = getString(R.string.episode_num, episode.number)
 
-        val epList = if (this::episodes.isInitialized) episodes.values.toList()
+        refreshPortraitEpisodes()
+
+        populatePortraitTrackLists()
+
+        if (!themeMode && (episode.extractors.isNullOrEmpty() || !episode.allStreams)) {
+            loadEpisodeStreamsInParallel(episode)
+        }
+    }
+
+    private fun refreshPortraitEpisodes(scrollToCurrent: Boolean = false) {
+        if (isFinishing || isDestroyed || !this::binding.isInitialized) return
+        if (!this::media.isInitialized || !this::episode.isInitialized) return
+
+        val selected = media.selected ?: model.loadSelected(media).also { media.selected = it }
+        val layoutStyle = selected.recyclerStyle ?: PrefManager.getVal(PrefName.AnimeDefaultView)
+        val reversed = selected.recyclerReversed
+
+        val rawList = if (this::episodes.isInitialized) episodes.values.toList()
         else media.anime?.episodes?.values?.toList().orEmpty()
+        val epList = if (reversed) rawList.reversed() else rawList
+
+        val screenWidthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        val maxGridSize = max(4, (screenWidthDp / 100f).roundToInt().let { it - (it % 2) })
+        val spanCount = when (layoutStyle) {
+            1 -> 2
+            2 -> maxGridSize
+            else -> 1
+        }
+
+        binding.portraitEpisodeList.layoutManager = GridLayoutManager(this, spanCount)
         binding.portraitEpisodeList.adapter = PortraitEpisodeAdapter(
             episodes = epList,
             currentEpKey = episode.number,
-            userProgress = media.userProgress ?: 0
+            userProgress = media.userProgress ?: 0,
+            media = media,
+            layoutType = layoutStyle
         ) { selectedEp ->
             val idx = if (this::episodeArr.isInitialized) {
                 episodeArr.indexOfFirst { episodes[it]?.number == selectedEp.number || it == selectedEp.number }
@@ -2559,10 +2617,149 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             }
         }
 
-        populatePortraitTrackLists()
+        if (scrollToCurrent) {
+            val currentIdx = epList.indexOfFirst { it.number == episode.number }
+            if (currentIdx >= 0) {
+                binding.portraitEpisodeList.post {
+                    binding.portraitEpisodeList.scrollToPosition(currentIdx)
+                }
+            }
+        }
+    }
 
-        if (!themeMode && (episode.extractors.isNullOrEmpty() || !episode.allStreams)) {
-            loadEpisodeStreamsInParallel(episode)
+    private fun showPortraitEpisodeOptions() {
+        if (isFinishing || isDestroyed || !this::media.isInitialized || !this::episode.isInitialized) return
+        val selected = media.selected ?: model.loadSelected(media).also { media.selected = it }
+        if (model.watchSources == null) {
+            model.watchSources = if (media.isAdult) HAnimeSources else AnimeSources
+        }
+        val watchSources = model.watchSources!!
+        val source = selected.sourceIndex
+        var metadataApi = PrefManager.getVal<Int>(PrefName.EpisodeMetadataSource)
+
+        SourcePicker.showSourceOptionsDialog(
+            context = this,
+            inflater = layoutInflater,
+            initialStyle = selected.recyclerStyle ?: PrefManager.getVal(PrefName.AnimeDefaultView),
+            initialReversed = selected.recyclerReversed,
+            supportsGrid = true,
+            isLocal = media.format == "LOCAL",
+            multiDownloadTitle = "Multi Episode Downloader",
+            multiDownloadMessage = "Enter the number of episodes to download",
+            resetProgressLabel = getString(R.string.clear_stored_episode),
+            metadataApiLabel = { if (metadataApi == 0) "Kitsu" else "AniZip" },
+            onToggleMetadataApi = {
+                metadataApi = if (metadataApi == 0) 1 else 0
+                PrefManager.setVal(PrefName.EpisodeMetadataSource, metadataApi)
+                lifecycleScope.launch(Dispatchers.IO) {
+                    if (metadataApi == 0 && media.anime?.kitsuEpisodes.isNullOrEmpty()) {
+                        model.loadKitsuEpisodes(media)
+                    } else if (metadataApi == 1 && media.anime?.anifyEpisodes.isNullOrEmpty()) {
+                        model.loadAnifyEpisodes(media)
+                    }
+                    withContext(Dispatchers.Main) {
+                        applyPortraitEpisodeMetadata(metadataApi)
+                        refreshPortraitEpisodes()
+                    }
+                }
+                if (metadataApi == 0) "Kitsu" else "AniZip"
+            },
+            webViewTarget = {
+                if (watchSources.names.isNotEmpty() && source in 0 until watchSources.names.size) {
+                    val sourceParser = watchSources[source] as? DynamicAnimeParser
+                    val sourceHttp = sourceParser?.extension?.sources?.firstOrNull() as? AnimeHttpSource
+                    val url = sourceHttp?.baseUrl
+                    url?.let {
+                        val headersMap = try {
+                            sourceHttp.headers.toMultimap().mapValues { entry -> entry.value.getOrNull(0) ?: "" }
+                        } catch (_: Exception) {
+                            emptyMap()
+                        }
+                        it to headersMap
+                    }
+                } else null
+            },
+            onResetProgress = {
+                SourcePicker.confirmClearLocalProgress(
+                    context = this,
+                    title = "Delete progress for all episodes of ${media.nameRomaji}",
+                    message = "This will delete all the locally stored progress for all episodes",
+                ) {
+                    val prefix = "${media.id}_"
+                    val regex = Regex("^${prefix}\\d+$")
+                    PrefManager.getAllCustomValsForMedia(prefix)
+                        .keys
+                        .filter { it.matches(regex) }
+                        .onEach { key -> PrefManager.removeCustomVal(key) }
+                    snackString("Deleted the progress of all Episodes for ${media.nameRomaji}")
+                    refreshPortraitEpisodes()
+                }
+            },
+            onApplyLayout = { style, reversed ->
+                selected.recyclerStyle = style
+                selected.recyclerReversed = reversed
+                media.selected = selected
+                model.saveSelected(media.id, selected, media)
+                refreshPortraitEpisodes(scrollToCurrent = true)
+            },
+            onMultiDownload = { count ->
+                if (PrefManager.getVal<Boolean>(PrefName.DownloadWifiOnly) && !ani.dantotsu.isWifiConnected(this)) {
+                    snackString(getString(R.string.download_wifi_only_warning))
+                } else if (!hasDirAccess(this)) {
+                    snackString(getString(R.string.download_permission_required))
+                } else {
+                    val allEps = media.anime?.episodes?.values?.toList().orEmpty()
+                    val startIndex = ((allEps.indexOfFirst {
+                        MediaNameAdapter.findEpisodeNumber(it.number)?.toInt() == media.userProgress
+                    }.takeIf { it >= 0 }) ?: -1) + 1
+                    val endIndex = minOf(startIndex + count, allEps.size)
+                    if (startIndex in 0 until endIndex) {
+                        val toDownload = ArrayList(allEps.subList(startIndex, endIndex).map { it.number })
+                        model.onEpisodeClick(
+                            media = media,
+                            manager = supportFragmentManager,
+                            isDownload = true,
+                            episodes = toDownload,
+                        )
+                    }
+                }
+            },
+            onRefresh = {
+                applyPortraitEpisodeMetadata(metadataApi)
+                refreshPortraitEpisodes()
+            },
+        )
+    }
+
+    private fun applyPortraitEpisodeMetadata(metadataPriority: Int) {
+        if (!this::media.isInitialized || !this::episodes.isInitialized) return
+        val kitsuMap = media.anime?.kitsuEpisodes ?: model.getKitsuEpisodes().value
+        val anifyMap = media.anime?.anifyEpisodes ?: model.getAnifyEpisodes().value
+        episodes.values.forEach { ep ->
+            val applyKitsu = {
+                val kitsuEp = kitsuMap?.get(ep.number) ?: kitsuMap?.getEpisode(ep.number)
+                if (kitsuEp != null) {
+                    ep.desc = kitsuEp.desc ?: ep.desc
+                    ep.thumb = kitsuEp.thumb ?: ep.thumb
+                }
+            }
+            val applyAniZip = {
+                val anifyEp = anifyMap?.get(ep.number) ?: anifyMap?.getEpisode(ep.number)
+                if (anifyEp != null) {
+                    ep.desc = anifyEp.desc ?: ep.desc
+                    ep.thumb = anifyEp.thumb ?: ep.thumb
+                    ep.rating = anifyEp.extra?.get("rating") ?: ep.rating
+                    val airDate = anifyEp.extra?.get("airDate")
+                    if (!airDate.isNullOrBlank()) ep.date = airDate.substringBefore("T")
+                }
+            }
+            if (metadataPriority == 0) {
+                applyAniZip()
+                applyKitsu()
+            } else {
+                applyKitsu()
+                applyAniZip()
+            }
         }
     }
 
@@ -2669,7 +2866,9 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                     ep.allStreams = true
                     if (ep.selectedExtractor.isNullOrBlank()) {
                         val prefServer = PrefManager.getVal<String>(PrefName.PreferredWatchServer)
-                        val pick = existing.find { it.server.name == prefServer } ?: existing.firstOrNull()
+                        val pick = existing.find { it.server.name == prefServer && it.videos.isNotEmpty() }
+                            ?: preferredPlayableFallback(existing, effectivePreferDub())
+                            ?: existing.firstOrNull()
                         if (pick != null) {
                             ep.selectedExtractor = pick.server.name
                             ep.selectedVideo = 0

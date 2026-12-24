@@ -1,17 +1,26 @@
 package ani.dantotsu.media.anime.player
 
+import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.R
+import ani.dantotsu.databinding.ItemEpisodeCompactBinding
+import ani.dantotsu.databinding.ItemEpisodeGridBinding
 import ani.dantotsu.getThemeColor
+import ani.dantotsu.media.Media
 import ani.dantotsu.media.anime.Episode
+import ani.dantotsu.media.anime.handleProgress
 import ani.dantotsu.parsers.VideoExtractor
+import com.bumptech.glide.Glide
+import com.bumptech.glide.load.model.GlideUrl
 import com.google.android.flexbox.AlignItems
 import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayout
@@ -36,68 +45,142 @@ internal class PortraitEpisodeAdapter(
     private val episodes: List<Episode>,
     private val currentEpKey: String,
     private val userProgress: Int,
+    private val media: Media,
+    private val layoutType: Int = 0,
     private val onSelect: (Episode) -> Unit
-) : RecyclerView.Adapter<PortraitEpisodeAdapter.ViewHolder>() {
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-    class ViewHolder(val textView: TextView) : RecyclerView.ViewHolder(textView)
+    class ListViewHolder(val textView: TextView) : RecyclerView.ViewHolder(textView)
+    class GridViewHolder(val binding: ItemEpisodeGridBinding) : RecyclerView.ViewHolder(binding.root)
+    class CompactViewHolder(val binding: ItemEpisodeCompactBinding) : RecyclerView.ViewHolder(binding.root)
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        val context = parent.context
-        val density = context.resources.displayMetrics.density
-        val padH = (14 * density).toInt()
-        val padV = (12 * density).toInt()
-        val tv = TextView(context).apply {
-            layoutParams = ViewGroup.MarginLayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = (7 * density).toInt()
+    override fun getItemViewType(position: Int): Int = layoutType
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return when (viewType) {
+            1 -> GridViewHolder(ItemEpisodeGridBinding.inflate(inflater, parent, false))
+            2 -> CompactViewHolder(ItemEpisodeCompactBinding.inflate(inflater, parent, false))
+            else -> {
+                val context = parent.context
+                val density = context.resources.displayMetrics.density
+                val padH = (14 * density).toInt()
+                val padV = (12 * density).toInt()
+                val tv = TextView(context).apply {
+                    layoutParams = ViewGroup.MarginLayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        bottomMargin = (7 * density).toInt()
+                    }
+                    setPadding(padH, padV, padH, padV)
+                    textSize = 14f
+                }
+                ListViewHolder(tv)
             }
-            setPadding(padH, padV, padH, padV)
-            textSize = 14f
         }
-        return ViewHolder(tv)
+    }
+
+    private fun currentEpisodeStroke(context: Context, isCurrent: Boolean): GradientDrawable? {
+        if (!isCurrent) return null
+        val density = context.resources.displayMetrics.density
+        return GradientDrawable().apply {
+            cornerRadius = 16f * density
+            setColor(android.graphics.Color.TRANSPARENT)
+            setStroke((2f * density).toInt().coerceAtLeast(1), context.getThemeColor(androidx.appcompat.R.attr.colorPrimary))
+        }
     }
 
     @android.annotation.SuppressLint("SetTextI18n")
-    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val ep = episodes[position]
-        val context = holder.textView.context
-        val density = context.resources.displayMetrics.density
         val isCurrent = ep.number == currentEpKey
         val epNum = ep.number.toIntOrNull() ?: 0
         val isWatched = !isCurrent && userProgress > 0 && epNum <= userProgress
-
         val title = ep.title?.takeIf { it.isNotBlank() } ?: "Episode ${ep.number}"
-        holder.textView.text = "${ep.number}. $title"
 
-        val strokeColorAttr = if (isCurrent) {
-            androidx.appcompat.R.attr.colorPrimary
-        } else {
-            com.google.android.material.R.attr.colorOutlineVariant
-        }
-        holder.textView.background = GradientDrawable().apply {
-            cornerRadius = 10f * density
-            setColor(android.graphics.Color.TRANSPARENT)
-            setStroke((1f * density).toInt().coerceAtLeast(1), context.getThemeColor(strokeColorAttr))
-        }
+        when (holder) {
+            is ListViewHolder -> {
+                val context = holder.textView.context
+                val density = context.resources.displayMetrics.density
+                holder.textView.text = "${ep.number}. $title"
 
-        when {
-            isCurrent -> {
-                holder.textView.setTextColor(context.getThemeColor(androidx.appcompat.R.attr.colorPrimary))
-                holder.textView.alpha = 1.0f
+                val strokeColorAttr = if (isCurrent) {
+                    androidx.appcompat.R.attr.colorPrimary
+                } else {
+                    com.google.android.material.R.attr.colorOutlineVariant
+                }
+                holder.textView.background = GradientDrawable().apply {
+                    cornerRadius = 10f * density
+                    setColor(android.graphics.Color.TRANSPARENT)
+                    setStroke((1f * density).toInt().coerceAtLeast(1), context.getThemeColor(strokeColorAttr))
+                }
+
+                when {
+                    isCurrent -> {
+                        holder.textView.setTextColor(context.getThemeColor(androidx.appcompat.R.attr.colorPrimary))
+                        holder.textView.alpha = 1.0f
+                    }
+                    isWatched -> {
+                        holder.textView.setTextColor(context.getThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+                        holder.textView.alpha = 0.5f
+                    }
+                    else -> {
+                        holder.textView.setTextColor(context.getThemeColor(com.google.android.material.R.attr.colorOnSurface))
+                        holder.textView.alpha = 1.0f
+                    }
+                }
+                holder.textView.setOnClickListener { onSelect(ep) }
             }
-            isWatched -> {
-                holder.textView.setTextColor(context.getThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
-                holder.textView.alpha = 0.5f
+
+            is GridViewHolder -> {
+                val b = holder.binding
+                val context = b.root.context
+                val thumbSource = ep.thumb
+                val thumb = thumbSource?.let {
+                    if (it.url.isNotEmpty()) {
+                        if (it.url.startsWith("content://") || it.url.startsWith("file://")) it.url
+                        else GlideUrl(it.url) { it.headers }
+                    } else null
+                }
+                Glide.with(b.itemMediaImage)
+                    .load(thumb ?: media.banner ?: media.cover)
+                    .override(400, 0)
+                    .into(b.itemMediaImage)
+
+                b.itemEpisodeNumber.text = ep.number
+                b.itemEpisodeTitle.text = title
+                b.itemEpisodeFiller.isVisible = ep.filler
+                b.itemEpisodeFillerView.isVisible = ep.filler
+                b.itemEpisodeDate.isVisible = !ep.date.isNullOrBlank()
+                b.itemEpisodeDate.text = ep.date ?: ""
+                b.itemEpisodeRating.isVisible = !ep.rating.isNullOrBlank()
+                b.itemEpisodeRating.text = ep.rating?.let { "★ $it" } ?: ""
+                b.itemEpisodeViewedCover.isVisible = isWatched
+                b.itemEpisodeViewed.isVisible = isWatched
+                b.itemEpisodeCont.foreground = currentEpisodeStroke(context, isCurrent)
+                handleProgress(b.itemMediaProgressCont, b.itemMediaProgress, b.itemMediaProgressEmpty, media.id, ep.number)
+                b.root.setOnClickListener { onSelect(ep) }
             }
-            else -> {
-                holder.textView.setTextColor(context.getThemeColor(com.google.android.material.R.attr.colorOnSurface))
-                holder.textView.alpha = 1.0f
+
+            is CompactViewHolder -> {
+                val b = holder.binding
+                val context = b.root.context
+                b.itemEpisodeNumber.text = ep.number
+                b.itemEpisodeNumber.setTextColor(
+                    context.getThemeColor(
+                        if (isCurrent) androidx.appcompat.R.attr.colorPrimary
+                        else com.google.android.material.R.attr.colorOnSurface
+                    )
+                )
+                b.itemEpisodeFillerView.isVisible = ep.filler
+                b.itemEpisodeFillerDot.isVisible = ep.filler
+                b.itemEpisodeViewedCover.isVisible = isWatched
+                b.itemEpisodeCont.foreground = currentEpisodeStroke(context, isCurrent)
+                handleProgress(b.itemMediaProgressCont, b.itemMediaProgress, b.itemMediaProgressEmpty, media.id, ep.number)
+                b.root.setOnClickListener { onSelect(ep) }
             }
         }
-
-        holder.textView.setOnClickListener { onSelect(ep) }
     }
 
     override fun getItemCount(): Int = episodes.size

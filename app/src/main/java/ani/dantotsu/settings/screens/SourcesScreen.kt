@@ -53,7 +53,6 @@ object SourcesScreen : SettingsScreen("sources", R.string.settings_sources, R.dr
             repoRow(MediaType.ANIME, R.string.anime_add_repository, R.string.anime_add_repository_desc),
             repoRow(MediaType.MANGA, R.string.manga_add_repository, R.string.manga_add_repository_desc),
             repoRow(MediaType.NOVEL, R.string.novel_add_repository, R.string.novel_add_repository_desc),
-            switchRow(PrefName.NSFWExtension, R.string.NSFWExtention, R.string.NSFWExtention_desc, R.drawable.ic_round_nsfw_24),
             switchRow(PrefName.SkipExtensionIcons, R.string.skip_loading_extension_icons,
                 R.string.skip_loading_extension_icons_desc, R.drawable.ic_round_no_icon_24),
             switchRow(PrefName.SearchSources, R.string.search_source_list, R.string.search_source_list_desc,

@@ -655,6 +655,12 @@
     <string name="donate_desc">Enjoying Tsubaky?\nSupport ongoing development on Patreon: https://www.patreon.com/Zykrave/membership</string>
     <string name="donate_goal">No donation goal atm</string>
     <string name="sponsor_dantotsu_author">Support Tsubaky on Patreon</string>
+    <string name="support_palestine">This project supports Palestine</string>
+    <string name="hentai_and_others">Hentai and others</string>
+    <string name="turn_on_adult_content">Turn on adult content?</string>
+    <string name="turn_off_adult_content">Turn off adult content?</string>
+    <string name="adult_content_turned_on">Adult content turned on</string>
+    <string name="adult_content_turned_off">Adult content turned off</string>
     <string name="filter">Filter</string>
     <string name="filter_on_list">List filter</string>
     <string name="filter_on_list_all">All</string>
@@ -1889,6 +1895,9 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="settings_section_torrents">Torrents</string>
     <string name="settings_section_network">Network</string>
     <string name="settings_section_search">Search</string>
+    <string name="settings_search_desc">Choose which categories appear in global search</string>
+    <string name="settings_search_categories">Global search categories</string>
+    <string name="search_at_least_one_category">Keep at least one search category enabled</string>
     <string name="settings_section_accounts">Services</string>
     <string name="settings_section_progress">Progress updates</string>
     <string name="settings_section_notifications">Notifications</string>
