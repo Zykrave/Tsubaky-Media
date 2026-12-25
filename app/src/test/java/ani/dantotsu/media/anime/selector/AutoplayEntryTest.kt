@@ -23,7 +23,6 @@ class AutoplayEntryTest {
     @Test
     fun remembered_name_plays_by_name() {
         assertEquals(AutoplayEntry.NAMED, entry(name = "[Grpjd] Cyberpunk Edgerunners (Season 2) (Batch)", key = true, family = true))
-        assertEquals(AutoplayEntry.NAMED, entry(name = "Server 1", makeDefault = false))
     }
 
     @Test
@@ -37,6 +36,7 @@ class AutoplayEntryTest {
     fun list_when_asked_or_nothing_usable() {
         assertEquals(AutoplayEntry.PICKER, entry(forcePicker = true, name = "x", key = true, family = true))
         assertEquals(AutoplayEntry.PICKER, entry(isLocal = true, name = "x"))
+        assertEquals(AutoplayEntry.PICKER, entry(name = "Server 1", makeDefault = false))
         assertEquals(AutoplayEntry.PICKER, entry(makeDefault = false, key = true, family = true))
         assertEquals(AutoplayEntry.PICKER, entry(downloaded = true, family = true))
         assertEquals(AutoplayEntry.PICKER, entry())

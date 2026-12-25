@@ -261,37 +261,50 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical|end"
-        android:layout_margin="16dp"
+        android:layout_margin="10dp"
         android:clipChildren="true"
         android:visibility="gone"
         app:cardBackgroundColor="#A9000000"
-        app:cardCornerRadius="28dp"
-        app:contentPadding="4dp">
+        app:cardCornerRadius="15dp"
+        app:cardElevation="0dp"
+        app:contentPadding="0dp">
 
         <LinearLayout
-            android:layout_width="48dp"
-            android:layout_height="236dp"
-            android:orientation="vertical">
+            android:layout_width="30dp"
+            android:layout_height="176dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp">
 
-            <com.google.android.material.slider.Slider
-                android:id="@+id/exo_brightness"
-                style="@style/Widget.Editotsu.Slider"
-                android:layout_width="200dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginTop="76dp"
-                android:layout_marginBottom="-20dp"
-                android:rotation="270"
-                android:value="2"
-                android:valueFrom="0"
-                android:valueTo="10"
-                app:labelBehavior="gone"
-                app:trackColorInactive="#4DFFFFFF" />
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/exo_brightness"
+                    style="@style/Widget.Editotsu.Slider"
+                    android:layout_width="136dp"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:rotation="270"
+                    android:value="2"
+                    android:valueFrom="0"
+                    android:valueTo="10"
+                    app:haloRadius="0dp"
+                    app:labelBehavior="gone"
+                    app:thumbElevation="0dp"
+                    app:thumbRadius="6dp"
+                    app:tickVisible="false"
+                    app:trackColorInactive="#4DFFFFFF"
+                    app:trackHeight="4dp" />
+            </FrameLayout>
 
             <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="100dp"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginTop="4dp"
                 app:srcCompat="@drawable/ic_round_brightness_medium_24"
                 tools:ignore="ContentDescription" />
         </LinearLayout>
@@ -301,38 +314,51 @@
         android:id="@+id/exo_volume_cont"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="center_vertical"
-        android:layout_margin="16dp"
+        android:layout_gravity="center_vertical|start"
+        android:layout_margin="10dp"
         android:clipChildren="true"
         android:visibility="gone"
         app:cardBackgroundColor="#A9000000"
-        app:cardCornerRadius="28dp"
-        app:contentPadding="4dp">
+        app:cardCornerRadius="15dp"
+        app:cardElevation="0dp"
+        app:contentPadding="0dp">
 
         <LinearLayout
-            android:layout_width="48dp"
-            android:layout_height="236dp"
-            android:orientation="vertical">
+            android:layout_width="30dp"
+            android:layout_height="176dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp">
 
-            <com.google.android.material.slider.Slider
-                android:id="@+id/exo_volume"
-                style="@style/Widget.Editotsu.Slider"
-                android:layout_width="200dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginTop="76dp"
-                android:layout_marginBottom="-20dp"
-                android:rotation="270"
-                android:value="2"
-                android:valueFrom="0"
-                android:valueTo="10"
-                app:labelBehavior="gone"
-                app:trackColorInactive="#4DFFFFFF" />
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/exo_volume"
+                    style="@style/Widget.Editotsu.Slider"
+                    android:layout_width="136dp"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:rotation="270"
+                    android:value="2"
+                    android:valueFrom="0"
+                    android:valueTo="10"
+                    app:haloRadius="0dp"
+                    app:labelBehavior="gone"
+                    app:thumbElevation="0dp"
+                    app:thumbRadius="6dp"
+                    app:tickVisible="false"
+                    app:trackColorInactive="#4DFFFFFF"
+                    app:trackHeight="4dp" />
+            </FrameLayout>
 
             <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="100dp"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginTop="4dp"
                 app:srcCompat="@drawable/ic_round_volume_up_24"
                 tools:ignore="ContentDescription" />
         </LinearLayout>

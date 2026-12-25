@@ -46,9 +46,9 @@ import java.util.concurrent.CopyOnWriteArraySet
 @OptIn(UnstableApi::class)
 class Media3DrmPlaybackEngine(
     private val context: Context,
-    private val httpClient: OkHttpClient = runCatching { Injekt.get<OkHttpClient>() }.getOrElse {
-        OkHttpClient()
-    },
+    private val httpClient: OkHttpClient = runCatching { Injekt.get<OkHttpClient>() }
+        .recoverCatching { Injekt.get<eu.kanade.tachiyomi.network.NetworkHelper>().client }
+        .getOrElse { OkHttpClient() },
 ) : PlaybackEngine {
 
     private val mainHandler = Handler(Looper.getMainLooper())

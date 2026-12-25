@@ -152,6 +152,13 @@ data class Media(
             this.tags = ArrayList(tagList.mapNotNull { it.name })
             this.tagsIsSpoiler = ArrayList(tagList.map { it.isMediaSpoiler == true })
         }
+        val extraTitles = buildList {
+            apiMedia.synonyms?.forEach { if (it.isNotBlank()) add(it) }
+            apiMedia.title?.native?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }
+        if (extraTitles.isNotEmpty()) {
+            this.synonyms = ArrayList(extraTitles.distinct())
+        }
         // Upstream studio fixes (95db71ee nodes + 3d0666df edges): prefer
         // the isMain/isAnimationStudio edge as main studio, fall back to
         // nodes for queries that still fetch them.

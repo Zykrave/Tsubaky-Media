@@ -47,6 +47,8 @@ interface PlaybackEngine {
     fun selectAudioTrack(id: Int?)
     fun selectSubtitleTrack(id: Int?)
     fun addExternalSubtitle(uri: String, title: String?, language: String?, select: Boolean, explicitUserAction: Boolean = false)
+    /** Removes previously attached external subtitle tracks matching [predicate] (e.g., stale online/server tracks). */
+    fun removeExternalSubtitleTracks(predicate: (PlayerTrack) -> Boolean) {}
     fun setSubtitleDelay(delayMs: Long) {}
     fun setAudioDelay(delayMs: Long) {}
     /** Sets engine software volume percentage (0..100+ when volume boost is enabled). */

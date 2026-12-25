@@ -5,7 +5,6 @@ import ani.dantotsu.FileUrl
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaNameAdapter
 import eu.kanade.tachiyomi.source.model.SManga
-import me.xdrop.fuzzywuzzy.FuzzySearch
 import tachiyomi.source.local.entries.novel.LocalNovelSource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -43,8 +42,8 @@ class LocalNovelParser : NovelParser() {
         val searchResults = localSource.getSearchManga(1, "", localSource.getFilterList())
         val returnList: MutableList<ShowResponse> = mutableListOf()
         for (novel in searchResults.mangas) {
-            val score = FuzzySearch.ratio(novel.title.lowercase(), query.lowercase())
-            if (score > 80 || novel.title.contains(query, ignoreCase = true)) {
+            val match = ani.dantotsu.media.FuzzyTitleMatcher.scoreStrings(query, listOf(novel.title))
+            if (match.isMatch) {
                 val chapters = localSource.getChapterList(novel)
                 for (chapter in chapters) {
                     returnList.add(
@@ -55,8 +54,8 @@ class LocalNovelParser : NovelParser() {
                         )
                     )
                 }
-                
-                if (score > 90 || novel.title.equals(query, ignoreCase = true)) {
+
+                if (match.score >= 0.90) {
                     break
                 }
             }

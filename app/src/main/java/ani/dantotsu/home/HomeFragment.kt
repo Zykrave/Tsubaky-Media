@@ -401,7 +401,7 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                                 currentAdapter.setShowPlayButton(PrefManager.getVal(PrefName.ContinueWatchingPlayButton))
                                 currentAdapter.setLoadingPlayMediaId(oneTapPlay.loadingMediaId)
                             }
-                            currentAdapter.notifyDataSetChanged()
+                            currentAdapter.dispatchDiffUpdates()
                         } else {
                             recyclerView.tag = "loaded"
                             val showPlay = onPlayClick != null &&
@@ -494,7 +494,7 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                 val rv = binding.homeWatchNextRecyclerView
                 val currentAdapter = rv.adapter as? MediaAdaptor
                 if (currentAdapter != null && currentAdapter.type == 0 && currentAdapter.mediaList === items && rv.tag == "loaded") {
-                    currentAdapter.notifyDataSetChanged()
+                    currentAdapter.dispatchDiffUpdates()
                 } else {
                     rv.tag = "loaded"
                     rv.adapter = MediaAdaptor(0, items, requireActivity())

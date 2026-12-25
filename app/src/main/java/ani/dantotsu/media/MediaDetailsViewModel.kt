@@ -68,13 +68,15 @@ class MediaDetailsViewModel : ViewModel() {
     fun saveSelected(id: Int, data: Selected, of: Media? = null) {
         PrefManager.setCustomVal("Selected-$id", data)
         val shown = (of ?: media.value ?: shownMedia)?.takeIf { it.id == id }
-        val name = shown?.let {
-            val (names, ready) = sourceNamesFor(it)
-            SelectedSource.nameFor(data.sourceIndex, names, ready)
+        if (shown != null) {
+            val (names, ready) = sourceNamesFor(shown)
+            // Do not erase SelectedSource-$id before sources finish initializing.
+            if (ready) {
+                val name = SelectedSource.nameFor(data.sourceIndex, names, ready)
+                if (name != null) PrefManager.setCustomVal("${SelectedSource.KEY}$id", name)
+                else PrefManager.removeCustomVal("${SelectedSource.KEY}$id")
+            }
         }
-        // an unknown name must not outlive the position it was saved for
-        if (name != null) PrefManager.setCustomVal("${SelectedSource.KEY}$id", name)
-        else PrefManager.removeCustomVal("${SelectedSource.KEY}$id")
     }
 
     /** The source list a show's saved position points into, and whether its extensions have loaded. */

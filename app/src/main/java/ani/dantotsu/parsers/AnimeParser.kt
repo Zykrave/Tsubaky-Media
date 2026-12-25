@@ -168,7 +168,7 @@ abstract class AnimeParser : BaseParser() {
      * **/
     open var selectDub = false
 
-    /** Saved per sub/dub when the source lists them separately. */
+    /** Saved per sub/dub when the source lists them separately, with unscoped fallback read. */
     override suspend fun loadSavedShowResponse(mediaId: Int): ShowResponse? {
         checkIfVariablesAreEmpty()
         val dub = if (isDubAvailableSeparately()) "_${if (selectDub) "dub" else "sub"}" else ""
@@ -176,7 +176,13 @@ abstract class AnimeParser : BaseParser() {
             "${saveName}${dub}_$mediaId",
             null,
             ShowResponse::class.java
-        )
+        ) ?: if (dub.isNotEmpty()) {
+            PrefManager.getNullableCustomVal(
+                "${saveName}_$mediaId",
+                null,
+                ShowResponse::class.java
+            )
+        } else null
     }
 
     override fun saveShowResponse(mediaId: Int, response: ShowResponse?, selected: Boolean) {

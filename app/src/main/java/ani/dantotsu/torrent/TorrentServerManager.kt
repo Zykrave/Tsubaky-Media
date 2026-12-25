@@ -10,6 +10,8 @@ import ani.dantotsu.util.Logger
 import eu.kanade.tachiyomi.data.torrentServer.model.FileStat
 import eu.kanade.tachiyomi.data.torrentServer.model.Torrent
 import kotlinx.coroutines.CoroutineScope
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.libtorrent4j.*
@@ -1450,7 +1452,9 @@ class TorrentServerManager(private val context: Context) {
         // (over-cap, mid-stream throw, unsuccessful status) deletes it.
         var owned: File? = null
         try {
-            val client = okhttp3.OkHttpClient()
+            val client = runCatching {
+                Injekt.get<eu.kanade.tachiyomi.network.NetworkHelper>().client
+            }.getOrElse { okhttp3.OkHttpClient() }
             val request = okhttp3.Request.Builder().url(url).build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return null

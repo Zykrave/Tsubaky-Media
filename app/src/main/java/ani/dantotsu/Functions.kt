@@ -971,7 +971,7 @@ private fun isRemoteOrContentUri(url: String): Boolean =
         url.startsWith("https://", ignoreCase = true) ||
         url.startsWith("content://", ignoreCase = true)
 
-fun ImageView.loadImage(url: String?, size: Int = 0) {
+fun ImageView.loadImage(url: String?, size: Int = 0, crossFade: Boolean = true) {
     if (isAnilistDefaultPersonImage(url)) {
         tryWith { Glide.with(this.context).clear(this) }
         setImageDrawable(createPersonPlaceholderDrawable(this.context))
@@ -979,19 +979,19 @@ fun ImageView.loadImage(url: String?, size: Int = 0) {
     }
     if (!url.isNullOrEmpty()) {
         if (isRemoteOrContentUri(url)) {
-            loadImage(FileUrl(url), size)
+            loadImage(FileUrl(url), size, crossFade)
         } else {
             val localFile = File(url)
             if (localFile.exists()) {
-                loadLocalImage(localFile, size)
+                loadLocalImage(localFile, size, crossFade)
             } else {
-                loadImage(FileUrl(url), size)
+                loadImage(FileUrl(url), size, crossFade)
             }
         }
     }
 }
 
-fun ImageView.loadImage(file: FileUrl?, size: Int = 0) {
+fun ImageView.loadImage(file: FileUrl?, size: Int = 0, crossFade: Boolean = true) {
     file?.url = getCachedImageUrlOverride().ifEmpty { file.url }
     if (isAnilistDefaultPersonImage(file?.url)) {
         tryWith { Glide.with(this.context).clear(this) }
@@ -1000,19 +1000,21 @@ fun ImageView.loadImage(file: FileUrl?, size: Int = 0) {
     }
     if (file?.url?.isNotEmpty() == true) {
         tryWith {
-            if (file.url.startsWith("content://")) {
-                Glide.with(this.context).load(file.url.toUri()).transition(withCrossFade())
-                    .override(size).into(this)
+            val model: Any = if (file.url.startsWith("content://")) {
+                file.url.toUri()
             } else {
-                val glideUrl = GlideUrl(file.url) { file.headers }
-                Glide.with(this.context).load(glideUrl).transition(withCrossFade()).override(size)
-                    .into(this)
+                GlideUrl(file.url) { file.headers }
             }
+            var request = Glide.with(this.context).load(model)
+            request = if (crossFade) request.transition(withCrossFade()) else request.dontAnimate()
+            // Omit override() when size <= 0 so Glide downsamples to the ImageView bounds instead of full-res.
+            if (size > 0) request = request.override(size)
+            request.into(this)
         }
     }
 }
 
-fun ImageView.loadImage(file: FileUrl?, width: Int = 0, height: Int = 0) {
+fun ImageView.loadImage(file: FileUrl?, width: Int = 0, height: Int = 0, crossFade: Boolean = true) {
     file?.url = getCachedImageUrlOverride().ifEmpty { file.url }
     if (isAnilistDefaultPersonImage(file?.url)) {
         tryWith { Glide.with(this.context).clear(this) }
@@ -1021,25 +1023,27 @@ fun ImageView.loadImage(file: FileUrl?, width: Int = 0, height: Int = 0) {
     }
     if (file?.url?.isNotEmpty() == true) {
         tryWith {
-            if (file.url.startsWith("content://")) {
-                Glide.with(this.context).load(file.url.toUri()).transition(withCrossFade())
-                    .override(width, height).into(this)
+            val model: Any = if (file.url.startsWith("content://")) {
+                file.url.toUri()
             } else {
-                val glideUrl = GlideUrl(file.url) { file.headers }
-                Glide.with(this.context).load(glideUrl).transition(withCrossFade())
-                    .override(width, height)
-                    .into(this)
+                GlideUrl(file.url) { file.headers }
             }
+            var request = Glide.with(this.context).load(model)
+            request = if (crossFade) request.transition(withCrossFade()) else request.dontAnimate()
+            if (width > 0 && height > 0) request = request.override(width, height)
+            request.into(this)
         }
     }
 }
 
 
-fun ImageView.loadLocalImage(file: File?, size: Int = 0) {
+fun ImageView.loadLocalImage(file: File?, size: Int = 0, crossFade: Boolean = true) {
     if (file?.exists() == true) {
         tryWith {
-            Glide.with(this.context).load(file).transition(withCrossFade()).override(size)
-                .into(this)
+            var request = Glide.with(this.context).load(file)
+            request = if (crossFade) request.transition(withCrossFade()) else request.dontAnimate()
+            if (size > 0) request = request.override(size)
+            request.into(this)
         }
     }
 }
@@ -1807,34 +1811,49 @@ suspend fun View.pop() {
 fun blurImage(imageView: ImageView, banner: String?) {
     if (isAnilistDefaultPersonImage(banner)) {
         tryWith { Glide.with(imageView.context).clear(imageView) }
+        imageView.setTag(R.id.itemCompactBanner, null)
         imageView.setImageDrawable(createPersonPlaceholderDrawable(imageView.context))
         return
     }
     if (banner != null) {
+        val blurEnabled = PrefManager.getVal<Boolean>(PrefName.BlurBanners)
         val radius = PrefManager.getVal<Float>(PrefName.BlurRadius).toInt()
         val sampling = PrefManager.getVal<Float>(PrefName.BlurSampling).toInt()
         val context = imageView.context
         if (!(context as Activity).isDestroyed) {
             val url = getCachedImageUrlOverride().ifEmpty { banner }
-            if (PrefManager.getVal(PrefName.BlurBanners)) {
+            val tagKey = "$url|$blurEnabled|$radius|$sampling"
+            if (imageView.getTag(R.id.itemCompactBanner) == tagKey && imageView.drawable != null) {
+                return
+            }
+            imageView.setTag(R.id.itemCompactBanner, tagKey)
+            val model: Any = if (banner.startsWith("http")) {
+                GlideUrl(url)
+            } else if (banner.startsWith("content://")) {
+                url.toUri()
+            } else {
+                File(url)
+            }
+            if (blurEnabled) {
+                // Decode smaller when blurring immediately to cut CPU/memory overhead during scroll.
                 Glide.with(context as Context)
-                    .load(
-                        if (banner.startsWith("http")) GlideUrl(url) else if (banner.startsWith("content://")) url.toUri() else File(url)
-                    )
-                    .diskCacheStrategy(DiskCacheStrategy.RESOURCE).override(400)
+                    .load(model)
+                    .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
+                    .override(240)
+                    .dontAnimate()
                     .apply(RequestOptions.bitmapTransform(BlurTransformation(radius, sampling)))
                     .into(imageView)
-
             } else {
                 Glide.with(context as Context)
-                    .load(
-                        if (banner.startsWith("http")) GlideUrl(url) else if (banner.startsWith("content://")) url.toUri() else File(url)
-                    )
-                    .diskCacheStrategy(DiskCacheStrategy.RESOURCE).override(400)
+                    .load(model)
+                    .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
+                    .override(400)
+                    .dontAnimate()
                     .into(imageView)
             }
         }
     } else {
+        imageView.setTag(R.id.itemCompactBanner, null)
         imageView.setImageResource(R.drawable.linear_gradient_bg)
     }
 }

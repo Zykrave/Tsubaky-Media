@@ -257,16 +257,28 @@ fun hasExplicitServer(
  * null when nothing is playable. Callers always consult the explicit
  * name hit first and never pass its result through here.
  */
-private val REGEX_DUB_TOKEN = Regex("""\bdub(?:bed)?\b""", RegexOption.IGNORE_CASE)
-private val REGEX_SUB_TOKEN = Regex("""\bsub(?:bed)?\b""", RegexOption.IGNORE_CASE)
-private val REGEX_DUAL_TOKEN = Regex("""\bdual[\s._-]*audio\b""", RegexOption.IGNORE_CASE)
+// Use non-letter boundaries so `_dub`, `(Dub)`, and `[ENG]` match while `double`/`subtle` do not.
+private val REGEX_DUB_TOKEN = Regex("""(?<![A-Za-z])(?:dub(?:bed)?|english|eng)(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+private val REGEX_SUB_TOKEN = Regex("""(?<![A-Za-z])sub(?:bed)?(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+private val REGEX_DUAL_TOKEN = Regex(
+    """(?<![A-Za-z])(?:dual[\s._-]*audio|multi[\s._-]*audio|sub\s*[/+&]\s*dub|dub\s*[/+&]\s*sub)(?![A-Za-z])""",
+    RegexOption.IGNORE_CASE,
+)
 
-private fun extractorMatchesPreferDub(extractor: VideoExtractor, preferDub: Boolean): Boolean {
+/**
+ * Returns audio match rank for [preferDub]: 0 = dedicated match, 1 = dual/both, 2 = no match.
+ */
+private fun extractorAudioRank(extractor: VideoExtractor, preferDub: Boolean): Int {
     val name = extractor.server.name
-    if (REGEX_DUAL_TOKEN.containsMatchIn(name)) return false
+    val isDual = REGEX_DUAL_TOKEN.containsMatchIn(name)
     val isDub = REGEX_DUB_TOKEN.containsMatchIn(name)
     val isSub = REGEX_SUB_TOKEN.containsMatchIn(name)
-    return if (preferDub) isDub && !isSub else isSub && !isDub
+    return when {
+        preferDub && isDub && !isSub && !isDual -> 0
+        !preferDub && isSub && !isDub && !isDual -> 0
+        isDual || (isDub && isSub) -> 1
+        else -> 2
+    }
 }
 
 fun preferredPlayableFallback(
@@ -276,8 +288,10 @@ fun preferredPlayableFallback(
     val playable = extractors?.filter { it.videos.isNotEmpty() }.orEmpty()
     if (playable.isEmpty()) return null
     if (preferDub != null) {
-        playable.firstOrNull { it.isPreferred && extractorMatchesPreferDub(it, preferDub) }?.let { return it }
-        playable.firstOrNull { extractorMatchesPreferDub(it, preferDub) }?.let { return it }
+        playable.firstOrNull { it.isPreferred && extractorAudioRank(it, preferDub) == 0 }?.let { return it }
+        playable.firstOrNull { extractorAudioRank(it, preferDub) == 0 }?.let { return it }
+        playable.firstOrNull { it.isPreferred && extractorAudioRank(it, preferDub) == 1 }?.let { return it }
+        playable.firstOrNull { extractorAudioRank(it, preferDub) == 1 }?.let { return it }
     }
     return playable.firstOrNull { it.isPreferred } ?: playable.firstOrNull()
 }

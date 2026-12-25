@@ -86,6 +86,7 @@ class DynamicAnimeParser(extension: AnimeExtension.Installed) : AnimeParser() {
         get() = userSelectDub ?: getDub()
         set(value) {
             userSelectDub = value
+            setDub(value)
         }
 
     private fun getDub(): Boolean {
@@ -110,9 +111,27 @@ class DynamicAnimeParser(extension: AnimeExtension.Installed) : AnimeParser() {
     }
 
     private fun setDub(setDub: Boolean) {
-        // Do not mutate extension SharedPreferences automatically.
-        // Extension preferences (e.g. preferred quality, server, sub/dub) configured by the user
-        // in extension settings are preserved intact for sortVideos() to process.
+        val configurableSource = extension.sources.getOrNull(sourceLanguage) as? ConfigurableAnimeSource
+            ?: return
+        val context = currContext() ?: return
+        val targetType = if (setDub) MediaNameAdapter.SubDubType.DUB else MediaNameAdapter.SubDubType.SUB
+        runCatching {
+            val sharedPreferences = context.getSharedPreferences(
+                configurableSource.getPreferenceKey(),
+                Context.MODE_PRIVATE,
+            )
+            val editor = sharedPreferences.edit()
+            var changed = false
+            sharedPreferences.all.forEach { (key, value) ->
+                val raw = value as? String ?: return@forEach
+                val updated = MediaNameAdapter.setSubDub(raw, targetType) ?: return@forEach
+                if (updated != raw) {
+                    editor.putString(key, updated)
+                    changed = true
+                }
+            }
+            if (changed) editor.apply()
+        }
     }
 
     override fun isDubAvailableSeparately(sourceLang: Int?): Boolean {
@@ -139,11 +158,77 @@ class DynamicAnimeParser(extension: AnimeExtension.Installed) : AnimeParser() {
         return false
     }
 
+    /** Best-effort sync of Tsubaky's single global extension defaults into source_<id> SharedPreferences. */
+    private fun syncGlobalExtensionPrefs() {
+        val configurableSource = extension.sources.getOrNull(sourceLanguage) as? ConfigurableAnimeSource
+            ?: extension.sources.filterIsInstance<ConfigurableAnimeSource>().firstOrNull()
+            ?: return
+        val context = currContext() ?: return
+        runCatching {
+            val prefs = context.getSharedPreferences(
+                configurableSource.getPreferenceKey(),
+                Context.MODE_PRIVATE,
+            )
+            val all = prefs.all
+            if (all.isEmpty()) return
+            val preferDub = ani.dantotsu.settings.saving.PrefManager.getVal<Boolean>(
+                ani.dantotsu.settings.saving.PrefName.SettingsPreferDub,
+            )
+            val quality = ani.dantotsu.settings.saving.PrefManager.getVal<String>(
+                ani.dantotsu.settings.saving.PrefName.PreferredQuality,
+            )
+            val titleLang = ani.dantotsu.settings.saving.PrefManager.getVal<String>(
+                ani.dantotsu.settings.saving.PrefName.PreferredTitleLanguage,
+            )
+            val includeMtl = ani.dantotsu.settings.saving.PrefManager.getVal<Boolean>(
+                ani.dantotsu.settings.saving.PrefName.IncludeMtlSubtitles,
+            )
+            val targetAudio = if (preferDub) MediaNameAdapter.SubDubType.DUB else MediaNameAdapter.SubDubType.SUB
+            val editor = prefs.edit()
+            var changed = false
+            all.forEach { (key, value) ->
+                val lowerKey = key.lowercase()
+                when (value) {
+                    is Boolean -> {
+                        if (lowerKey.contains("mtl") || lowerKey.contains("machine")) {
+                            if (value != includeMtl) {
+                                editor.putBoolean(key, includeMtl)
+                                changed = true
+                            }
+                        }
+                    }
+                    is String -> {
+                        if (lowerKey.contains("quality") || lowerKey.contains("res")) {
+                            if (value != quality && quality.isNotBlank()) {
+                                editor.putString(key, quality)
+                                changed = true
+                            }
+                        } else if (lowerKey.contains("title") && lowerKey.contains("lang")) {
+                            if (value != titleLang && titleLang.isNotBlank()) {
+                                editor.putString(key, titleLang)
+                                changed = true
+                            }
+                        } else if (userSelectDub == null) {
+                            MediaNameAdapter.setSubDub(value, targetAudio)?.let { updated ->
+                                if (updated != value) {
+                                    editor.putString(key, updated)
+                                    changed = true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (changed) editor.apply()
+        }
+    }
+
     override suspend fun loadEpisodes(
         animeLink: String,
         extra: Map<String, String>?,
         sAnime: SAnime
     ): List<Episode> {
+        syncGlobalExtensionPrefs()
         val source = (extension.sources.getOrNull(sourceLanguage)
             ?: extension.sources.firstOrNull()) as? AnimeSource
             ?: return emptyList()
@@ -259,6 +344,7 @@ class DynamicAnimeParser(extension: AnimeExtension.Installed) : AnimeParser() {
         extra: Map<String, String>?,
         sEpisode: SEpisode
     ): List<VideoServer> {
+        syncGlobalExtensionPrefs()
         val source = (extension.sources.getOrNull(sourceLanguage)
             ?: extension.sources.firstOrNull()) as? AnimeSource ?: return emptyList()
 

@@ -1428,15 +1428,14 @@ class IdentityContinuityTest {
     }
 
     @Test
-    fun exact_slot_action_on_null_clears_stale_key() {
-        // ON + unkeyable manual choice must CLEAR, not preserve, a
-        // stale previously persisted exact key.
+    fun exact_slot_action_on_null_preserves_existing_key() {
+        // ON + unkeyable manual choice leaves any existing exact key untouched.
         assertEquals(
-            RememberedSelectionPolicy.ExactSlotAction.CLEAR,
+            RememberedSelectionPolicy.ExactSlotAction.NO_CHANGE,
             RememberedSelectionPolicy.exactSlotAction(true, null),
         )
         assertEquals(
-            RememberedSelectionPolicy.ExactSlotAction.CLEAR,
+            RememberedSelectionPolicy.ExactSlotAction.NO_CHANGE,
             RememberedSelectionPolicy.exactSlotAction(true, "   "),
         )
         assertFalse(RememberedSelectionPolicy.shouldWriteExactKey(true, null))
@@ -1471,14 +1470,14 @@ class IdentityContinuityTest {
     }
 
     @Test
-    fun auto_recovery_persistence_on_null_key_persists_legacy_and_clears() {
+    fun auto_recovery_persistence_on_null_key_persists_legacy_and_keeps_exact() {
         val d = RememberedSelectionPolicy.autoRecoveryPersistence(
             makeDefault = true,
             exactKey = null,
         )
         assertTrue(d.persistLegacyServer)
         assertEquals(
-            RememberedSelectionPolicy.ExactSlotAction.CLEAR,
+            RememberedSelectionPolicy.ExactSlotAction.NO_CHANGE,
             d.exactAction,
         )
     }
@@ -1675,9 +1674,9 @@ class IdentityContinuityTest {
     }
 
     @Test
-    fun remembered_on_null_exact_null_family_clears_exact_preserves_family() {
+    fun remembered_on_null_exact_null_family_preserves_both() {
         assertEquals(
-            RememberedSelectionPolicy.ExactSlotAction.CLEAR,
+            RememberedSelectionPolicy.ExactSlotAction.NO_CHANGE,
             RememberedSelectionPolicy.exactSlotAction(true, null),
         )
         assertEquals(

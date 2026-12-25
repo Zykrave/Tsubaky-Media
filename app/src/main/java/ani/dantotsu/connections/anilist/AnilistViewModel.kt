@@ -350,9 +350,14 @@ class AnilistHomeViewModel : ViewModel() {
             }
             withContext(Dispatchers.Main) { genres.value = true }
         } else {
-            syncPendingProgressUpdates()
-            syncPendingDeletions()
-            val ret = Anilist.query.getGenresAndTags()
+            val ret = coroutineScope {
+                val pendingProgress = async { syncPendingProgressUpdates() }
+                val pendingDeletions = async { syncPendingDeletions() }
+                val genresTask = async { Anilist.query.getGenresAndTags() }
+                pendingProgress.await()
+                pendingDeletions.await()
+                genresTask.await()
+            }
             withContext(Dispatchers.Main) { genres.value = ret }
         }
     }
@@ -578,29 +583,37 @@ class AnilistAnimeViewModel : ViewModel() {
         return updated.value != null || trending.value != null
     }
 
-    private suspend fun loadAllFromMAL() {
+    private suspend fun loadAllFromMAL() = coroutineScope {
         // Upstream 4d399645: populate the trending rail in rescue fallback.
-        tryWithSuspend {
-            loadTrending(1)
+        launch {
+            tryWithSuspend { loadTrending(1) }
         }
-        tryWithSuspend {
-            MAL.query.getAnimeRanking("airing", 15)?.data?.let { entries ->
-                updated.postValue(entries.map { Media(it.node, true) }.toMutableList())
+        launch {
+            tryWithSuspend {
+                MAL.query.getAnimeRanking("airing", 15)?.data?.let { entries ->
+                    updated.postValue(entries.map { Media(it.node, true) }.toMutableList())
+                }
             }
         }
-        tryWithSuspend {
-            MAL.query.getAnimeRanking("bypopularity", 15)?.data?.let { entries ->
-                popularMovies.postValue(entries.map { Media(it.node, true) }.toMutableList())
+        launch {
+            tryWithSuspend {
+                MAL.query.getAnimeRanking("bypopularity", 15)?.data?.let { entries ->
+                    popularMovies.postValue(entries.map { Media(it.node, true) }.toMutableList())
+                }
             }
         }
-        tryWithSuspend {
-            MAL.query.getAnimeRanking("all", 15)?.data?.let { entries ->
-                topRatedAnime.postValue(entries.map { Media(it.node, true) }.toMutableList())
+        launch {
+            tryWithSuspend {
+                MAL.query.getAnimeRanking("all", 15)?.data?.let { entries ->
+                    topRatedAnime.postValue(entries.map { Media(it.node, true) }.toMutableList())
+                }
             }
         }
-        tryWithSuspend {
-            MAL.query.getAnimeRanking("favorite", 15)?.data?.let { entries ->
-                mostFavAnime.postValue(entries.map { Media(it.node, true) }.toMutableList())
+        launch {
+            tryWithSuspend {
+                MAL.query.getAnimeRanking("favorite", 15)?.data?.let { entries ->
+                    mostFavAnime.postValue(entries.map { Media(it.node, true) }.toMutableList())
+                }
             }
         }
     }
@@ -817,34 +830,44 @@ class AnilistMangaViewModel : ViewModel() {
         return popularManga.value != null || trending.value != null
     }
 
-    private suspend fun loadAllFromMAL() {
+    private suspend fun loadAllFromMAL() = coroutineScope {
         // Upstream 4d399645: populate the trending rail in rescue fallback.
-        tryWithSuspend {
-            loadTrending()
+        launch {
+            tryWithSuspend { loadTrending() }
         }
-        tryWithSuspend {
-            MAL.query.getMangaRanking("manga", 15)?.data?.let { entries ->
-                popularManga.postValue(entries.map { Media(it.node, false) }.toMutableList())
+        launch {
+            tryWithSuspend {
+                MAL.query.getMangaRanking("manga", 15)?.data?.let { entries ->
+                    popularManga.postValue(entries.map { Media(it.node, false) }.toMutableList())
+                }
             }
         }
-        tryWithSuspend {
-            MAL.query.getMangaRanking("manhwa", 15)?.data?.let { entries ->
-                popularManhwa.postValue(entries.map { Media(it.node, false) }.toMutableList())
+        launch {
+            tryWithSuspend {
+                MAL.query.getMangaRanking("manhwa", 15)?.data?.let { entries ->
+                    popularManhwa.postValue(entries.map { Media(it.node, false) }.toMutableList())
+                }
             }
         }
-        tryWithSuspend {
-            MAL.query.getMangaRanking("novels", 15)?.data?.let { entries ->
-                popularNovel.postValue(entries.map { Media(it.node, false) }.toMutableList())
+        launch {
+            tryWithSuspend {
+                MAL.query.getMangaRanking("novels", 15)?.data?.let { entries ->
+                    popularNovel.postValue(entries.map { Media(it.node, false) }.toMutableList())
+                }
             }
         }
-        tryWithSuspend {
-            MAL.query.getMangaRanking("all", 15)?.data?.let { entries ->
-                topRatedManga.postValue(entries.map { Media(it.node, false) }.toMutableList())
+        launch {
+            tryWithSuspend {
+                MAL.query.getMangaRanking("all", 15)?.data?.let { entries ->
+                    topRatedManga.postValue(entries.map { Media(it.node, false) }.toMutableList())
+                }
             }
         }
-        tryWithSuspend {
-            MAL.query.getMangaRanking("favorite", 15)?.data?.let { entries ->
-                mostFavManga.postValue(entries.map { Media(it.node, false) }.toMutableList())
+        launch {
+            tryWithSuspend {
+                MAL.query.getMangaRanking("favorite", 15)?.data?.let { entries ->
+                    mostFavManga.postValue(entries.map { Media(it.node, false) }.toMutableList())
+                }
             }
         }
     }
@@ -1098,23 +1121,147 @@ class AnilistSearch : ViewModel() {
                     users = userJob?.await().orEmpty().toMutableList(),
                 )
             }
-            mixedResult.postIfLatest(SearchType.ALL, requestId, result)
+            val ranked = withContext(Dispatchers.Default) {
+                val animeList = if (includeAnime && result.anime.isNotEmpty()) {
+                    ani.dantotsu.media.FuzzyTitleMatcher.filterAndRankMedia(search, result.anime).toMutableList()
+                } else result.anime
+                val mangaList = if (includeManga && result.manga.isNotEmpty()) {
+                    ani.dantotsu.media.FuzzyTitleMatcher.filterAndRankMedia(search, result.manga).toMutableList()
+                } else result.manga
+                result.copy(anime = animeList, manga = mangaList)
+            }
+            val needAnimeFallback = includeAnime && ranked.anime.isEmpty()
+            val needMangaFallback = includeManga && ranked.manga.isEmpty()
+            if (needAnimeFallback || needMangaFallback) {
+                val (fbAnime, fbManga) = resolveMixedTypoFallback(
+                    query = search,
+                    needAnime = needAnimeFallback,
+                    needManga = needMangaFallback,
+                    allowAdult = allowAdult,
+                    rescueMode = true,
+                )
+                mixedResult.postIfLatest(
+                    SearchType.ALL,
+                    requestId,
+                    ranked.copy(
+                        anime = if (needAnimeFallback) fbAnime.toMutableList() else ranked.anime,
+                        manga = if (needMangaFallback) fbManga.toMutableList() else ranked.manga,
+                    ),
+                )
+                return
+            }
+            mixedResult.postIfLatest(SearchType.ALL, requestId, ranked)
             return
         }
-        mixedResult.postIfLatest(
-            SearchType.ALL,
-            requestId,
-            Anilist.query.searchAll(
-                search = search,
-                isAdult = if (allowAdult) null else false,
-                includeAnime = includeAnime,
-                includeManga = includeManga,
-                includeCharacters = includeCharacters,
-                includeStaff = includeStaff,
-                includeStudios = includeStudios,
-                includeUsers = includeUsers,
-            ),
+        val result = Anilist.query.searchAll(
+            search = search,
+            isAdult = if (allowAdult) null else false,
+            includeAnime = includeAnime,
+            includeManga = includeManga,
+            includeCharacters = includeCharacters,
+            includeStaff = includeStaff,
+            includeStudios = includeStudios,
+            includeUsers = includeUsers,
         )
+        if (result == null) {
+            mixedResult.postIfLatest(SearchType.ALL, requestId, null)
+            return
+        }
+        val ranked = withContext(Dispatchers.Default) {
+            val animeList = if (includeAnime && result.anime.isNotEmpty()) {
+                ani.dantotsu.media.FuzzyTitleMatcher.filterAndRankMedia(search, result.anime).toMutableList()
+            } else result.anime
+            val mangaList = if (includeManga && result.manga.isNotEmpty()) {
+                ani.dantotsu.media.FuzzyTitleMatcher.filterAndRankMedia(search, result.manga).toMutableList()
+            } else result.manga
+            result.copy(anime = animeList, manga = mangaList)
+        }
+        val needAnimeFallback = includeAnime && ranked.anime.isEmpty()
+        val needMangaFallback = includeManga && ranked.manga.isEmpty()
+        if (needAnimeFallback || needMangaFallback) {
+            val (fbAnime, fbManga) = resolveMixedTypoFallback(
+                query = search,
+                needAnime = needAnimeFallback,
+                needManga = needMangaFallback,
+                allowAdult = allowAdult,
+                rescueMode = false,
+            )
+            mixedResult.postIfLatest(
+                SearchType.ALL,
+                requestId,
+                ranked.copy(
+                    anime = if (needAnimeFallback) fbAnime.toMutableList() else ranked.anime,
+                    manga = if (needMangaFallback) fbManga.toMutableList() else ranked.manga,
+                ),
+            )
+            return
+        }
+        mixedResult.postIfLatest(SearchType.ALL, requestId, ranked)
+    }
+
+    private suspend fun resolveMixedTypoFallback(
+        query: String,
+        needAnime: Boolean,
+        needManga: Boolean,
+        allowAdult: Boolean,
+        rescueMode: Boolean,
+    ): Pair<List<Media>, List<Media>> {
+        val candidates = ani.dantotsu.media.FuzzyTitleMatcher.fallbackQueries(query)
+        val animeHits = ArrayList<Media>()
+        val mangaHits = ArrayList<Media>()
+        if (candidates.isNotEmpty()) {
+            for (altQuery in candidates) {
+                if (!rescueMode) {
+                    val alt = tryWithSuspend {
+                        Anilist.query.searchAll(
+                            search = altQuery,
+                            isAdult = if (allowAdult) null else false,
+                            includeAnime = needAnime && animeHits.isEmpty(),
+                            includeManga = needManga && mangaHits.isEmpty(),
+                            includeCharacters = false,
+                            includeStaff = false,
+                            includeStudios = false,
+                            includeUsers = false,
+                        )
+                    }
+                    if (needAnime && animeHits.isEmpty()) {
+                        alt?.anime?.let { animeHits.addAll(it) }
+                    }
+                    if (needManga && mangaHits.isEmpty()) {
+                        alt?.manga?.let { mangaHits.addAll(it) }
+                    }
+                } else {
+                    if (needAnime && animeHits.isEmpty()) {
+                        tryWithSuspend {
+                            MAL.jikan.search(query = altQuery, endpoint = "anime", page = 1, sfw = !allowAdult)
+                                ?.data?.take(8)?.map { Media(it, true) }
+                        }?.let { animeHits.addAll(it) }
+                    }
+                    if (needManga && mangaHits.isEmpty()) {
+                        tryWithSuspend {
+                            MAL.jikan.search(query = altQuery, endpoint = "manga", page = 1, sfw = !allowAdult)
+                                ?.data?.take(8)?.map { Media(it, false) }
+                        }?.let { mangaHits.addAll(it) }
+                    }
+                }
+                if ((!needAnime || animeHits.isNotEmpty()) && (!needManga || mangaHits.isNotEmpty())) {
+                    break
+                }
+            }
+        }
+        return withContext(Dispatchers.Default) {
+            val rankedAnime = if (needAnime) {
+                val merged = (animeHits + ani.dantotsu.media.RecentMediaCache.search(query, isAnime = true, allowAdult = allowAdult))
+                    .distinctBy { it.id }
+                ani.dantotsu.media.FuzzyTitleMatcher.filterAndRankMedia(query, merged, filterNonMatching = true).take(8)
+            } else emptyList()
+            val rankedManga = if (needManga) {
+                val merged = (mangaHits + ani.dantotsu.media.RecentMediaCache.search(query, isAnime = false, allowAdult = allowAdult))
+                    .distinctBy { it.id }
+                ani.dantotsu.media.FuzzyTitleMatcher.filterAndRankMedia(query, merged, filterNonMatching = true).take(8)
+            } else emptyList()
+            rankedAnime to rankedManga
+        }
     }
 
     private suspend fun loadAniMangaSearch(r: AniMangaSearchResults, type: SearchType, requestId: Long) =
@@ -1199,6 +1346,17 @@ class AnilistSearch : ViewModel() {
                 endDate = endDate,
                 sfw = !r.isAdult,
             )
+            var jikanItems = res?.data?.map { Media(it, isAnime) } ?: emptyList()
+            val queryText = r.search?.trim().orEmpty()
+            if (page == 1 && queryText.isNotEmpty()) {
+                jikanItems = if (jikanItems.isNotEmpty()) {
+                    withContext(Dispatchers.Default) {
+                        ani.dantotsu.media.FuzzyTitleMatcher.filterAndRankMedia(queryText, jikanItems)
+                    }
+                } else {
+                    resolveAniMangaTypoFallback(queryText, isAnime, r.isAdult, rescueMode = true)
+                }
+            }
             aniMangaResult.postIfLatest(
                 type,
                 requestId,
@@ -1213,36 +1371,89 @@ class AnilistSearch : ViewModel() {
                     seasonYear = r.seasonYear,
                     startYear = r.startYear,
                     page = page,
-                    results = (res?.data?.map { Media(it, isAnime) } ?: emptyList()).toMutableList(),
+                    results = jikanItems.toMutableList(),
                     hasNextPage = res?.pagination?.hasNextPage ?: false,
                 )
             )
             return
         }
-        aniMangaResult.postIfLatest(
-            type,
-            requestId,
-            Anilist.query.searchAniManga(
-                r.type,
-                page,
-                r.perPage,
-                r.search,
-                r.sort,
-                r.genres,
-                r.tags,
-                r.status,
-                r.source,
-                r.format,
-                r.countryOfOrigin,
-                r.isAdult,
-                r.onList,
-                r.excludedGenres,
-                r.excludedTags,
-                r.startYear,
-                r.seasonYear,
-                r.season,
-            )
+        val response = Anilist.query.searchAniManga(
+            r.type,
+            page,
+            r.perPage,
+            r.search,
+            r.sort,
+            r.genres,
+            r.tags,
+            r.status,
+            r.source,
+            r.format,
+            r.countryOfOrigin,
+            r.isAdult,
+            r.onList,
+            r.excludedGenres,
+            r.excludedTags,
+            r.startYear,
+            r.seasonYear,
+            r.season,
         )
+        val queryText = r.search?.trim().orEmpty()
+        val finalResponse = if (response != null && page == 1 && queryText.isNotEmpty()) {
+            val ranked = if (response.results.isNotEmpty()) {
+                if (r.sort.isNullOrBlank()) {
+                    withContext(Dispatchers.Default) {
+                        ani.dantotsu.media.FuzzyTitleMatcher.filterAndRankMedia(queryText, response.results)
+                    }
+                } else response.results
+            } else {
+                resolveAniMangaTypoFallback(
+                    query = queryText,
+                    isAnime = r.type == "ANIME",
+                    allowAdult = r.isAdult,
+                    rescueMode = false,
+                )
+            }
+            response.copy(results = ranked.toMutableList())
+        } else {
+            response
+        }
+        aniMangaResult.postIfLatest(type, requestId, finalResponse)
+    }
+
+    private suspend fun resolveAniMangaTypoFallback(
+        query: String,
+        isAnime: Boolean,
+        allowAdult: Boolean,
+        rescueMode: Boolean,
+    ): List<Media> {
+        val fetched = ArrayList<Media>()
+        val typeName = if (isAnime) "ANIME" else "MANGA"
+        val endpoint = if (isAnime) "anime" else "manga"
+        for (altQuery in ani.dantotsu.media.FuzzyTitleMatcher.fallbackQueries(query)) {
+            val hits = tryWithSuspend {
+                if (rescueMode) {
+                    MAL.jikan.search(query = altQuery, endpoint = endpoint, page = 1, sfw = !allowAdult)
+                        ?.data?.map { Media(it, isAnime) }
+                } else {
+                    Anilist.query.searchAniManga(
+                        type = typeName,
+                        page = 1,
+                        perPage = 25,
+                        search = altQuery,
+                        isAdult = allowAdult,
+                    )?.results
+                }
+            }.orEmpty()
+            if (hits.isNotEmpty()) {
+                fetched.addAll(hits)
+                break
+            }
+        }
+        return withContext(Dispatchers.Default) {
+            val merged = (fetched + ani.dantotsu.media.RecentMediaCache.search(query, isAnime, allowAdult))
+                .distinctBy { it.id }
+            ani.dantotsu.media.FuzzyTitleMatcher.filterAndRankMedia(query, merged, filterNonMatching = true)
+        }
     }
 
     private suspend fun loadCharacterSearch(r: CharacterSearchResults, requestId: Long) =

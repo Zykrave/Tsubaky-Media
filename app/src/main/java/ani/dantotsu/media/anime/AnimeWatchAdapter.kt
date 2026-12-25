@@ -124,7 +124,8 @@ class AnimeWatchAdapter(
         val offline = !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
 
         binding.mediaSourceNameContainer.isGone = offline
-        binding.mediaSourceSettings.isGone = offline
+        // Per-extension settings menu replaced by global Player settings section.
+        binding.mediaSourceSettings.isGone = true
         binding.mediaSourceSearch.isGone = offline
         binding.mediaSourceTitle.isGone = offline
 

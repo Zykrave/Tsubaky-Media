@@ -661,6 +661,12 @@ class AnilistQueries {
     }
 
     suspend fun getUserStatus(forceRefresh: Boolean = false): ArrayList<User>? {
+        // Stories/social startup ping disabled to avoid background network traffic and error toasts.
+        return arrayListOf()
+    }
+
+    @Suppress("unused")
+    private suspend fun getUserStatusLegacy(forceRefresh: Boolean = false): ArrayList<User>? {
         val toShow = HomeLayoutDefaults.normalizeVisibility(
             PrefManager.getVal(PrefName.HomeLayout)
         )
@@ -1644,8 +1650,10 @@ class AnilistQueries {
         adultOnly: Boolean = false,
         bypassCache: Boolean = false,
     ): AniMangaSearchResults? {
-        val effectiveAdult = if (adultOnly) true else isAdult
-        val variables = """{"type":"$type","isAdult":$effectiveAdult
+        // Omit isAdult when adultOnly is ON so SFW + NSFW return (and SFW still returns for logged-out/SFW accounts).
+        val effectiveAdult: Boolean? = if (adultOnly) null else isAdult
+        val adultVar = if (effectiveAdult != null) ""","isAdult":$effectiveAdult""" else ""
+        val variables = """{"type":"$type"$adultVar
             ${if (onList != null) ""","onList":$onList""" else ""}
             ${if (page != null) ""","page":"$page"""" else ""}
             ${if (id != null) ""","id":"$id"""" else ""}
@@ -1717,6 +1725,7 @@ class AnilistQueries {
             }
 
             val pageInfo = response.pageInfo ?: return null
+            ani.dantotsu.media.RecentMediaCache.recordAll(responseArray)
 
             return AniMangaSearchResults(
                 type = type,
@@ -2051,6 +2060,9 @@ class AnilistQueries {
             }
         }?.toMutableList() ?: mutableListOf()
 
+        ani.dantotsu.media.RecentMediaCache.recordAll(anime)
+        ani.dantotsu.media.RecentMediaCache.recordAll(manga)
+
         val characters = data.characters?.characters?.map { i ->
             Character(
                 i.id,
@@ -2117,7 +2129,8 @@ class AnilistQueries {
             type == "MANGA" && !getPreference(PrefName.IncludeMangaList) -> "onList:false"
             else -> ""
         }
-        val isAdult = if (getPreference(PrefName.AdultOnly)) "isAdult:true" else ""
+        // Omit isAdult when AdultOnly is ON so both SFW and NSFW return instead of strict NSFW-only.
+        val isAdult = if (getPreference(PrefName.AdultOnly)) "" else "isAdult:false"
         val formatFilter = format?.let { "format:$it, " } ?: ""
         val countryFilter = country?.let { "countryOfOrigin:$it, " } ?: ""
 
@@ -2137,7 +2150,7 @@ class AnilistQueries {
     private fun queryAnimeList(onList: Boolean = true): String {
         val (season, year) = Anilist.currentSeasons[1]
         val includeList = if (!onList) "onList:false" else ""
-        val isAdult = if (getPreference(PrefName.AdultOnly)) "isAdult:true" else ""
+        val isAdult = if (getPreference(PrefName.AdultOnly)) "" else "isAdult:false"
         return buildString {
             append(
                 """{recentUpdates:${recentAnimeUpdates(1)} trendingMovies:${
@@ -2158,7 +2171,7 @@ class AnilistQueries {
 
     private fun queryMangaList(onList: Boolean = true): String {
         val includeList = if (!onList) "onList:false" else ""
-        val isAdult = if (getPreference(PrefName.AdultOnly)) "isAdult:true" else ""
+        val isAdult = if (getPreference(PrefName.AdultOnly)) "" else "isAdult:false"
         return buildString {
             append(
                 """{trendingManga:${
@@ -2224,7 +2237,7 @@ class AnilistQueries {
             return page?.airingSchedules?.mapNotNull { i ->
                 i.media?.takeIf { !idArr.contains(it.id) }?.let {
                     val shouldAdd = when {
-                        !listOnly && adultOnly && it.isAdult == true -> true
+                        !listOnly && adultOnly -> true
                         !listOnly && !adultOnly && it.countryOfOrigin == "JP" && it.isAdult == false -> true
                         listOnly && it.mediaListEntry != null -> true
                         else -> false
@@ -2245,6 +2258,7 @@ class AnilistQueries {
             list["trending"] = mediaList(trending)
             list["popular"] = mediaList(popular)
         }
+        list.values.forEach { ani.dantotsu.media.RecentMediaCache.recordAll(it) }
         return list
     }
 
@@ -2261,6 +2275,7 @@ class AnilistQueries {
             list["trending"] = mediaList(trending)
             list["popular"] = mediaList(popular)
         }
+        list.values.forEach { ani.dantotsu.media.RecentMediaCache.recordAll(it) }
         return list
     }
 

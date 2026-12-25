@@ -72,6 +72,7 @@ class PlayerSubtitleManager(
     private var currentActiveSubFormat: String = "SRT"
     private var currentActiveSubLang: String = ""
     private var serverSubJob: Job? = null
+    private var onlineSubJob: Job? = null
     // Beta03 CP3 safety: generation-gate for async server-subtitle downloads.
     // A completion applies only while its captured generation is still current;
     // any newer intent (Off / Track / online / local / newer server choice)
@@ -80,12 +81,13 @@ class PlayerSubtitleManager(
 
     /**
      * Record a newer superseding subtitle intent (explicit Off, embedded
-     * track, online/local selection). Cancels any in-flight server download
-     * and invalidates its completion even if it already finished fetching.
+     * track, online/local selection). Cancels any in-flight server or online
+     * download and invalidates its completion even if it already finished fetching.
      */
     fun noteSupersedingIntent() {
         serverSubIntentGate.supersede()
         serverSubJob?.cancel()
+        onlineSubJob?.cancel()
     }
 
     @Volatile var pendingSubtitleLabel: String? = null
@@ -280,8 +282,27 @@ class PlayerSubtitleManager(
                 Log.e("SubsDebug", "applyServerSubFallback skipped: external track already selected")
                 return
             }
+            // Also skip when an external track for the same language/URL was already attached by remote sub-add.
+            val normLang = lang.trim().lowercase(Locale.ROOT)
+            val matchingRemotePresent = engine.availableTracks.any {
+                it.type == TrackType.SUBTITLE && it.external && (
+                    it.language?.trim()?.lowercase(Locale.ROOT) == normLang ||
+                        it.name?.trim()?.lowercase(Locale.ROOT) == normLang
+                    )
+            }
+            if (matchingRemotePresent) {
+                Log.e("SubsDebug", "applyServerSubFallback skipped: matching remote track already attached lang=$lang")
+                return
+            }
         }
         val label = "Server: $lang"
+        // Remove any older synthetic server cache track so track-list never accumulates duplicates.
+        engine.removeExternalSubtitleTracks {
+            it.external && (
+                (it.name?.startsWith("Server:") == true || it.externalFilename?.contains("server_sub_") == true) &&
+                    it.externalFilename != file.absolutePath
+                )
+        }
         val serverHead200 = runCatching { file.readText().take(200).replace("\r", "\\r").replace("\n", "\\n") }.getOrDefault("<unreadable>")
         Log.e("SubsDebug", "applyServerSubFallback -> addExternalSubtitle path=${file.absolutePath} bytes=${file.length()} lang=$lang explicit=$explicitUserAction head200=$serverHead200")
         engine.addExternalSubtitle(
@@ -624,7 +645,11 @@ class PlayerSubtitleManager(
      * persisted [EpisodeSubtitleStore] record. Never called on episode
      * change or playback — persistence is per-episode memory.
      */
-    fun clearOnlineSubtitle(mediaId: Int? = null, clearPersistedForEp: String? = null) {
+    fun clearOnlineSubtitle(
+        mediaId: Int? = null,
+        clearPersistedForEp: String? = null,
+        removeAllExternal: Boolean = false,
+    ) {
         currentActiveSubFile = null
         currentActiveSubRawContent = null
         activeSubtitleDisplayName = null
@@ -632,6 +657,17 @@ class PlayerSubtitleManager(
         pendingTrackId = null
         pendingSubtitleLabel = null
         serverSubJob?.cancel()
+        onlineSubJob?.cancel()
+        getEngine()?.removeExternalSubtitleTracks { track ->
+            if (removeAllExternal) {
+                track.external
+            } else {
+                track.external && (
+                    track.name?.startsWith("Online:") == true ||
+                        track.externalFilename?.contains("online_subtitle_") == true
+                    )
+            }
+        }
         if (mediaId != null) {
             val savedLang: String? = PrefManager.getNullableCustomVal(legacySubLangKey(mediaId, clearPersistedForEp), null, String::class.java)
             if (savedLang?.startsWith("Online:") == true) {
@@ -662,8 +698,11 @@ class PlayerSubtitleManager(
         episodeNumber: String? = null
     ) {
         // Beta03: an online selection is a newer intent; invalidate any
-        // in-flight server download (CP3-B02).
+        // in-flight server or online download (CP3-B02).
         noteSupersedingIntent()
+        // Immediately turn off any currently active embedded/server subtitle before download starts
+        // so two subtitle sources never overlap while fetching.
+        getEngine()?.selectSubtitleTrack(null)
         // Persist pending UI selection immediately so reopening SubtitleDialogFragment
         // during download does not revert to Off.
         markPendingOnlineSelection(id, displayName, provider)
@@ -674,7 +713,7 @@ class PlayerSubtitleManager(
         val reqGen = serverSubIntentGate.newRequest()
         val reqMedia = runCatching { PlayerActivity.media.id }.getOrNull() ?: -1
         val reqEp = resolveActiveEpisodeNumber(episodeNumber)
-        activity.lifecycleScope.launch(Dispatchers.IO) {
+        onlineSubJob = activity.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val client = Injekt.get<NetworkHelper>().client
                 val reqBuilder = Request.Builder().url(url)
@@ -951,6 +990,12 @@ class PlayerSubtitleManager(
         activeSubtitleId = id
 
         val label = "Online: $displayName"
+        // Remove all previously attached external tracks (online/server/remote) other than this file
+        // and clear any active embedded sid so only the new online subtitle is selected.
+        engine.removeExternalSubtitleTracks {
+            it.external && it.externalFilename != file.absolutePath
+        }
+        engine.selectSubtitleTrack(null)
         val head200 = (currentActiveSubRawContent ?: "").take(200).replace("\r", "\\r").replace("\n", "\\n")
         Log.e("SubsDebug", "applySubtitleFromFile -> addExternalSubtitle ep=$episodeNumber id=$id provider=$provider path=${file.absolutePath} exists=${file.exists()} bytes=${file.length()} lang=$lang head200=$head200")
         engine.addExternalSubtitle(file.absolutePath, label, lang.ifBlank { "und" }, select = true, explicitUserAction = true)

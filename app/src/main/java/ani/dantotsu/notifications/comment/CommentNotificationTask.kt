@@ -24,6 +24,8 @@ import ani.dantotsu.util.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 class CommentNotificationTask : Task {
     override suspend fun execute(context: Context): Boolean {
@@ -32,7 +34,9 @@ class CommentNotificationTask : Task {
                 PrefManager.init(context) //make sure prefs are initialized
                 // Nothing goes to the comments server unless the user turned comments on.
                 if (!CommentsOptIn.isEnabled()) return@withContext
-                val client = OkHttpClient()
+                val client = runCatching {
+                    Injekt.get<eu.kanade.tachiyomi.network.NetworkHelper>().client
+                }.getOrElse { OkHttpClient() }
                 CommentsAPI.fetchAuthToken(context, client)
                 val notificationResponse = CommentsAPI.getNotifications(client)
                 var notifications = notificationResponse?.notifications?.toMutableList()

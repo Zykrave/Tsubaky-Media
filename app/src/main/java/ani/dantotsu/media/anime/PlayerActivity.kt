@@ -364,7 +364,10 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
     private val handler = Handler(Looper.getMainLooper())
     val model: MediaDetailsViewModel by viewModels()
-    private val client = OkHttpClient()
+    private val client by lazy {
+        runCatching { Injekt.get<eu.kanade.tachiyomi.network.NetworkHelper>().client }
+            .getOrElse { OkHttpClient() }
+    }
 
     /**
      * Set while the player opens one of its own screens (player settings, the subtitle file
@@ -510,6 +513,16 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                     gestureManager.sidePanelOpen = false
                     sidePanel.setEndInset(0)
                     gestureManager.checkNotch()
+                }
+                // Remove embedded panel fragments after close so stale instances do not linger.
+                if (!sidePanel.isOpen && !isFinishing && !isDestroyed && !supportFragmentManager.isStateSaved) {
+                    supportFragmentManager.findFragmentById(sidePanel.contentContainer.id)?.let { frag ->
+                        if (frag is TrackGroupDialogFragment || frag is SelectorDialogFragment) {
+                            supportFragmentManager.beginTransaction()
+                                .remove(frag)
+                                .commitAllowingStateLoss()
+                        }
+                    }
                 }
             },
         )
@@ -712,13 +725,14 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 }
                 orientationListener?.enable()
             }
-            exoRotate.setOnClickListener {
-                val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                requestedOrientation = if (isLandscape) {
-                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                } else {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                }
+        }
+        // Keep rotate/lock clickable regardless of system auto-rotate state.
+        exoRotate.setOnClickListener {
+            val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            requestedOrientation = if (isLandscape) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
         }
         exoRotate.visibility = View.VISIBLE
@@ -728,7 +742,10 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         // UI Controls
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                // Close side panel first because it registers its back callback earlier (LIFO runs this first).
+                if (this@PlayerActivity::sidePanel.isInitialized && sidePanel.isOpen) {
+                    sidePanel.close()
+                } else if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 } else {
                     isEnabled = false
@@ -953,6 +970,40 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                     ?: return@observe
                 // Reject a late load result from a previously selected episode.
                 if (epKey != selectedEpisodeKey()) return@observe
+                // Late-arriving server list for the already-playing episode: merge quietly without
+                // releasing/reloading mpv or resetting position/duration tracking.
+                if (!changingServer &&
+                    playerManager.isInitialized &&
+                    this::episode.isInitialized &&
+                    episode.number == ep.number &&
+                    playbackSession.acceptsEngine(playerManager.playbackEngine, epKey)
+                ) {
+                    val merged = episode.extractors.orEmpty().toMutableList()
+                    val seenNames = merged.mapTo(HashSet()) { it.server.name.trim().lowercase() }
+                    val seenUrls = merged.flatMap { e -> e.videos.map { it.file.url.trim().substringBefore('#').lowercase() } }
+                        .filterTo(HashSet()) { it.isNotEmpty() }
+                    var added = false
+                    ep.extractors.orEmpty().forEach { fresh ->
+                        val nameKey = fresh.server.name.trim().lowercase()
+                        val primaryUrl = fresh.videos.firstOrNull()?.file?.url?.trim()?.substringBefore('#')?.lowercase().orEmpty()
+                        val dupByName = nameKey in seenNames
+                        val dupByUrl = primaryUrl.isNotEmpty() && primaryUrl in seenUrls
+                        if (!dupByName && !dupByUrl) {
+                            merged.add(fresh)
+                            seenNames.add(nameKey)
+                            if (primaryUrl.isNotEmpty()) seenUrls.add(primaryUrl)
+                            added = true
+                        }
+                    }
+                    if (added || ep.allStreams != episode.allStreams) {
+                        episode.extractors = merged
+                        episode.allStreams = episode.allStreams || ep.allStreams
+                        if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
+                            populatePortraitTrackLists()
+                        }
+                    }
+                    return@observe
+                }
                 val savedPosition = savedEpisodePosition(epKey)
                 val startPosition = playbackSession.resumePosition(epKey, savedPosition)
                 // Server change: across an engine swap the
@@ -982,8 +1033,22 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 if (this::aniSkipManager.isInitialized) {
                     aniSkipManager.resetForNewEpisode()
                 }
+                val wasLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val prevRequestedOrientation = requestedOrientation
+                val wasLockedLandscape = prevRequestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ||
+                    prevRequestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE ||
+                    prevRequestedOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                if (changingServer && wasLandscape && !wasLockedLandscape) {
+                    // Lock to sensor landscape across server switch when entered via tilt so reload cannot flip to portrait.
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
                 initPlayer()
+                val switchedServer = changingServer
                 changingServer = false
+                if (switchedServer && wasLockedLandscape) {
+                    requestedOrientation = prevRequestedOrientation
+                }
+                applySystemBarsForOrientation(wasLandscape)
                 if (this::progressManager.isInitialized) {
                     progressManager.startTracking()
                 }
@@ -1210,32 +1275,28 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             savedSubLang?.startsWith("Embedded:") != true
         val pendingOnlineRestore = mayRestoreSaved &&
             subtitleManager.peekSavedOnlineSubtitle(media.id, episode.number) != null
+        val playableExtSubs = ext.subtitles.filter { it.file.url.isNotBlank() }
+
+        // Only attach/select a server or extension subtitle when explicitly requested via intent,
+        // explicitly selected on the episode (>= 0), or already saved for this episode.
         subtitle = intentSubtitle
             ?: if (pendingOnlineRestore) {
                 null
             } else when {
-                savedSubLang == null -> when (episode.selectedSubtitle) {
-                    null, -1 -> SubtitleLanguageMatch.pick(ext.subtitles, lang) { it.language }
-                    else -> ext.subtitles.getOrNull(episode.selectedSubtitle!!)
-                }
+                savedSubLang == null -> episode.selectedSubtitle
+                    ?.takeIf { it >= 0 }
+                    ?.let { ext.subtitles.getOrNull(it) }
+                    ?.takeIf { it.file.url.isNotBlank() }
                 savedSubLang == "None" -> null
                 savedSubLang.startsWith("Online:") -> null
                 savedSubLang.startsWith("[Local]") -> null
                 savedSubLang.startsWith("Embedded:") -> null
-                else -> ext.subtitles.find { it.language == savedSubLang }
+                else -> playableExtSubs.find { it.language == savedSubLang }
             }
 
-        hasExtSubtitles = ext.subtitles.isNotEmpty()
-        if (subtitle == null && !pendingOnlineRestore && hasExtSubtitles && savedSubLang != "None" &&
-            savedSubLang?.startsWith("Online:") != true &&
-            savedSubLang?.startsWith("[Local]") != true &&
-            savedSubLang?.startsWith("Embedded:") != true
-        ) {
-            subtitle = SubtitleLanguageMatch.pick(ext.subtitles, lang) { it.language }
-        }
+        hasExtSubtitles = playableExtSubs.isNotEmpty()
         subtitleManager.initialSubtitleLabel = subtitle?.language ?: lang
         if (subtitle != null) {
-            PrefManager.setCustomVal(legacySubLangKey(media.id, episode.number), subtitle!!.language)
             subtitleManager.setActiveServerSubtitle(subtitle)
         }
 
@@ -1334,7 +1395,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                             }
                             torrentManager.prebufferTorrent(url, index, currentVideo.quality.toString())
                             video = currentVideo.copy(file = currentVideo.file.copy(url = torrentManager.getLink(resolvedHash, index)))
-                            buildMpvPlayer()
+                            buildMpvPlayer(pendingOnlineRestore)
                             if (pendingOnlineRestore) {
                                 subtitleManager.restoreSavedOnlineSubtitle(media.id, episode.number)
                             }
@@ -1346,7 +1407,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             }
         }
 
-        buildMpvPlayer()
+        buildMpvPlayer(pendingOnlineRestore)
         // HOLD2 blocker 1: attach the pending restore only now that the
         // engine exists. Same Main-thread section as the peek — no
         // suspension between, so no interleave; the URL fallback path
@@ -1360,7 +1421,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         checkSmartDownloadAnime()
     }
 
-    private fun buildMpvPlayer() {
+    private fun buildMpvPlayer(pendingOnlineRestore: Boolean = false) {
         playerErrorRetryCount = 0
         applySystemBarsForOrientation()
 
@@ -1411,22 +1472,26 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             preferDrmBackend = drmDecision is ani.dantotsu.media.anime.player.DrmBackendPolicy.BackendDecision.DrmReady,
             preferDub = preferDub
         )
-        val active = playbackSession.bind(selEp ?: episode.number, engine)
+        // Normalize the bound episode key to match selectedEpisodeKey() so EpisodePlaybackSession.owns()
+        // never drops callbacks when an extension uses a different key format ("6" vs "06" / "6.0").
+        val active = playbackSession.bind(selectedEpisodeKey() ?: selEp ?: episode.number, engine)
         engine.addListener(playbackSession.listener(active, { selectedEpisodeKey() }, this))
         videoInfo.text = video?.quality?.toString()?.takeIf { it.isNotBlank() && !it.equals("null", true) } ?: ""
 
         val episodeDisplayName = episodeTitleArr.getOrNull(currentEpisodeIndex) ?: episode.number
         val savedSubLang = PrefManager.getNullableCustomVal(legacySubLangKey(media.id, episode.number), null, String::class.java)
+        // When restoring a saved online subtitle, skip extension subtitles and keep mpv sid=no
+        // until the online subtitle attaches so both sources never dual-load.
         val request = playerManager.buildPlaybackRequest(
             video = video!!,
-            subtitles = extractor?.subtitles,
+            subtitles = if (pendingOnlineRestore) emptyList() else extractor?.subtitles,
             startPositionMs = savedPosition,
             title = episodeDisplayName,
             seriesTitle = media.userPreferredName,
             episodeNumber = episode.number,
             coverUrl = media.cover,
-            preferredSubLang = savedSubLang,
-            fallbackSubLang = settingsSubtitleLanguage(),
+            preferredSubLang = if (pendingOnlineRestore) "None" else savedSubLang,
+            fallbackSubLang = if (pendingOnlineRestore) null else settingsSubtitleLanguage(),
             preferDub = preferDub,
             embedUrl = extractor?.server?.embed?.url,
             audioTracks = extractor?.audioTracks ?: emptyList(),
@@ -1523,6 +1588,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         sidePanel.setHeaderTabs(null)
         sidePanel.contentContainer.removeAllViews()
         val selector = SelectorDialogFragment.newInstance(
+            la = false,
             isDownload = false,
             episodes = arrayListOf(epNum),
             forcePicker = true
@@ -1530,7 +1596,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         supportFragmentManager.beginTransaction()
             .replace(sidePanel.contentContainer.id, selector)
             .commit()
-        sidePanel.open(getString(R.string.video))
+        sidePanel.open(getString(R.string.video), landscapeWidthDp = 300)
     }
 
     private fun subClick() {
@@ -1605,6 +1671,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 // Remembered per show; restored on the next episode, server or reopen.
                 if (!themeMode && this::media.isInitialized && track != null) {
                     PrefManager.setCustomVal(audioChoiceKey(), AudioTrackChoice.encode(track))
+                    PrefManager.setCustomVal(audioChoicePreferDubKey(), effectivePreferDub())
                     audioChoiceRestored = true
                 }
                 snackString("Audio: ${track?.name ?: "Off"}", this)
@@ -1635,8 +1702,9 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     override fun onPositionChanged(positionMs: Long, durationMs: Long) {
         if (positionMs > 0L) lastPositionMs = positionMs
         if (durationMs > 0L) lastDurationMs = durationMs
+        val effectiveDurationMs = if (durationMs > 0L) durationMs else lastDurationMs
         timeline.setPosition(positionMs)
-        timeline.setDuration(durationMs)
+        timeline.setDuration(effectiveDurationMs)
         // The loaded part of the bar: what the engine has read ahead of the playhead,
         // or the contiguous torrent pieces downloaded ahead of it when streaming a torrent.
         val engineBuffered = playerManager.playbackEngine?.bufferedPositionMs ?: positionMs
@@ -1651,7 +1719,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         }
         timeline.setBufferedPosition(bufferedMs)
         exoPositionText.text = formatTime(positionMs)
-        exoDurationText.text = formatTime(durationMs)
+        exoDurationText.text = formatTime(effectiveDurationMs)
         // Discontinuity-based Discord re-publish: only fires on real seeks, not during normal playback.
         val currentSpeed = playerManager.playbackEngine?.playbackSpeed ?: 1.0f
         if (this::episode.isInitialized && isPlayerPlaying && discordThrottle.onPlaybackPositionChanged(positionMs, currentSpeed)) {
@@ -1810,6 +1878,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         } else null) ?: PrefManager.getVal(PrefName.SettingsPreferDub)
 
     private fun audioChoiceKey() = "${media.id}_audio_track"
+    private fun audioChoicePreferDubKey() = "${media.id}_audio_track_prefer_dub"
 
     /** The saved audio pick was applied (or the user picked) for the current engine. */
     private var audioChoiceRestored = false
@@ -1818,9 +1887,15 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         currentTracks = tracks
         if (!themeMode && !audioChoiceRestored && this::media.isInitialized) {
             val saved = PrefManager.getNullableCustomVal(audioChoiceKey(), null, String::class.java)
-            AudioTrackChoice.restore(tracks, saved)?.let { track ->
-                playerManager.playbackEngine?.selectAudioTrack(track.id)
-                audioChoiceRestored = true
+            val preferDub = effectivePreferDub()
+            // Do not let a stale manual pick saved under a different sub/dub preference override mpv alang.
+            val savedPreferDub = PrefManager.getNullableCustomVal(audioChoicePreferDubKey(), null, Boolean::class.java)
+            val allowRestore = savedPreferDub == preferDub || (!preferDub && savedPreferDub == null)
+            if (allowRestore) {
+                AudioTrackChoice.restore(tracks, saved)?.let { track ->
+                    playerManager.playbackEngine?.selectAudioTrack(track.id)
+                    audioChoiceRestored = true
+                }
             }
         }
         val audioTracks = tracks.filter { it.type == TrackType.AUDIO }
@@ -1833,7 +1908,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             supportFragmentManager.beginTransaction()
                 .replace(sidePanel.contentContainer.id, TrackGroupDialogFragment.newInstance(TrackType.AUDIO))
                 .commit()
-            sidePanel.open(getString(R.string.audio_tracks))
+            sidePanel.open(getString(R.string.audio_tracks), landscapeWidthDp = 280)
         }
 
         exoSubtitle.isVisible = true
@@ -1843,6 +1918,15 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
             populatePortraitTrackLists()
         }
+        refreshSubtitlePanels(if (this::episode.isInitialized) episode else null)
+    }
+
+    private fun refreshSubtitlePanels(currentEp: Episode?) {
+        if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved) return
+        (supportFragmentManager.findFragmentById(R.id.portraitSubtitlesContainer) as? SubtitleDialogFragment)
+            ?.refreshTracks(currentEp)
+        (supportFragmentManager.findFragmentById(R.id.sidePanelContent) as? SubtitleDialogFragment)
+            ?.refreshTracks(currentEp)
     }
 
     override fun onDurationKnown(generationId: Long, durationMs: Long) {
@@ -2588,8 +2672,9 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         val layoutStyle = selected.recyclerStyle ?: PrefManager.getVal(PrefName.AnimeDefaultView)
         val reversed = selected.recyclerReversed
 
-        val rawList = if (this::episodes.isInitialized) episodes.values.toList()
-        else media.anime?.episodes?.values?.toList().orEmpty()
+        // Match the landscape spinner (L873) by deduplicating episodes sharing the same number.
+        val rawList = if (this::episodes.isInitialized) episodes.values.distinctBy { it.number }
+        else media.anime?.episodes?.values?.distinctBy { it.number }.orEmpty()
         val epList = if (reversed) rawList.reversed() else rawList
 
         val screenWidthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
@@ -2768,7 +2853,10 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
         val audioServerItems = mutableListOf<PortraitTrackItem>()
 
-        val audioTracks = currentTracks.filter { it.type == TrackType.AUDIO }
+        val audioTracks = currentTracks
+            .filter { it.type == TrackType.AUDIO }
+            // Display-only stable sort: English/Dub audio tracks first.
+            .sortedBy { if (TrackGroupDialogFragment.isEnglishAudio(it.language, it.name)) 0 else 1 }
         if (audioTracks.isNotEmpty()) {
             audioServerItems.add(PortraitTrackItem.Header("Embedded Audio"))
             audioTracks.forEach { track ->
@@ -2783,7 +2871,12 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         if (extractors.isNotEmpty()) {
             audioServerItems.add(PortraitTrackItem.Header("Available Servers & Qualities"))
             val grouped = extractors.groupBy { it.server.name.substringBefore(" - ").trim() }
-            for ((groupName, exts) in grouped) {
+            val sortedGroups = grouped.entries.sortedBy { (groupName, exts) ->
+                val isEng = TrackGroupDialogFragment.isEnglishAudio(null, groupName) ||
+                    exts.any { TrackGroupDialogFragment.isEnglishAudio(null, it.server.name) }
+                if (isEng) 0 else 1
+            }
+            for ((groupName, exts) in sortedGroups) {
                 val isGroupSel = exts.any { it.server.name == episode.selectedExtractor }
                 val selectedVideoIdx = if (isGroupSel) episode.selectedVideo else null
                 audioServerItems.add(
@@ -2827,8 +2920,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             onSubOff = {}
         )
 
-        (supportFragmentManager.findFragmentById(R.id.portraitSubtitlesContainer) as? SubtitleDialogFragment)
-            ?.refreshTracks(episode)
+        refreshSubtitlePanels(episode)
     }
 
     private fun loadEpisodeStreamsInParallel(ep: Episode) {
@@ -2857,14 +2949,25 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 }
                 if (loadedExtractors.isNotEmpty()) {
                     val existing = ep.extractors.orEmpty().toMutableList()
+                    val seenNames = existing.mapTo(HashSet()) { it.server.name.trim().lowercase() }
+                    val seenUrls = existing.flatMap { e -> e.videos.map { it.file.url.trim().substringBefore('#').lowercase() } }
+                        .filterTo(HashSet()) { it.isNotEmpty() }
+                    var addedAny = false
                     loadedExtractors.forEach { fresh ->
-                        if (existing.none { it.server.name == fresh.server.name }) {
+                        val nameKey = fresh.server.name.trim().lowercase()
+                        val primaryUrl = fresh.videos.firstOrNull()?.file?.url?.trim()?.substringBefore('#')?.lowercase().orEmpty()
+                        val dupByName = nameKey in seenNames
+                        val dupByUrl = primaryUrl.isNotEmpty() && primaryUrl in seenUrls
+                        if (!dupByName && !dupByUrl) {
                             existing.add(fresh)
+                            seenNames.add(nameKey)
+                            if (primaryUrl.isNotEmpty()) seenUrls.add(primaryUrl)
+                            addedAny = true
                         }
                     }
                     ep.extractors = existing
                     ep.allStreams = true
-                    if (ep.selectedExtractor.isNullOrBlank()) {
+                    if (!playerManager.isInitialized && ep.selectedExtractor.isNullOrBlank()) {
                         val prefServer = PrefManager.getVal<String>(PrefName.PreferredWatchServer)
                         val pick = existing.find { it.server.name == prefServer && it.videos.isNotEmpty() }
                             ?: preferredPlayableFallback(existing, effectivePreferDub())
@@ -2874,9 +2977,11 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                             ep.selectedVideo = 0
                         }
                     }
-                    withContext(Dispatchers.Main) {
-                        if (!isFinishing && !isDestroyed && this@PlayerActivity::episode.isInitialized && episode.number == ep.number) {
-                            populatePortraitTrackLists()
+                    if (addedAny) {
+                        withContext(Dispatchers.Main) {
+                            if (!isFinishing && !isDestroyed && this@PlayerActivity::episode.isInitialized && episode.number == ep.number) {
+                                populatePortraitTrackLists()
+                            }
                         }
                     }
                 }

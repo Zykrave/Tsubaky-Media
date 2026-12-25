@@ -656,6 +656,7 @@
     <string name="donate_goal">No donation goal atm</string>
     <string name="sponsor_dantotsu_author">Support Tsubaky on Patreon</string>
     <string name="support_palestine">This project supports Palestine</string>
+    <string name="settings_title_hidden">エロ</string>
     <string name="hentai_and_others">Hentai and others</string>
     <string name="turn_on_adult_content">Turn on adult content?</string>
     <string name="turn_off_adult_content">Turn off adult content?</string>
@@ -1760,6 +1761,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
 
     <!-- Subtitle Sheet UI -->
     <string name="tab_subtitles">Subtitles</string>
+    <string name="tab_server_extension">Server / Extension</string>
     <string name="tab_online">Online</string>
     <string name="tab_local">Local</string>
     <string name="subtitles_off">Subtitles off</string>
@@ -1851,6 +1853,10 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="preferred_download_resolutions">Preferred download resolutions</string>
     <string name="preferred_download_resolutions_desc">Priority list of video resolutions for downloads. If a resolution is missing, the next one is picked automatically.</string>
     <string name="custom_extension_resolution_priority">Download resolution priority</string>
+    <string name="preferred_quality_global">Preferred quality</string>
+    <string name="preferred_title_language_global">Preferred title language</string>
+    <string name="include_mtl_subtitles_global">Include machine-translated subtitles</string>
+    <string name="include_mtl_subtitles_desc">Allow extensions to include auto-translated subtitle tracks</string>
     <string name="auto_select_resolution_priority">Auto-select download resolution</string>
     <string name="auto_select_resolution_priority_desc">Automatically pick the preferred resolution when downloading instead of the selected video</string>
 

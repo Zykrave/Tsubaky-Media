@@ -111,11 +111,20 @@ class PlayerGestureManager(
                     }
                 }
             playerView.findViewById<View>(androidx.media3.ui.R.id.exo_buffering)?.translationY = 0f
+            val edgeMargin = (10 * activity.resources.displayMetrics.density).toInt()
             exoBrightnessCont.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                marginEnd = if (orientation == Configuration.ORIENTATION_LANDSCAPE && !sidePanelOpen) notchHeight else 0
+                marginEnd = if (orientation == Configuration.ORIENTATION_LANDSCAPE && !sidePanelOpen) {
+                    maxOf(edgeMargin, notchHeight)
+                } else {
+                    edgeMargin
+                }
             }
             exoVolumeCont.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                marginStart = if (orientation == Configuration.ORIENTATION_LANDSCAPE) notchHeight else 0
+                marginStart = if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                    maxOf(edgeMargin, notchHeight)
+                } else {
+                    edgeMargin
+                }
             }
         }
     }

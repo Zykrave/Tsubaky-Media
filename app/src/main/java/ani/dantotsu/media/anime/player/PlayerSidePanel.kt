@@ -71,11 +71,11 @@ class PlayerSidePanel(
         }
     }
 
-    fun open(title: CharSequence) {
+    fun open(title: CharSequence, landscapeWidthDp: Int = DEFAULT_LANDSCAPE_WIDTH_DP) {
         val dm = activity.resources.displayMetrics
         val isLandscape = activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val widthPx = if (isLandscape) {
-            (340f * dm.density).toInt()
+            (landscapeWidthDp * dm.density).toInt()
         } else {
             (dm.widthPixels * 0.85f).toInt()
         }
@@ -174,6 +174,7 @@ class PlayerSidePanel(
     }
 
     private companion object {
+        const val DEFAULT_LANDSCAPE_WIDTH_DP = 340
         const val OPEN_ANIM_MS = 250L
         const val CLOSE_ANIM_MS = 200L
     }

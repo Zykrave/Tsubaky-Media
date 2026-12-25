@@ -25,6 +25,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +62,80 @@ class MediaAdaptor(
 
     // enter animation plays once per item; notifyDataSetChanged / rebinds must not replay it
     private val animatedKeys = HashSet<Int>()
+
+    private val density by lazy { activity.resources.displayMetrics.density }
+    private val compactCoverPx by lazy { (120 * density).toInt() }
+    private val skeletonTextDrawable by lazy {
+        ContextCompat.getDrawable(activity, R.drawable.skeleton_text_placeholder)
+    }
+    private val skeletonStatsDrawable by lazy {
+        ContextCompat.getDrawable(activity, R.drawable.skeleton_stats_placeholder)
+    }
+    private val animeTypeDrawable by lazy {
+        AppCompatResources.getDrawable(activity, R.drawable.ic_round_movie_filter_24)
+    }
+    private val mangaTypeDrawable by lazy {
+        AppCompatResources.getDrawable(activity, R.drawable.ic_round_import_contacts_24)
+    }
+
+    private data class ItemSnapshot(
+        val id: Int,
+        val userProgress: Int?,
+        val userScore: Int,
+        val meanScore: Int?,
+        val userStatus: String?,
+        val total: Int?,
+    )
+
+    private var lastSnapshot: List<ItemSnapshot> = snapshotCurrentList()
+
+    private fun snapshotCurrentList(): List<ItemSnapshot> =
+        mediaList?.map { m ->
+            ItemSnapshot(
+                id = m.id,
+                userProgress = m.userProgress,
+                userScore = m.userScore,
+                meanScore = m.meanScore,
+                userStatus = m.userStatus,
+                total = m.anime?.totalEpisodes ?: m.manga?.totalChapters,
+            )
+        }.orEmpty()
+
+    /** Diffs the current [mediaList] against the last dispatched snapshot to avoid full redraws. */
+    fun dispatchDiffUpdates() {
+        val old = lastSnapshot
+        val new = snapshotCurrentList()
+        if (old == new) return
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = old.size
+            override fun getNewListSize(): Int = new.size
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                old[oldItemPosition].id == new[newItemPosition].id
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                old[oldItemPosition] == new[newItemPosition]
+        })
+        lastSnapshot = new
+        diff.dispatchUpdatesTo(this)
+    }
+
+    private fun ensureMarginLayoutParams(
+        view: View,
+        targetWidth: Int,
+        targetHeight: Int,
+        targetTopMargin: Int = 0,
+        targetBottomMargin: Int = 0,
+    ) {
+        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        if (lp.width != targetWidth || lp.height != targetHeight ||
+            lp.topMargin != targetTopMargin || lp.bottomMargin != targetBottomMargin
+        ) {
+            lp.width = targetWidth
+            lp.height = targetHeight
+            lp.topMargin = targetTopMargin
+            lp.bottomMargin = targetBottomMargin
+            view.layoutParams = lp
+        }
+    }
 
     private fun animateOnce(view: View, position: Int, media: Media?) {
         val key = if (media != null && media.id >= 0) media.id else -(position + 2)
@@ -154,23 +229,25 @@ class MediaAdaptor(
                 val media = mediaList?.getOrNull(position)
                 animateOnce(b.root, position, media)
                 if (media != null) {
-                    val density = activity.resources.displayMetrics.density
+                    val titleWidthPx = (102 * density).toInt()
                     if (media.id < 0) {
-                        b.itemCompactTitle.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                            width = (102 * density).toInt()
-                            height = (12 * density).toInt()
-                            bottomMargin = (4 * density).toInt()
-                            topMargin = (4 * density).toInt()
-                        }
-                        b.itemCompactTitle.background = ContextCompat.getDrawable(b.root.context, R.drawable.skeleton_text_placeholder)
+                        ensureMarginLayoutParams(
+                            b.itemCompactTitle,
+                            targetWidth = titleWidthPx,
+                            targetHeight = (12 * density).toInt(),
+                            targetTopMargin = (4 * density).toInt(),
+                            targetBottomMargin = (4 * density).toInt(),
+                        )
+                        b.itemCompactTitle.background = skeletonTextDrawable
                         b.itemCompactTitle.text = ""
 
-                        b.itemCompactProgressContainer.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                            width = (54 * density).toInt()
-                            height = (8 * density).toInt()
-                            topMargin = (2 * density).toInt()
-                        }
-                        b.itemCompactProgressContainer.background = ContextCompat.getDrawable(b.root.context, R.drawable.skeleton_stats_placeholder)
+                        ensureMarginLayoutParams(
+                            b.itemCompactProgressContainer,
+                            targetWidth = (54 * density).toInt(),
+                            targetHeight = (8 * density).toInt(),
+                            targetTopMargin = (2 * density).toInt(),
+                        )
+                        b.itemCompactProgressContainer.background = skeletonStatsDrawable
                         b.itemCompactUserProgress.text = ""
                         b.itemCompactTotal.text = ""
                         b.itemCompactScoreBG.isVisible = false
@@ -182,23 +259,22 @@ class MediaAdaptor(
                         b.itemSubDubBadges.subDubBadgesRoot.isVisible = false
                         b.itemCompactImage.setImageResource(R.drawable.skeleton_cover_placeholder)
                     } else {
-                        b.itemCompactTitle.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                            width = (102 * density).toInt()
-                            height = ViewGroup.LayoutParams.WRAP_CONTENT
-                            bottomMargin = 0
-                            topMargin = 0
-                        }
+                        ensureMarginLayoutParams(
+                            b.itemCompactTitle,
+                            targetWidth = titleWidthPx,
+                            targetHeight = ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
                         b.itemCompactTitle.background = null
 
-                        b.itemCompactProgressContainer.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                            width = ViewGroup.LayoutParams.MATCH_PARENT
-                            height = ViewGroup.LayoutParams.WRAP_CONTENT
-                            topMargin = 0
-                        }
+                        ensureMarginLayoutParams(
+                            b.itemCompactProgressContainer,
+                            targetWidth = ViewGroup.LayoutParams.MATCH_PARENT,
+                            targetHeight = ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
                         b.itemCompactProgressContainer.background = null
                         // nothing to show for an unscored title (unaired, too new): no "0.0" badge
                         b.itemCompactScoreBG.isVisible = media.userScore != 0 || (media.meanScore ?: 0) > 0
-                        b.itemCompactImage.loadImage(media.cover)
+                        b.itemCompactImage.loadImage(media.cover, compactCoverPx, crossFade = false)
                         bindPlayButton(b, media)
                         b.itemCompactTitle.text = media.userPreferredName
                         val watchNextReason = media.watchNextReason?.takeIf { it.isNotBlank() }
@@ -231,19 +307,9 @@ class MediaAdaptor(
                         }
                         
                         if (media.anime != null) {
-                            if (media.relation != null) b.itemCompactTypeImage.setImageDrawable(
-                                AppCompatResources.getDrawable(
-                                    activity,
-                                    R.drawable.ic_round_movie_filter_24
-                                )
-                            )
+                            if (media.relation != null) b.itemCompactTypeImage.setImageDrawable(animeTypeDrawable)
                         } else if (media.manga != null) {
-                            if (media.relation != null) b.itemCompactTypeImage.setImageDrawable(
-                                AppCompatResources.getDrawable(
-                                    activity,
-                                    R.drawable.ic_round_import_contacts_24
-                                )
-                            )
+                            if (media.relation != null) b.itemCompactTypeImage.setImageDrawable(mangaTypeDrawable)
                         }
                     }
                     bindCoverCount(b, media, fav)
@@ -256,7 +322,7 @@ class MediaAdaptor(
                 val media = mediaList?.get(position)
                 animateOnce(b.root, position, media)
                 if (media != null) {
-                    b.itemCompactImage.loadImage(media.cover)
+                    b.itemCompactImage.loadImage(media.cover, crossFade = false)
                     blurImage(b.itemCompactBanner, media.banner ?: media.cover)
                     b.itemCompactOngoing.isVisible =
                         media.status == b.root.context.getString(R.string.status_releasing)
@@ -286,7 +352,7 @@ class MediaAdaptor(
                 if (media != null) {
 
                     val bannerAnimations: Boolean = PrefManager.getVal(PrefName.BannerAnimations)
-                    b.itemCompactImage.loadImage(media.cover)
+                    b.itemCompactImage.loadImage(media.cover, crossFade = false)
                     if (bannerAnimations)
                         b.itemCompactBanner.setTransitionGenerator(
                             RandomTransitionGenerator(
@@ -326,7 +392,7 @@ class MediaAdaptor(
                 val media = mediaList?.get(position)
                 if (media != null) {
                     val bannerAnimations: Boolean = PrefManager.getVal(PrefName.BannerAnimations)
-                    b.itemCompactImage.loadImage(media.cover)
+                    b.itemCompactImage.loadImage(media.cover, crossFade = false)
                     if (bannerAnimations)
                         b.itemCompactBanner.setTransitionGenerator(
                             RandomTransitionGenerator(

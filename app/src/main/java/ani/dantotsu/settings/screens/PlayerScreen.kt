@@ -18,6 +18,7 @@ import ani.dantotsu.media.anime.player.upscaler.CunnyUpscalerProvider
 import ani.dantotsu.media.anime.player.upscaler.UpscalerBundleManager
 import ani.dantotsu.MainActivity
 import ani.dantotsu.settings.PlayerSettingsActivity
+import ani.dantotsu.settings.ResolutionPriorityDialog
 import ani.dantotsu.settings.rows.ChoiceOption
 import ani.dantotsu.settings.rows.ChoiceSheet
 import ani.dantotsu.settings.rows.Row
@@ -187,6 +188,9 @@ object PlayerScreen : SettingsScreen("player", R.string.settings_player, R.drawa
         }
     }
 
+    private val QUALITY_OPTIONS = listOf("1080p", "720p", "480p", "360p", "240p", "Auto")
+    private val TITLE_LANG_OPTIONS = listOf("English", "Romaji", "Native")
+
     fun preferredAudioLanguageRow() = segmentsRow(
         id = PrefName.SettingsPreferDub.name,
         title = R.string.prefer_audio_default,
@@ -203,6 +207,39 @@ object PlayerScreen : SettingsScreen("player", R.string.settings_player, R.drawa
     override fun sections() = listOf(
         Section(R.string.video, listOf(
             preferredAudioLanguageRow(),
+            pickRow(
+                id = PrefName.PreferredQuality.name,
+                title = R.string.preferred_quality_global,
+                icon = R.drawable.ic_round_high_quality_24,
+                keys = listOf(PrefName.PreferredQuality),
+                labels = { QUALITY_OPTIONS },
+                current = { QUALITY_OPTIONS.indexOf(PrefManager.getVal<String>(PrefName.PreferredQuality)).coerceAtLeast(0) },
+                onPick = { _, idx -> PrefManager.setVal(PrefName.PreferredQuality, QUALITY_OPTIONS[idx]) },
+            ),
+            pickRow(
+                id = PrefName.PreferredTitleLanguage.name,
+                title = R.string.preferred_title_language_global,
+                icon = R.drawable.ic_round_subtitles_24,
+                keys = listOf(PrefName.PreferredTitleLanguage),
+                labels = { TITLE_LANG_OPTIONS },
+                current = { TITLE_LANG_OPTIONS.indexOf(PrefManager.getVal<String>(PrefName.PreferredTitleLanguage)).coerceAtLeast(0) },
+                onPick = { _, idx -> PrefManager.setVal(PrefName.PreferredTitleLanguage, TITLE_LANG_OPTIONS[idx]) },
+            ),
+            switchRow(
+                PrefName.IncludeMtlSubtitles,
+                R.string.include_mtl_subtitles_global,
+                R.string.include_mtl_subtitles_desc,
+                R.drawable.ic_round_subtitles_24,
+            ),
+            actionRow(
+                id = PrefName.PreferredDownloadResolutions.name,
+                title = R.string.custom_extension_resolution_priority,
+                icon = R.drawable.ic_download_24,
+                keys = listOf(PrefName.PreferredDownloadResolutions),
+                current = { PrefManager.getPreferredDownloadResolutions(null).joinToString(", ") },
+            ) { host, _ ->
+                ResolutionPriorityDialog.show(host.activity, extensionName = null) { host.refresh() }
+            },
             // Speed new episodes start at; the player's speed button overrides it per show.
             speedRow(),
             // 50x playback, for the brave. Both lists have 1x at a different index.
