@@ -42,10 +42,9 @@
             android:textAlignment="center"
             android:textSize="20sp" />
 
-        <com.google.android.material.loadingindicator.LoadingIndicator
-            style="@style/Widget.Material3.LoadingIndicator"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+        <ani.dantotsu.others.LottieLoadingView
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="center"
             android:layout_margin="10dp" />
 
@@ -235,11 +234,10 @@
             </LinearLayout>
         </LinearLayout>
 
-        <com.google.android.material.loadingindicator.LoadingIndicator
+        <ani.dantotsu.others.LottieLoadingView
             android:id="@+id/selectorProgressBar"
-            style="@style/Widget.Material3.LoadingIndicator"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="center"
             android:layout_margin="10dp" />
 

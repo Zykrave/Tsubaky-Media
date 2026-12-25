@@ -467,16 +467,11 @@
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="10dp">
 
-                    <com.google.android.material.loadingindicator.LoadingIndicator
+                    <ani.dantotsu.others.LottieLoadingView
                         android:id="@+id/homeRateLimitProgress"
-                        style="@style/Widget.Material3.LoadingIndicator"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="10dp"
-                        app:containerHeight="24dp"
-                        app:containerWidth="24dp"
-                        app:indicatorColor="?attr/colorOnSecondaryContainer"
-                        app:indicatorSize="18dp" />
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginEnd="10dp" />
 
                     <TextView
                         android:id="@+id/homeRateLimitText"

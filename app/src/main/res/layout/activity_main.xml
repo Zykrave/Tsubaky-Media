@@ -7,11 +7,10 @@
     android:layout_height="match_parent"
     tools:context=".MainActivity">
 
-    <com.google.android.material.loadingindicator.LoadingIndicator
+    <ani.dantotsu.others.LottieLoadingView
         android:id="@+id/mainProgressBar"
-        style="@style/Widget.Material3.LoadingIndicator"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="center" />
 
     <androidx.viewpager2.widget.ViewPager2

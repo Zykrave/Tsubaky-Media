@@ -20,6 +20,7 @@ image-decoder = "18"
 mlkit-text-japanese = "16.0.1"
 mlkit-text = "16.0.1"
 compose-runtime = "1.12.1"
+lottie = "6.7.1"
 # JVM screenshot tests (Robolectric + Roborazzi)
 robolectric = "4.17"
 roborazzi = "1.81.0"
@@ -105,6 +106,7 @@ mpv = { module = "io.github.abdallahmehiz:mpv-android-lib", version.ref = "mpv" 
 
 # UI
 material = "com.google.android.material:material:1.14.0"
+lottie = { module = "com.airbnb.android:lottie", version.ref = "lottie" }
 flexbox = "com.google.android.flexbox:flexbox:3.0.0"
 kenburns = "com.flaviofaria:kenburnsview:1.0.7"
 subsampling = "com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0"

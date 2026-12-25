@@ -364,13 +364,11 @@
         </LinearLayout>
     </androidx.cardview.widget.CardView>
 
-    <com.google.android.material.loadingindicator.LoadingIndicator
+    <ani.dantotsu.others.LottieLoadingView
         android:id="@id/exo_buffering"
-        style="@style/Widget.Material3.LoadingIndicator"
         android:layout_width="64dp"
         android:layout_height="64dp"
-        android:layout_gravity="center"
-        app:indicatorColor="#FFFFFF" />
+        android:layout_gravity="center" />
 
     <View
         android:id="@+id/exo_touch_view"

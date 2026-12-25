@@ -23,7 +23,6 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import ani.dantotsu.getThemeColor
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.loadingindicator.LoadingIndicator
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.min
@@ -31,9 +30,9 @@ import kotlin.math.roundToInt
 
 /**
  * Material 3 Expressive pull-to-refresh container. Pulling past the top smoothly drops and scales
- * a contained morphing [LoadingIndicator] out from the top edge, gives a haptic tick and spring
- * pop at the threshold, and then either tucks cleanly away into the screen's SkeletonView on
- * release (default) or stays morphing until [isRefreshing] clears ([holdWhileRefreshing] = true).
+ * a contained [LottieLoadingView] out from the top edge, gives a haptic tick and spring pop at
+ * the threshold, and then either tucks cleanly away into the screen's SkeletonView on release
+ * (default) or stays animating until [isRefreshing] clears ([holdWhileRefreshing] = true).
  */
 class OverscrollRefreshLayout @JvmOverloads constructor(
     context: Context,
@@ -56,14 +55,8 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
 
     private val badgeBgColor =
         context.getThemeColor(com.google.android.material.R.attr.colorPrimaryContainer)
-    private val shapeColor =
-        context.getThemeColor(com.google.android.material.R.attr.colorOnPrimaryContainer)
 
-    private val indicator = LoadingIndicator(context).apply {
-        setIndicatorSize(indicatorSizePx)
-        setContainerWidth(badgeSizePx)
-        setContainerHeight(badgeSizePx)
-        setIndicatorColor(shapeColor)
+    private val indicator = LottieLoadingView(context).apply {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
@@ -82,7 +75,7 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         addView(
             indicator,
-            LayoutParams(badgeSizePx, badgeSizePx, Gravity.CENTER),
+            LayoutParams(indicatorSizePx, indicatorSizePx, Gravity.CENTER),
         )
     }
 
@@ -160,18 +153,21 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
             badge.scaleX = MIN_SCALE
             badge.scaleY = MIN_SCALE
             badge.translationY = topInsetPx - badgeSizePx.toFloat()
-            indicator.rotation = 0f
+            indicator.setManualProgress(false)
+            indicator.stopAndReset()
             return
         }
+        val clamped = progress.coerceAtLeast(0f)
+        // Scrub the Lottie frames with pull progress instead of rotating the character.
+        indicator.setManualProgress(true)
+        indicator.progress = clamped.coerceAtMost(1f)
         badge.visibility = VISIBLE
         badge.translationY = topInsetPx + currentDropPx - badgeSizePx * 0.5f
 
-        val clamped = progress.coerceAtLeast(0f)
         val scale = badgeScale(clamped) + popBonus
         badge.scaleX = scale
         badge.scaleY = scale
         badge.alpha = (clamped * 1.6f).coerceIn(0f, 1f)
-        indicator.rotation = clamped.coerceAtMost(1.3f) * 90f
     }
 
     private fun updateFromRawPull(newRawPullPx: Float) {
@@ -217,6 +213,7 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
         val startScale = if (badge.visibility == VISIBLE) badge.scaleX else MIN_SCALE
         val startAlpha = badge.alpha
         badge.visibility = VISIBLE
+        indicator.setManualProgress(false)
         if (!ValueAnimator.areAnimatorsEnabled()) {
             currentDropPx = holdDropPx
             badge.translationY = topInsetPx + currentDropPx - badgeSizePx * 0.5f
@@ -461,7 +458,7 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
         return false
     }
 
-    // NestedScrollingParent3 — consumes top touch overscroll to drive the M3E LoadingIndicator,
+    // NestedScrollingParent3 — consumes top touch overscroll to drive the LottieLoadingView,
     // forwarding all other scroll cleanly to outer CoordinatorLayout/AppBarLayout.
 
     override fun onStartNestedScroll(child: View, target: View, axes: Int, type: Int): Boolean {
@@ -642,8 +639,8 @@ class OverscrollRefreshLayout @JvmOverloads constructor(
     ): Boolean = childHelper.dispatchNestedFling(velocityX, velocityY, consumed)
 
     companion object {
-        private const val BADGE_SIZE_DP = 44f
-        private const val INDICATOR_SIZE_DP = 28f
+        private const val BADGE_SIZE_DP = 48f
+        private const val INDICATOR_SIZE_DP = 40f
         private const val TRIGGER_RAW_DP = 148f
         private const val MAX_DROP_DP = 92f
         private const val HOLD_DROP_DP = 52f

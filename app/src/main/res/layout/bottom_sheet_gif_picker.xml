@@ -53,11 +53,10 @@
     </com.google.android.material.textfield.TextInputLayout>
 
     <!-- Loader -->
-    <com.google.android.material.loadingindicator.LoadingIndicator
+    <ani.dantotsu.others.LottieLoadingView
         android:id="@+id/gifProgressBar"
-        style="@style/Widget.Material3.LoadingIndicator"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="center"
         android:layout_marginTop="8dp"
         android:visibility="gone" />

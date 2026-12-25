@@ -51,6 +51,7 @@ import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.themes.followThemeStatusBarIcons
 import ani.dantotsu.toast
+import ani.dantotsu.util.AudioHelper
 import ani.dantotsu.util.customAlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -99,6 +100,9 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
                             Anilist.query.invalidateUserStatusCache()
                             Anilist.query.invalidateBannerCache()
                             MainActivity.accountChanged()
+                            if (next) {
+                                AudioHelper.run(this@SettingsActivity, R.raw.audio)
+                            }
                             toast(if (next) R.string.adult_content_turned_on else R.string.adult_content_turned_off)
                         }
                         setNegButton(R.string.no) {}

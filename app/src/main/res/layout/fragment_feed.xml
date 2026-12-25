@@ -141,11 +141,10 @@
     </FrameLayout>
 
     <!-- Loading the next page, under the list. -->
-    <com.google.android.material.loadingindicator.LoadingIndicator
+    <ani.dantotsu.others.LottieLoadingView
         android:id="@+id/feedRefresh"
-        style="@style/Widget.Material3.LoadingIndicator"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="32dp"

@@ -443,6 +443,7 @@ dependencies {
 
     // UI
     implementation(libs.material)
+    implementation(libs.lottie)
     implementation(files("libs/AnimatedBottomBar-7fcb9af.aar"))
     implementation(libs.flexbox)
     implementation(libs.kenburns)
