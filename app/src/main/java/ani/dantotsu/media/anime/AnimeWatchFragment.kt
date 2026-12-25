@@ -618,6 +618,12 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
     }
 
     fun openSettings(pkg: AnimeExtension.Installed) {
+        // Per-extension Anime settings menu replaced by the single global Player settings section.
+        return
+    }
+
+    @Suppress("unused")
+    private fun openSettingsLegacy(pkg: AnimeExtension.Installed) {
         val changeUIVisibility: (Boolean) -> Unit = { show ->
             if (isAdded) (activity as? MediaDetailsActivity)?.setSourcePrefsVisible(!show)
         }

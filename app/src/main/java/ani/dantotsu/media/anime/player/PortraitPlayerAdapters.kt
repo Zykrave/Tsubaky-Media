@@ -311,36 +311,84 @@ internal class PortraitLanguageAdapter(
                 val flex = container.findViewById<FlexboxLayout>(android.R.id.content)
                 flex.removeAllViews()
 
+                // Collect candidates, sanitize junk labels (e.g. bare "1"/"2"), and deduplicate by URL & label.
+                data class StreamChip(
+                    val ext: VideoExtractor,
+                    val videoIndex: Int,
+                    val label: String,
+                    val urlKey: String,
+                    val selected: Boolean,
+                )
+                val seenUrls = HashSet<String>()
+                val seenLabels = HashSet<String>()
+                val chips = mutableListOf<StreamChip>()
                 for (ext in item.extractors) {
                     for ((vIdx, video) in ext.videos.withIndex()) {
-                        val isQualitySelected = isGroupSelected &&
+                        val urlKey = video.file.url.trim().substringBefore('#').lowercase()
+                        val label = sanitizeQualityLabel(video.quality, ext.server.name, video.file.url)
+                        val isSelected = isGroupSelected &&
                             ext.server.name == item.selectedExtractor &&
                             vIdx == item.selectedVideoIndex
-
-                        val chip = TextView(context).apply {
-                            layoutParams = FlexboxLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply {
-                                val mar = (4 * density).toInt()
-                                setMargins(0, 0, mar, mar)
+                        val candidate = StreamChip(ext, vIdx, label, urlKey, isSelected)
+                        val dupUrl = urlKey.isNotEmpty() && !seenUrls.add(urlKey)
+                        val labelKey = "${ext.server.name.trim().lowercase()}|${label.lowercase()}"
+                        val dupLabel = !seenLabels.add(labelKey)
+                        if (dupUrl || dupLabel) {
+                            if (isSelected) {
+                                val replaceIdx = chips.indexOfFirst {
+                                    (urlKey.isNotEmpty() && it.urlKey == urlKey) ||
+                                        "${it.ext.server.name.trim().lowercase()}|${it.label.lowercase()}" == labelKey
+                                }
+                                if (replaceIdx >= 0) chips[replaceIdx] = candidate
                             }
-                            setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
-                            text = video.quality.toString()
-                            textSize = 12f
-                            setTextColor(context.getThemeColor(if (isQualitySelected) com.google.android.material.R.attr.colorOnPrimary else com.google.android.material.R.attr.colorOnSurfaceVariant))
-                            background = GradientDrawable().apply {
-                                cornerRadius = 6f * density
-                                setColor(context.getThemeColor(if (isQualitySelected) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorSurfaceVariant))
-                            }
-                            setOnClickListener { onSelectStream(ext, vIdx) }
+                            continue
                         }
-                        flex.addView(chip)
+                        chips.add(candidate)
                     }
+                }
+
+                for (entry in chips) {
+                    val chip = TextView(context).apply {
+                        layoutParams = FlexboxLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            val mar = (4 * density).toInt()
+                            setMargins(0, 0, mar, mar)
+                        }
+                        setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+                        text = entry.label
+                        textSize = 12f
+                        setTextColor(context.getThemeColor(if (entry.selected) com.google.android.material.R.attr.colorOnPrimary else com.google.android.material.R.attr.colorOnSurfaceVariant))
+                        background = GradientDrawable().apply {
+                            cornerRadius = 6f * density
+                            setColor(context.getThemeColor(if (entry.selected) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorSurfaceVariant))
+                        }
+                        setOnClickListener { onSelectStream(entry.ext, entry.videoIndex) }
+                    }
+                    flex.addView(chip)
                 }
             }
         }
     }
 
     override fun getItemCount(): Int = items.size
+
+    private companion object {
+        val RES_PATTERN = Regex("""(?<!\d)(2160|1440|1080|720|540|480|360|240)p?(?!\d)""", RegexOption.IGNORE_CASE)
+
+        fun sanitizeQualityLabel(raw: Any?, serverName: String, url: String): String {
+            val trimmed = raw?.toString()?.trim().orEmpty()
+            val asInt = trimmed.toIntOrNull()
+            return when {
+                asInt != null && asInt >= 144 -> "${asInt}p"
+                trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true) || (asInt != null && asInt in 0..143) -> {
+                    RES_PATTERN.find(serverName)?.groupValues?.getOrNull(1)?.let { "${it}p" }
+                        ?: RES_PATTERN.find(url)?.groupValues?.getOrNull(1)?.let { "${it}p" }
+                        ?: "Auto"
+                }
+                else -> trimmed.replace(Regex("\\s+"), " ")
+            }
+        }
+    }
 }

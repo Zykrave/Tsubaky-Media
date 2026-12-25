@@ -50,6 +50,9 @@ import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -108,13 +111,10 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
             binding.onlineSearchEditText.setText("${media?.userPreferredName.orEmpty()} Episode $actualEpNum")
         }
         updateActiveSubtitleBadge()
-        if (isEmbeddedInline()) {
-            filterAndDisplayOnlineResults()
-            if (epChanged && currentOnlineResults.isEmpty()) {
-                performOnlineSearch()
-            }
-        } else {
-            loadSubtitlesTab(episodeId)
+        loadSubtitlesTab(episodeId)
+        filterAndDisplayOnlineResults()
+        if (epChanged && currentOnlineResults.isEmpty()) {
+            performOnlineSearch()
         }
     }
 
@@ -236,9 +236,8 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
         }
         val sizePx = 40f.px
         val tabs = listOf(
-            Triple(0, R.drawable.ic_round_subtitles_24, getString(R.string.tab_subtitles)),
-            Triple(2, R.drawable.ic_round_folder_24, getString(R.string.tab_local)),
-            Triple(3, R.drawable.ic_round_timer_24, getString(R.string.tab_sync)),
+            Triple(0, R.drawable.ic_round_search_24, getString(R.string.tab_online)),
+            Triple(1, R.drawable.ic_round_subtitles_24, getString(R.string.tab_server_extension)),
         )
         val buttons = mutableListOf<Pair<Int, ImageButton>>()
         val ripple = android.util.TypedValue()
@@ -262,8 +261,7 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
 
     private fun updateHeaderTabAlphas() {
         headerTabButtons.forEach { (tabIndex, btn) ->
-            val active = (tabIndex == 0 && (currentTab == 0 || currentTab == 1)) || currentTab == tabIndex
-            btn.alpha = if (active) 1f else 0.5f
+            btn.alpha = if (currentTab == tabIndex) 1f else 0.5f
         }
     }
 
@@ -273,20 +271,12 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
         val inSidePanel = isInSidePanel()
         val inline = isEmbeddedInline()
         if (inSidePanel) {
-            binding.root.background = null
-            binding.root.backgroundTintList = null
-            binding.subtitlesHandle.isVisible = false
-            binding.subtitlesHeaderLayout.isVisible = false
-            (binding.tabContainer.parent as? View)?.isVisible = false
-            binding.onlineSearchEditText.setTextColor(Color.WHITE)
-            binding.onlineSearchEditText.setHintTextColor(Color.parseColor("#99FFFFFF"))
-            installSidePanelHeaderTabs()
+            applySidePanelCompactLayout()
         } else if (isInPortraitTab()) {
             binding.root.background = null
             binding.root.backgroundTintList = null
             binding.subtitlesHandle.isVisible = false
             binding.subtitlesHeaderLayout.isVisible = false
-            binding.tabOnlineBtn.isVisible = false
         }
 
         setupRecyclerViews()
@@ -295,18 +285,15 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
         setupLocalControls()
         setupSyncControls()
 
-        restoredTab = savedInstanceState?.getInt(STATE_TAB)
-
-        if (inline) {
-            switchTab(0)
-        }
+        restoredTab = savedInstanceState?.getInt(STATE_TAB)?.takeIf { it == 0 || it == 1 }
+        switchTab(restoredTab ?: 0)
 
         binding.closeSubtitlesSheet.setOnClickListener {
             dismiss()
         }
 
         binding.quickSearchOnlineBtn.setOnClickListener {
-            switchTab(if (inline) 0 else 1)
+            switchTab(0)
         }
 
         binding.onlineSearchEditText.doAfterTextChanged {
@@ -343,13 +330,10 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
             if (cachedOnline != null && cachedOnline.isNotEmpty()) {
                 currentOnlineResults = cachedOnline
             }
-            if (isEmbeddedInline()) {
+            if (cachedOnline != null && cachedOnline.isNotEmpty()) {
                 filterAndDisplayOnlineResults()
-                if (currentOnlineResults.isEmpty()) {
-                    performOnlineSearch()
-                }
-            } else if (cachedOnline != null && cachedOnline.isNotEmpty()) {
-                filterAndDisplayOnlineResults()
+            } else if (currentTab == 0 && currentOnlineResults.isEmpty()) {
+                performOnlineSearch()
             }
             // After the episode and cached results, so the online tab does not search blind.
             restoredTab?.let { switchTab(it) }
@@ -383,64 +367,252 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
     }
 
     private fun setupTabNavigation() {
-        binding.tabSubtitlesBtn.setOnClickListener { switchTab(0) }
-        binding.tabOnlineBtn.setOnClickListener { switchTab(1) }
-        binding.tabLocalBtn.setOnClickListener { switchTab(2) }
-        binding.tabSyncBtn.setOnClickListener { switchTab(3) }
+        // 2-tab layout: 0 = Online (default), 1 = Server / Extension.
+        binding.tabOnlineBtn.setOnClickListener { switchTab(0) }
+        binding.tabSubtitlesBtn.setOnClickListener { switchTab(1) }
+        binding.tabLocalBtn.isVisible = false
+        binding.tabSyncBtn.isVisible = false
         updateTabStyles()
     }
 
     private fun switchTab(tabIndex: Int) {
-        val inline = isEmbeddedInline()
-        currentTab = if (inline && tabIndex == 1) 0 else tabIndex
+        currentTab = if (tabIndex == 1) 1 else 0
         updateTabStyles()
         updateHeaderTabAlphas()
 
-        if (inline) {
-            binding.tabSubtitlesLayout.isVisible = false
-            binding.tabOnlineLayout.isVisible = currentTab == 0
-            binding.tabLocalLayout.isVisible = currentTab == 2
-            binding.tabSyncLayout.isVisible = currentTab == 3
-            if (currentTab == 0 && ::episode.isInitialized) {
-                filterAndDisplayOnlineResults()
-                if (currentOnlineResults.isEmpty()) {
-                    performOnlineSearch()
-                }
-            }
-        } else {
-            binding.tabSubtitlesLayout.isVisible = currentTab == 0
-            binding.tabOnlineLayout.isVisible = currentTab == 1
-            binding.tabLocalLayout.isVisible = currentTab == 2
-            binding.tabSyncLayout.isVisible = currentTab == 3
-            if (currentTab == 1 && currentOnlineResults.isEmpty()) {
+        binding.tabOnlineLayout.isVisible = currentTab == 0
+        binding.tabSubtitlesLayout.isVisible = currentTab == 1
+        binding.tabLocalLayout.isVisible = false
+        binding.tabSyncLayout.isVisible = false
+
+        if (currentTab == 0 && ::episode.isInitialized) {
+            filterAndDisplayOnlineResults()
+            if (currentOnlineResults.isEmpty()) {
                 performOnlineSearch()
+            }
+        } else if (currentTab == 1 && ::episode.isInitialized) {
+            val media = model.getMedia().value
+            if (media != null) {
+                loadSubtitlesTab("${media.id}-${episode.number}")
             }
         }
     }
 
+    private fun applySidePanelCompactLayout() {
+        binding.root.background = null
+        binding.root.backgroundTintList = null
+        // sidePanelContent is a FrameLayout; keep FrameLayout.LayoutParams so measureChildWithMargins succeeds.
+        binding.root.layoutParams = android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        binding.root.setPadding(0, 0, 0, 0)
+        binding.subtitlesHandle.isVisible = false
+        binding.subtitlesHeaderLayout.isVisible = false
+        (activity as? PlayerActivity)?.sidePanel?.setHeaderTabs(null)
+        headerTabButtons = emptyList()
+
+        // Fill remaining vertical space inside the parent LinearLayout and keep bottom rows clear of edge.
+        (binding.subtitlesNestedScrollView.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            lp.height = 0
+            lp.weight = 1f
+            binding.subtitlesNestedScrollView.layoutParams = lp
+        }
+        binding.subtitlesNestedScrollView.clipToPadding = false
+        binding.subtitlesNestedScrollView.setPadding(0, 0, 0, 24f.px)
+        binding.serverSubtitlesRecycler.clipToPadding = false
+        binding.serverSubtitlesRecycler.setPadding(0, 2f.px, 0, 8f.px)
+        binding.onlineSubtitlesRecycler.clipToPadding = false
+        binding.onlineSubtitlesRecycler.setPadding(0, 2f.px, 0, 8f.px)
+
+        // Comfortable 2-tab bar directly below the side panel header.
+        val tabCard = binding.tabContainer.parent as? com.google.android.material.card.MaterialCardView
+        tabCard?.isVisible = true
+        tabCard?.radius = 22f.px.toFloat()
+        tabCard?.setCardBackgroundColor(Color.parseColor("#26FFFFFF"))
+        (tabCard?.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.marginStart = 12f.px
+            lp.marginEnd = 12f.px
+            lp.topMargin = 10f.px
+            lp.bottomMargin = 8f.px
+            tabCard.layoutParams = lp
+        }
+        binding.tabContainer.setPadding(3f.px, 3f.px, 3f.px, 3f.px)
+        listOf(binding.tabOnlineBtn, binding.tabSubtitlesBtn).forEach { btn ->
+            btn.minHeight = 38f.px
+            btn.textSize = 12f
+            btn.maxLines = 1
+            btn.ellipsize = android.text.TextUtils.TruncateAt.END
+            btn.setPadding(10f.px, 0, 10f.px, 0)
+        }
+
+        // Balanced Tab 1 empty-state banner so icon, text, and action button breathe cleanly.
+        val banner = binding.noServerSubsBanner
+        banner.setCardBackgroundColor(Color.parseColor("#24FFFFFF"))
+        (banner.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.marginStart = 12f.px
+            lp.marginEnd = 12f.px
+            lp.topMargin = 6f.px
+            lp.bottomMargin = 10f.px
+            banner.layoutParams = lp
+        }
+        (banner.getChildAt(0) as? LinearLayout)?.let { inner ->
+            inner.setPadding(14f.px, 12f.px, 14f.px, 12f.px)
+            (inner.getChildAt(0) as? android.widget.ImageView)?.let { icon ->
+                (icon.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                    lp.width = 28f.px
+                    lp.height = 28f.px
+                    icon.layoutParams = lp
+                }
+            }
+            (inner.getChildAt(1) as? android.widget.TextView)?.let { title ->
+                title.setTextColor(Color.WHITE)
+                title.textSize = 13.5f
+                (title.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                    lp.topMargin = 6f.px
+                    title.layoutParams = lp
+                }
+            }
+            (inner.getChildAt(2) as? android.widget.TextView)?.let { desc ->
+                desc.setTextColor(Color.parseColor("#CCFFFFFF"))
+                desc.textSize = 11.5f
+                desc.maxLines = 3
+                desc.ellipsize = android.text.TextUtils.TruncateAt.END
+                (desc.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                    lp.topMargin = 4f.px
+                    desc.layoutParams = lp
+                }
+            }
+        }
+        binding.quickSearchOnlineBtn.apply {
+            textSize = 12f
+            minHeight = 0
+            minimumHeight = 0
+            insetTop = 0
+            insetBottom = 0
+            setPadding(14f.px, 0, 14f.px, 0)
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.height = 38f.px
+                lp.topMargin = 10f.px
+                layoutParams = lp
+            }
+        }
+
+        // Comfortable Tab 0 search bar with dark-panel contrast and matched button heights.
+        val searchInputLayout = binding.onlineSearchEditText.parent?.parent as? com.google.android.material.textfield.TextInputLayout
+        searchInputLayout?.apply {
+            boxBackgroundColor = Color.parseColor("#1FFFFFFF")
+            boxStrokeColor = Color.parseColor("#4DFFFFFF")
+            setStartIconTintList(ColorStateList.valueOf(Color.parseColor("#CCFFFFFF")))
+            setEndIconTintList(ColorStateList.valueOf(Color.parseColor("#CCFFFFFF")))
+        }
+        binding.onlineSearchEditText.apply {
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#99FFFFFF"))
+            textSize = 12.5f
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = 42f.px
+            setPadding(paddingLeft, 8f.px, paddingRight, 8f.px)
+            layoutParams = layoutParams.apply { height = 42f.px }
+        }
+        val searchRow = binding.onlineSearchActionBtn.parent as? ViewGroup
+        (searchRow?.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.marginStart = 12f.px
+            lp.marginEnd = 12f.px
+            lp.topMargin = 2f.px
+            lp.bottomMargin = 8f.px
+            searchRow.layoutParams = lp
+        }
+        binding.onlineSearchActionBtn.apply {
+            textSize = 12f
+            minHeight = 0
+            minimumHeight = 0
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(12f.px, 0, 12f.px, 0)
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.height = 42f.px
+                lp.marginStart = 8f.px
+                layoutParams = lp
+            }
+        }
+        binding.onlineRefreshBtn.apply {
+            iconSize = 20f.px
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.width = 42f.px
+                lp.height = 42f.px
+                lp.marginStart = 6f.px
+                layoutParams = lp
+            }
+        }
+        val chipScroll = binding.onlineFilterChipGroup.parent as? View
+        chipScroll?.setPadding(12f.px, 0, 12f.px, 0)
+        (chipScroll?.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.bottomMargin = 8f.px
+            chipScroll.layoutParams = lp
+        }
+        for (i in 0 until binding.onlineFilterChipGroup.childCount) {
+            val chip = binding.onlineFilterChipGroup.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
+            chip.chipMinHeight = 34f.px.toFloat()
+            chip.setEnsureMinTouchTargetSize(false)
+            chip.textSize = 11.5f
+            chip.chipStartPadding = 8f.px.toFloat()
+            chip.chipEndPadding = 8f.px.toFloat()
+        }
+        binding.noOnlineSubsBanner.apply {
+            setPadding(16f.px, 14f.px, 16f.px, 14f.px)
+            (getChildAt(1) as? android.widget.TextView)?.setTextColor(Color.WHITE)
+            (getChildAt(2) as? android.widget.TextView)?.setTextColor(Color.parseColor("#B3FFFFFF"))
+        }
+    }
+
     private fun updateTabStyles() {
-        val selectedBgColor = com.google.android.material.color.MaterialColors.getColor(
-            binding.tabContainer,
-            com.google.android.material.R.attr.colorSecondaryContainer
-        )
-        val selectedTextColor = com.google.android.material.color.MaterialColors.getColor(
-            binding.tabContainer,
-            com.google.android.material.R.attr.colorOnSecondaryContainer
-        )
-        val unselectedTextColor = com.google.android.material.color.MaterialColors.getColor(
-            binding.tabContainer,
-            com.google.android.material.R.attr.colorOnSurfaceVariant
-        )
+        val inSidePanel = isInSidePanel()
+        val selectedBgColor = if (inSidePanel) {
+            ColorUtils.setAlphaComponent(PrefManager.getVal<Int>(PrefName.PrimaryColor), 235)
+        } else {
+            com.google.android.material.color.MaterialColors.getColor(
+                binding.tabContainer,
+                com.google.android.material.R.attr.colorSecondaryContainer
+            )
+        }
+        val selectedTextColor = if (inSidePanel) {
+            // Pick dark text on light/white accent pills and white text on dark pills for readability.
+            if (ColorUtils.calculateLuminance(selectedBgColor) > 0.5) {
+                Color.parseColor("#111111")
+            } else {
+                Color.WHITE
+            }
+        } else {
+            com.google.android.material.color.MaterialColors.getColor(
+                binding.tabContainer,
+                com.google.android.material.R.attr.colorOnSecondaryContainer
+            )
+        }
+        val unselectedTextColor = if (inSidePanel) {
+            Color.parseColor("#CCFFFFFF")
+        } else {
+            com.google.android.material.color.MaterialColors.getColor(
+                binding.tabContainer,
+                com.google.android.material.R.attr.colorOnSurfaceVariant
+            )
+        }
 
         listOf(
-            binding.tabSubtitlesBtn,
             binding.tabOnlineBtn,
-            binding.tabLocalBtn,
-            binding.tabSyncBtn,
+            binding.tabSubtitlesBtn,
         ).forEachIndexed { index, button ->
             if (currentTab == index) {
-                button.setBackgroundResource(R.drawable.badge_bg_rounded)
-                button.backgroundTintList = ColorStateList.valueOf(selectedBgColor)
+                if (inSidePanel) {
+                    button.backgroundTintList = null
+                    button.background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 18f.px.toFloat()
+                        setColor(selectedBgColor)
+                    }
+                } else {
+                    button.setBackgroundResource(R.drawable.badge_bg_rounded)
+                    button.backgroundTintList = ColorStateList.valueOf(selectedBgColor)
+                }
                 button.setTextColor(selectedTextColor)
             } else {
                 button.setBackgroundResource(android.R.color.transparent)
@@ -590,6 +762,7 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
             subManager.activeSubtitleDisplayName?.startsWith("[Local]") != true
         val savedEpSub = EpisodeSubtitleStore.getSavedSubtitle(media.id, episode.number)
 
+        val hasActiveOnlineCard = isOnlineActive || savedEpSub != null
         if (isOnlineActive) {
             val displayName = subManager!!.activeSubtitleDisplayName ?: "Online Subtitle"
             val title = displayName.substringBefore(" (")
@@ -602,10 +775,31 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
             items.add(Subtitle(language = savedLang, url = ""))
         }
 
-        // 3. Current Server's Extractor Subtitles
+        fun normalizeSubUrl(url: String?): String =
+            url.orEmpty().trim().substringBefore('#').lowercase(Locale.ROOT)
+
+        fun normalizeSubLabel(value: String?): String =
+            value.orEmpty().trim().lowercase(Locale.ROOT)
+
+        val seenServerUrls = HashSet<String>()
+        val seenServerLangs = HashSet<String>()
+
+        // 3. Current Server's Extractor Subtitles (deduplicated by URL, or language if URL is blank)
         val currentExtractor = episode.extractors?.find { it.server.name == episode.selectedExtractor }
         if (currentExtractor != null && currentExtractor.subtitles.isNotEmpty()) {
-            items.addAll(currentExtractor.subtitles)
+            currentExtractor.subtitles.forEach { sub ->
+                val urlKey = normalizeSubUrl(sub.file.url)
+                val langKey = normalizeSubLabel(sub.language)
+                val isDup = if (urlKey.isNotEmpty()) {
+                    !seenServerUrls.add(urlKey)
+                } else {
+                    langKey.isNotEmpty() && !seenServerLangs.add(langKey)
+                }
+                if (!isDup) {
+                    if (langKey.isNotEmpty()) seenServerLangs.add(langKey)
+                    items.add(sub)
+                }
+            }
         }
 
         // 4. Embedded Player Tracks (synced with PlayerActivity.currentTracks from onSelectTrack)
@@ -623,21 +817,48 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                 track
             }
         }
+        val seenEmbeddedLabels = HashSet<String>()
         if (tracks.isNotEmpty()) {
             tracks.forEach { track ->
                 val lang = track.language
                 val label = track.name
-                if (lang != "none") {
+                if (lang.equals("none", ignoreCase = true) && label.isNullOrBlank()) return@forEach
+                if (track.external) {
+                    val fileKey = normalizeSubUrl(track.externalFilename)
+                    val isOnlineSynth = label?.startsWith("Online:") == true ||
+                        fileKey.contains("online_subtitle_")
+                    if (isOnlineSynth && hasActiveOnlineCard) return@forEach
+                    val isServerSynth = label?.startsWith("Server:") == true ||
+                        fileKey.contains("server_sub_")
+                    val normLang = normalizeSubLabel(lang)
+                    val strippedServerLang = normalizeSubLabel(label?.removePrefix("Server:"))
+                    if (isServerSynth && (normLang in seenServerLangs || strippedServerLang in seenServerLangs)) {
+                        return@forEach
+                    }
+                    if (fileKey.isNotEmpty() && fileKey in seenServerUrls) return@forEach
+                    if (isServerSynth && normLang.isNotEmpty()) seenServerLangs.add(normLang)
+                    if (fileKey.isNotEmpty()) seenServerUrls.add(fileKey)
+                }
+                val dedupKey = "${normalizeSubLabel(lang)}|${normalizeSubLabel(label)}|${track.external}"
+                if (seenEmbeddedLabels.add(dedupKey)) {
                     items.add(EmbeddedSubtitleTrack(track, lang, label))
                 }
             }
         }
 
-        // 5. Other Servers' Subtitles for this Episode (Cross-server extraction)
+        // 5. Other Servers' Subtitles for this Episode (deduplicated against current server & each other)
+        val seenOtherKeys = HashSet<String>()
         episode.extractors?.forEach { extractor ->
             if (extractor.server.name != episode.selectedExtractor && extractor.subtitles.isNotEmpty()) {
                 extractor.subtitles.forEach { sub ->
-                    items.add(OtherServerSubtitle(extractor.server.name, sub))
+                    val urlKey = normalizeSubUrl(sub.file.url)
+                    if (urlKey.isNotEmpty() && urlKey in seenServerUrls) return@forEach
+                    val otherKey = if (urlKey.isNotEmpty()) urlKey else {
+                        "${normalizeSubLabel(extractor.server.name)}|${normalizeSubLabel(sub.language)}"
+                    }
+                    if (seenOtherKeys.add(otherKey)) {
+                        items.add(OtherServerSubtitle(extractor.server.name, sub))
+                    }
                 }
             }
         }
@@ -681,7 +902,12 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
 
     private fun loadSubtitlesTab(episodeId: String) {
         val items = buildEmbeddedAndServerItems()
-        val hasAnySubtitles = items.size > 1
+        // Count actual server/embedded/other-server entries so an active online sub cannot hide the empty state.
+        val hasAnySubtitles = items.any {
+            (it is Subtitle && it.file.url.isNotBlank()) ||
+                it is EmbeddedSubtitleTrack ||
+                it is OtherServerSubtitle
+        }
         binding.noServerSubsBanner.isVisible = !hasAnySubtitles
         binding.serverSubtitlesRecycler.adapter = SubtitleAdapter(items, TabType.SERVER)
     }
@@ -731,54 +957,60 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                 val onlineEnabled = PrefManager.getVal<Boolean>(PrefName.OnlineSubtitlesEnabled)
                 val enabledProviders = PrefManager.getVal<Set<String>>(PrefName.OnlineSubtitleProviders)
                 if (onlineEnabled && imdbId != null) {
-                    // 1. Fetch Wyzie Subtitles
-                    if ("Wyzie" in enabledProviders) {
-                        try {
-                            val wyzieSubs = WyzieSubtitles.getWyzieSubtitles(imdbId, seasonEpisode.season, seasonEpisode.episode)
-                            onlineSubs.addAll(wyzieSubs)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-
-                    // 2. Fetch SubSource Subtitles (from AnymeX / CloudStream)
-                    if ("SubSource" in enabledProviders) {
-                        try {
-                            val subSourceSubs = SubSourceSubtitles.getSubtitles(imdbId, targetEpisodeNum, seasonEpisode.season)
-                            onlineSubs.addAll(subSourceSubs)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-
-                    // 3. Fetch OpenSubtitles REST API (from CloudStream)
-                    if ("OpenSubtitles" in enabledProviders) {
-                        try {
-                            val openSubRest = OpenSubtitlesRestApi.search(imdbId, targetEpisodeNum, seasonEpisode.season, queryText)
-                            onlineSubs.addAll(openSubRest)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-
-                    // 4. Fetch Stremio / OpenSubtitles (filter out mismatched S1E1 files)
-                    if ("Stremio" in enabledProviders) {
-                        try {
-                            val fetchedStremio = StremioSubtitles.getSubtitles(media, seasonEpisode.season, seasonEpisode.episode)
-                            val existingUrls = onlineSubs.mapNotNull {
-                                when (it) {
-                                    is WyzieSub -> it.url
-                                    is StremioSub -> it.url
-                                    else -> null
-                                }
-                            }.toSet()
-                            val uniqueStremio = fetchedStremio.filter { sub ->
-                                sub.url !in existingUrls && (!sub.id.contains(":1:1") || targetEpisodeNum == 1)
+                    // Query all enabled subtitle providers concurrently; isolate errors per provider.
+                    val resultsByProvider = coroutineScope {
+                        val tasks = mutableListOf<kotlinx.coroutines.Deferred<Pair<String, List<Any>>>>()
+                        if ("Wyzie" in enabledProviders) {
+                            tasks += async {
+                                "Wyzie" to runCatching {
+                                    WyzieSubtitles.getWyzieSubtitles(imdbId, seasonEpisode.season, seasonEpisode.episode)
+                                }.onFailure { it.printStackTrace() }.getOrDefault(emptyList())
                             }
-                            onlineSubs.addAll(uniqueStremio)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
                         }
+                        if ("SubSource" in enabledProviders) {
+                            tasks += async {
+                                "SubSource" to runCatching {
+                                    SubSourceSubtitles.getSubtitles(imdbId, targetEpisodeNum, seasonEpisode.season)
+                                }.onFailure { it.printStackTrace() }.getOrDefault(emptyList())
+                            }
+                        }
+                        if ("OpenSubtitles" in enabledProviders) {
+                            tasks += async {
+                                "OpenSubtitles" to runCatching {
+                                    OpenSubtitlesRestApi.search(imdbId, targetEpisodeNum, seasonEpisode.season, queryText)
+                                }.onFailure { it.printStackTrace() }.getOrDefault(emptyList())
+                            }
+                        }
+                        if ("Stremio" in enabledProviders) {
+                            tasks += async {
+                                "Stremio" to runCatching {
+                                    StremioSubtitles.getSubtitles(media, seasonEpisode.season, seasonEpisode.episode)
+                                }.onFailure { it.printStackTrace() }.getOrDefault(emptyList())
+                            }
+                        }
+                        tasks.awaitAll()
+                    }
+                    // Preserve provider order and deduplicate Stremio entries after all fetches finish.
+                    var stremioRaw: List<StremioSub> = emptyList()
+                    resultsByProvider.forEach { (provider, items) ->
+                        if (provider == "Stremio") {
+                            stremioRaw = items.filterIsInstance<StremioSub>()
+                        } else {
+                            onlineSubs.addAll(items)
+                        }
+                    }
+                    if (stremioRaw.isNotEmpty()) {
+                        val existingUrls = onlineSubs.mapNotNull {
+                            when (it) {
+                                is WyzieSub -> it.url
+                                is StremioSub -> it.url
+                                else -> null
+                            }
+                        }.toSet()
+                        val uniqueStremio = stremioRaw.filter { sub ->
+                            sub.url !in existingUrls && (!sub.id.contains(":1:1") || targetEpisodeNum == 1)
+                        }
+                        onlineSubs.addAll(uniqueStremio)
                     }
                 }
 
@@ -845,18 +1077,13 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
             }
         }
 
-        if (isEmbeddedInline()) {
-            val unified = buildEmbeddedAndServerItems()
-            unified.addAll(filtered)
-            binding.noOnlineSubsBanner.isVisible = unified.size <= 1
-            binding.onlineSubtitlesRecycler.isVisible = true
-            binding.onlineSubtitlesRecycler.adapter = SubtitleAdapter(unified, TabType.ONLINE)
-            return
-        }
-
+        // Keep Tab 0 strictly Online (portrait & landscape) with an explicit "Off" row pinned at the top.
+        val onlineItems = ArrayList<Any>(filtered.size + 1)
+        onlineItems.add(NoneSubtitleOption)
+        onlineItems.addAll(filtered)
         binding.noOnlineSubsBanner.isVisible = filtered.isEmpty()
-        binding.onlineSubtitlesRecycler.isVisible = filtered.isNotEmpty()
-        binding.onlineSubtitlesRecycler.adapter = SubtitleAdapter(filtered, TabType.ONLINE)
+        binding.onlineSubtitlesRecycler.isVisible = true
+        binding.onlineSubtitlesRecycler.adapter = SubtitleAdapter(onlineItems, TabType.ONLINE)
     }
 
     // ==========================================
@@ -1024,11 +1251,21 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
             return SubtitleViewHolder(binding)
         }
 
-        private fun finishSelection(selectedKey: String) {
+        private val selectedPositions = HashSet<Int>()
+
+        private fun finishSelection(selectedKey: String, clickedPos: Int = RecyclerView.NO_POSITION) {
             pendingSelectedKey = selectedKey
             updateActiveSubtitleBadge()
             if (isEmbeddedInline()) {
-                notifyDataSetChanged()
+                val toNotify = HashSet(selectedPositions)
+                selectedPositions.clear()
+                if (clickedPos != RecyclerView.NO_POSITION) {
+                    selectedPositions.add(clickedPos)
+                    toNotify.add(clickedPos)
+                }
+                toNotify.forEach { pos ->
+                    if (pos in items.indices) notifyItemChanged(pos)
+                }
             } else {
                 dismiss()
             }
@@ -1054,6 +1291,33 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                 }
             }
             if (inSidePanel) {
+                (itemBinding.subtitleCardRoot.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                    lp.marginStart = 12f.px
+                    lp.marginEnd = 12f.px
+                    lp.topMargin = 4f.px
+                    lp.bottomMargin = 4f.px
+                    itemBinding.subtitleCardRoot.layoutParams = lp
+                }
+                (itemBinding.subtitleCardRoot.getChildAt(0) as? ViewGroup)?.setPadding(
+                    10f.px,
+                    8f.px,
+                    10f.px,
+                    8f.px,
+                )
+                itemBinding.iconContainer.layoutParams = itemBinding.iconContainer.layoutParams.apply {
+                    width = 36f.px
+                    height = 36f.px
+                }
+                itemBinding.subtitleIcon.layoutParams = itemBinding.subtitleIcon.layoutParams.apply {
+                    width = 20f.px
+                    height = 20f.px
+                }
+                itemBinding.selectedCheckmark.layoutParams = itemBinding.selectedCheckmark.layoutParams.apply {
+                    width = 20f.px
+                    height = 20f.px
+                }
+                itemBinding.subtitleTitle.textSize = 13f
+                itemBinding.subtitleDetails.textSize = 11f
                 itemBinding.subtitleTitle.setTextColor(Color.WHITE)
                 itemBinding.subtitleDetails.setTextColor(Color.parseColor("#B3FFFFFF"))
                 itemBinding.selectedCheckmark.imageTintList = ColorStateList.valueOf(Color.WHITE)
@@ -1107,19 +1371,25 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                         episode.selectedSubtitle = null
                         model.setEpisode(episode, "Subtitle")
                         PrefManager.setCustomVal(legacySubLangKey(mediaId, episode.number), "None")
-                        // CP3: explicitly turn subtitles off in the player so the Off state
-                        // is authoritative and survives FILE_LOADED / track refreshes.
-                        // Beta03: also invalidate any in-flight server download so a
-                        // stale completion cannot re-register (CP3-B02-1).
-                        (requireActivity() as? PlayerActivity)?.let { exo ->
+                        // Cancel any pending server/online download, remove all external subtitle tracks,
+                        // and explicitly set sid = no so refreshSubtitlePanels / track-list cannot re-enable subs.
+                        (activity as? PlayerActivity)?.let { exo ->
                             exo.subtitleManager.noteSupersedingIntent()
+                            exo.subtitleManager.clearOnlineSubtitle(
+                                mediaId,
+                                episode.number,
+                                removeAllExternal = true,
+                            )
                             exo.onSelectTrack(
                                 null,
                                 ani.dantotsu.media.anime.player.TrackType.SUBTITLE
                             )
-                        }
-                        exoActivity?.subtitleManager?.clearOnlineSubtitle(mediaId, episode.number)
-                        finishSelection(KEY_OFF)
+                        } ?: exoActivity?.subtitleManager?.clearOnlineSubtitle(
+                            mediaId,
+                            episode.number,
+                            removeAllExternal = true,
+                        )
+                        finishSelection(KEY_OFF, holder.bindingAdapterPosition)
                     }
                 }
 
@@ -1143,7 +1413,7 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
 
                     itemBinding.subtitleCardRoot.setOnClickListener {
                         logSubTap("active_online", item.idOrUrl, item.title, item.idOrUrl, true)
-                        finishSelection(key)
+                        finishSelection(key, holder.bindingAdapterPosition)
                     }
                 }
 
@@ -1192,7 +1462,7 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                             if (item.file.url.isNotBlank()) {
                                 (requireActivity() as? PlayerActivity)?.reApplyLocalSubtitle(item.file.url)
                             }
-                            finishSelection(key)
+                            finishSelection(key, holder.bindingAdapterPosition)
                         }
                     } else {
                         // Regular Server Subtitle
@@ -1246,7 +1516,7 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                             // chosen server subtitle appears immediately.
                             (requireActivity() as? PlayerActivity)?.subtitleManager
                                 ?.setActiveServerSubtitle(item, explicitUserAction = true)
-                            finishSelection("server:$subIndex")
+                            finishSelection("server:$subIndex", holder.bindingAdapterPosition)
                         }
                     }
                 }
@@ -1276,7 +1546,7 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                         PrefManager.setCustomVal(legacySubLangKey(mediaId, episode.number), uniqueKey)
                         exoActivity?.subtitleManager?.clearOnlineSubtitle(mediaId, episode.number)
                         exoActivity?.subtitleManager?.setActiveServerSubtitle(item.subtitle, explicitUserAction = true)
-                        finishSelection(key)
+                        finishSelection(key, holder.bindingAdapterPosition)
                     }
                 }
 
@@ -1322,7 +1592,7 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                                 ani.dantotsu.media.anime.player.TrackType.SUBTITLE
                             )
                         }
-                        finishSelection(key)
+                        finishSelection(key, holder.bindingAdapterPosition)
                     }
                 }
 
@@ -1359,7 +1629,7 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                             episode.selectedSubtitle = -1
                             exoActivity.applyWyzieSubtitle(item)
                         }
-                        finishSelection(key)
+                        finishSelection(key, holder.bindingAdapterPosition)
                     }
                 }
 
@@ -1393,7 +1663,7 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                             episode.selectedSubtitle = -1
                             exoActivity.applySubSourceSubtitle(item)
                         }
-                        finishSelection(key)
+                        finishSelection(key, holder.bindingAdapterPosition)
                     }
                 }
 
@@ -1431,7 +1701,7 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                             episode.selectedSubtitle = -1
                             exoActivity.applyOpenSubRestSubtitle(item)
                         }
-                        finishSelection(key)
+                        finishSelection(key, holder.bindingAdapterPosition)
                     }
                 }
 
@@ -1464,8 +1734,16 @@ class SubtitleDialogFragment : BottomSheetDialogFragment() {
                             episode.selectedSubtitle = -1
                             exoActivity.applyOnlineSubtitle(item, langName, "OpenSubtitles")
                         }
-                        finishSelection(key)
+                        finishSelection(key, holder.bindingAdapterPosition)
                     }
+                }
+            }
+            val boundPos = holder.bindingAdapterPosition
+            if (boundPos != RecyclerView.NO_POSITION) {
+                if (itemBinding.selectedCheckmark.isVisible) {
+                    selectedPositions.add(boundPos)
+                } else {
+                    selectedPositions.remove(boundPos)
                 }
             }
         }

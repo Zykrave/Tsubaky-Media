@@ -22,9 +22,13 @@ import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 class CastProxyServer(
-    baseClient: OkHttpClient = OkHttpClient(),
+    baseClient: OkHttpClient = runCatching {
+        Injekt.get<eu.kanade.tachiyomi.network.NetworkHelper>().client
+    }.getOrElse { OkHttpClient() },
     private val contentResolver: ContentResolver,
     private val access: CastProxyAccess,
     port: Int = DEFAULT_PORT,

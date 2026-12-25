@@ -16,13 +16,15 @@ object ExtensionRowMenu {
     private const val ITEM_SETTINGS = 1
     private const val ITEM_UNINSTALL = 2
 
-    fun show(anchor: View, onSettings: () -> Unit, onUninstall: () -> Unit) {
+    fun show(anchor: View, onSettings: (() -> Unit)?, onUninstall: () -> Unit) {
         PopupMenu(anchor.context, anchor).apply {
-            menu.add(0, ITEM_SETTINGS, 0, R.string.extensions_row_settings)
+            if (onSettings != null) {
+                menu.add(0, ITEM_SETTINGS, 0, R.string.extensions_row_settings)
+            }
             menu.add(0, ITEM_UNINSTALL, 1, R.string.extensions_row_uninstall)
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
-                    ITEM_SETTINGS -> onSettings()
+                    ITEM_SETTINGS -> onSettings?.invoke()
                     ITEM_UNINSTALL -> onUninstall()
                 }
                 true

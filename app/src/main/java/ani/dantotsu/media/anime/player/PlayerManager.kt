@@ -76,27 +76,40 @@ class PlayerManager(
             headers.putAll(it)
         }
 
+        // Only mark the first best matching extension subtitle as selected so multiple tracks
+        // sharing the same language label do not race with `sub-add ... select` at FILE_LOADED.
+        var matchedPreferredSub = false
         val externalSubs = subtitles?.mapNotNull { sub ->
             val rawUrl = sub.file.url
             if (rawUrl.isBlank()) null
             else {
                 val resolvedUrl = SubtitleSelectionResolver.resolveSubtitleUri(rawUrl, embedUrl, video.file.url)
-                val isSelected = preferredSubLang != null && sub.language.equals(preferredSubLang, ignoreCase = true)
-                ExternalSubtitle(
-                    url = resolvedUrl,
-                    title = sub.language,
-                    language = sub.language,
-                    selected = isSelected,
-                    // Beta03: preserve the source header context (adapter now
-                    // attaches video headers to sub.file) for sub-add transport.
-                    headers = sub.file.headers,
-                    // HOLD6: preserve authoritative parser MIME (Subtitle.type)
-                    // so opaque URLs keep ASS/SRT instead of defaulting to VTT.
-                    mimeType = DrmTransportPlan.subtitleMimeForType(sub.type),
-                    // HOLD7: deterministic stable key for exact intent
-                    // matching (propagated to SubtitleConfiguration.id).
-                    id = resolvedUrl
-                )
+                if (resolvedUrl.isBlank()) null
+                else {
+                    val isSelected = if (!matchedPreferredSub && preferredSubLang != null &&
+                        sub.language.equals(preferredSubLang, ignoreCase = true)
+                    ) {
+                        matchedPreferredSub = true
+                        true
+                    } else {
+                        false
+                    }
+                    ExternalSubtitle(
+                        url = resolvedUrl,
+                        title = sub.language,
+                        language = sub.language,
+                        selected = isSelected,
+                        // Beta03: preserve the source header context (adapter now
+                        // attaches video headers to sub.file) for sub-add transport.
+                        headers = sub.file.headers,
+                        // HOLD6: preserve authoritative parser MIME (Subtitle.type)
+                        // so opaque URLs keep ASS/SRT instead of defaulting to VTT.
+                        mimeType = DrmTransportPlan.subtitleMimeForType(sub.type),
+                        // HOLD7: deterministic stable key for exact intent
+                        // matching (propagated to SubtitleConfiguration.id).
+                        id = resolvedUrl
+                    )
+                }
             }
         } ?: emptyList()
 

@@ -57,6 +57,17 @@ class TrackGroupDialogFragment : BottomSheetDialogFragment() {
 
     companion object {
         private const val ARG_TYPE = "type"
+        private val REGEX_ENGLISH_AUDIO = Regex(
+            """(?<![A-Za-z])(?:english|eng|dub(?:bed)?)(?![A-Za-z])""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /** Matches English/Dub audio by ISO code or label without matching substrings like "double". */
+        internal fun isEnglishAudio(language: String?, label: String?): Boolean {
+            val lang = language?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            if (lang == "en" || lang == "eng" || lang.startsWith("en-") || lang.startsWith("en_")) return true
+            return REGEX_ENGLISH_AUDIO.containsMatchIn("${language.orEmpty()} ${label.orEmpty()}")
+        }
 
         fun newInstance(type: TrackType) = TrackGroupDialogFragment().apply {
             arguments = Bundle().apply { putString(ARG_TYPE, type.name) }
@@ -85,7 +96,13 @@ class TrackGroupDialogFragment : BottomSheetDialogFragment() {
             dismissAllowingStateLoss()
             return
         }
-        tracks = player.currentTracks.filter { it.type == type }
+        val filtered = player.currentTracks.filter { it.type == type }
+        // Display-only stable sort: English/Dub audio tracks first without changing playback selection.
+        tracks = if (type == TrackType.AUDIO) {
+            filtered.sortedBy { if (isEnglishAudio(it.language, it.name)) 0 else 1 }
+        } else {
+            filtered
+        }
         // Restored before the recreated player has tracks again: nothing to pick from yet.
         if (tracks.isEmpty()) {
             dismissAllowingStateLoss()
@@ -98,6 +115,9 @@ class TrackGroupDialogFragment : BottomSheetDialogFragment() {
             binding.root.backgroundTintList = null
             binding.trackGroupHandle.isVisible = false
             binding.selectionTitle.isVisible = false
+            // Compact padding for the landscape side panel; portrait bottom sheet stays unchanged.
+            (binding.subtitlesRecycler.parent as? View)?.setPadding(0, 0, 0, 6f.px)
+            binding.subtitlesRecycler.setPadding(8f.px, 4f.px, 8f.px, 4f.px)
         }
 
         if (type == TrackType.AUDIO) {
@@ -111,7 +131,8 @@ class TrackGroupDialogFragment : BottomSheetDialogFragment() {
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-            v.updatePadding(bottom = nav + 12f.px)
+            val extraBottom = if (inSidePanel) 4f.px else 12f.px
+            v.updatePadding(bottom = nav + extraBottom)
             insets
         }
         ViewCompat.requestApplyInsets(binding.root)
@@ -139,13 +160,28 @@ class TrackGroupDialogFragment : BottomSheetDialogFragment() {
             selected: Boolean,
         ) {
             if (isInSidePanel()) {
-                itemBinding.trackOptionCard.setCardBackgroundColor(
+                val card = itemBinding.trackOptionCard
+                card.minimumHeight = 40f.px
+                card.radius = 10f.px.toFloat()
+                (card.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = 2f.px
+                card.getChildAt(0)?.apply {
+                    minimumHeight = 40f.px
+                    setPadding(12f.px, 7f.px, 12f.px, 7f.px)
+                }
+                card.setCardBackgroundColor(
                     if (selected) Color.parseColor("#26FFFFFF") else Color.TRANSPARENT
                 )
-                itemBinding.trackOptionCard.strokeWidth = 0
+                card.strokeWidth = 0
+                itemBinding.subtitleTitle.textSize = 13.5f
                 itemBinding.subtitleTitle.setTextColor(
                     if (selected) Color.WHITE else Color.parseColor("#E6FFFFFF")
                 )
+                itemBinding.trackSelectedCheck.layoutParams =
+                    (itemBinding.trackSelectedCheck.layoutParams as ViewGroup.MarginLayoutParams).apply {
+                        width = 18f.px
+                        height = 18f.px
+                        marginStart = 8f.px
+                    }
                 itemBinding.trackSelectedCheck.imageTintList = ColorStateList.valueOf(Color.WHITE)
                 itemBinding.trackSelectedCheck.isVisible = selected
                 return

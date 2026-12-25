@@ -207,10 +207,16 @@ internal class TrendingPageChrome {
             media: MutableList<Media>,
         ) {
             progress.visibility = View.GONE
+            if (media.isEmpty()) {
+                recyclerView.visibility = View.GONE
+                title.visibility = View.GONE
+                more.visibility = View.GONE
+                return
+            }
             // same list already shown: keep the adapter instead of replaying the animations
             val shown = recyclerView.adapter as? MediaAdaptor
             if (shown != null && shown.mediaList === adaptor.mediaList) {
-                shown.notifyDataSetChanged()
+                shown.dispatchDiffUpdates()
                 recyclerView.visibility = View.VISIBLE
                 title.visibility = View.VISIBLE
                 more.visibility = View.VISIBLE

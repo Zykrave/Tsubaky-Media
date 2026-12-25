@@ -142,9 +142,7 @@ class AnimePageAdapter : RecyclerView.Adapter<AnimePageAdapter.AnimePageViewHold
             )
             animePopular.visibility = View.VISIBLE
             animePopular.startAnimation(setSlideUp())
-            if (adaptor.itemCount == 0) {
-                animeRecentlyContainer.visibility = View.GONE
-            }
+            animeRecentlyContainer.visibility = if (adaptor.itemCount == 0) View.GONE else View.VISIBLE
         }
     }
 

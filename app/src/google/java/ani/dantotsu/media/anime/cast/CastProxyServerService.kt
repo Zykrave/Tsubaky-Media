@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.OkHttpClient
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 class CastProxyServerService : Service() {
 
@@ -67,7 +69,9 @@ class CastProxyServerService : Service() {
 
         val address = intent.getStringExtra(EXTRA_ADDRESS) ?: CastProxyServer.getLocalIpAddress()
         server = CastProxyServer(
-            baseClient = OkHttpClient(),
+            baseClient = runCatching {
+                Injekt.get<eu.kanade.tachiyomi.network.NetworkHelper>().client
+            }.getOrElse { OkHttpClient() },
             contentResolver = contentResolver,
             access = access,
             port = CastProxyServer.DEFAULT_PORT

@@ -167,7 +167,9 @@ abstract class BaseParser {
      * @return Triple<Int, Int?, String> : First Int is the status code, Second Int is the response time in milliseconds, Third String is the response message.
      */
     fun ping(): Triple<Int, Int?, String> {
-        val client = OkHttpClient()
+        val client = runCatching {
+            Injekt.get<eu.kanade.tachiyomi.network.NetworkHelper>().client
+        }.getOrElse { OkHttpClient() }
         var statusCode = 0
         var responseTime: Int? = null
         var responseMessage = ""

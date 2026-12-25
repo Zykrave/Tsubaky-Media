@@ -12,7 +12,6 @@ import ani.dantotsu.parsers.novel.NovelExtension
 import ani.dantotsu.parsers.novel.NovelLoadResult
 import ani.dantotsu.util.Logger
 import dalvik.system.PathClassLoader
-import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.AnimeSourceFactory
@@ -50,11 +49,6 @@ import java.io.File
  * one with higher version code will be used.
  */
 internal object ExtensionLoader {
-
-    private val preferences: SourcePreferences by injectLazy()
-    private val loadNsfwSource by lazy {
-        preferences.showNsfwSource().get()
-    }
 
     private const val ANIME_PACKAGE = "tachiyomi.animeextension"
     private const val MANGA_PACKAGE = "tachiyomi.extension"
@@ -250,14 +244,38 @@ internal object ExtensionLoader {
      *
      * @param context The application context.
      */
+    @Volatile
+    private var cachedInstalledPkgs: List<PackageInfo>? = null
+
+    @Volatile
+    private var cachedInstalledPkgsAtMs: Long = 0L
+
+    private const val INSTALLED_PKGS_CACHE_TTL_MS = 10_000L
+
+    /**
+     * Shares one PackageManager.getInstalledPackages() scan across concurrent
+     * Anime, Manga, and Novel extension loads on cold start.
+     */
+    private fun getInstalledPackagesShared(pkgManager: PackageManager): List<PackageInfo> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        cachedInstalledPkgs?.takeIf { now - cachedInstalledPkgsAtMs < INSTALLED_PKGS_CACHE_TTL_MS }?.let { return it }
+        synchronized(this) {
+            val freshNow = android.os.SystemClock.elapsedRealtime()
+            cachedInstalledPkgs?.takeIf { freshNow - cachedInstalledPkgsAtMs < INSTALLED_PKGS_CACHE_TTL_MS }?.let { return it }
+            val loaded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pkgManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()))
+            } else {
+                pkgManager.getInstalledPackages(PACKAGE_FLAGS)
+            }
+            cachedInstalledPkgs = loaded
+            cachedInstalledPkgsAtMs = freshNow
+            return loaded
+        }
+    }
+
     fun loadAnimeExtensions(context: Context): List<AnimeLoadResult> {
         val pkgManager = context.packageManager
-
-        val installedPkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pkgManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()))
-        } else {
-            pkgManager.getInstalledPackages(PACKAGE_FLAGS)
-        }
+        val installedPkgs = getInstalledPackagesShared(pkgManager)
 
         val sharedExtPkgs = installedPkgs
             .asSequence()
@@ -302,12 +320,7 @@ internal object ExtensionLoader {
 
     fun loadMangaExtensions(context: Context): List<MangaLoadResult> {
         val pkgManager = context.packageManager
-
-        val installedPkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pkgManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()))
-        } else {
-            pkgManager.getInstalledPackages(PACKAGE_FLAGS)
-        }
+        val installedPkgs = getInstalledPackagesShared(pkgManager)
 
         val sharedExtPkgs = installedPkgs
             .asSequence()
@@ -352,12 +365,7 @@ internal object ExtensionLoader {
 
     fun loadNovelExtensions(context: Context): List<NovelLoadResult> {
         val pkgManager = context.packageManager
-
-        val installedPkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pkgManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()))
-        } else {
-            pkgManager.getInstalledPackages(PACKAGE_FLAGS)
-        }
+        val installedPkgs = getInstalledPackagesShared(pkgManager)
 
         val sharedExtPkgs = installedPkgs
             .asSequence()
@@ -487,10 +495,6 @@ internal object ExtensionLoader {
 
         val isNsfw = (appInfo.metaData?.getInt("aniyomix.contentWarning", 0) ?: 0) > 0 ||
             appInfo.metaData?.getInt("$ANIME_PACKAGE$XX_METADATA_NSFW", 0) == 1
-        if (!loadNsfwSource && isNsfw) {
-            Logger.log("NSFW extension $pkgName not allowed")
-            return AnimeLoadResult.Error
-        }
 
         val hasReadme = appInfo.metaData?.getInt("$ANIME_PACKAGE$XX_METADATA_HAS_README", 0) == 1
         val hasChangelog =
@@ -631,10 +635,6 @@ internal object ExtensionLoader {
         }
 
         val isNsfw = appInfo.metaData?.getInt("$MANGA_PACKAGE$XX_METADATA_NSFW", 0) == 1
-        if (!loadNsfwSource && isNsfw) {
-            Logger.log("NSFW extension $pkgName not allowed")
-            return MangaLoadResult.Error
-        }
 
         val hasReadme = appInfo.metaData?.getInt("$MANGA_PACKAGE$XX_METADATA_HAS_README", 0) == 1
         val hasChangelog =

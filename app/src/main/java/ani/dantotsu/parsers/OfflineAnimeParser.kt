@@ -14,7 +14,6 @@ import ani.dantotsu.util.Logger
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.SEpisodeImpl
-import me.xdrop.fuzzywuzzy.FuzzySearch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Locale
@@ -87,12 +86,12 @@ class OfflineAnimeParser : AnimeParser() {
     override suspend fun search(query: String): List<ShowResponse> {
         val titles = downloadManager.animeDownloadedTypes.map { it.titleName }.distinct()
         if (titles.isEmpty()) return emptyList()
-        val returnTitlesPair: MutableList<Pair<String, Int>> = mutableListOf()
+        val returnTitlesPair: MutableList<Pair<String, ani.dantotsu.media.FuzzyTitleMatcher.MatchScore>> = mutableListOf()
         for (title in titles) {
             Logger.log("Comparing $title to $query")
-            val score = FuzzySearch.ratio(title.lowercase(), query.lowercase())
-            if (score > 80) {
-                returnTitlesPair.add(Pair(title, score))
+            val match = ani.dantotsu.media.FuzzyTitleMatcher.scoreStrings(query, listOf(title))
+            if (match.isMatch) {
+                returnTitlesPair.add(Pair(title, match))
             }
         }
         val returnTitles = returnTitlesPair.sortedByDescending { it.second }.map { it.first }

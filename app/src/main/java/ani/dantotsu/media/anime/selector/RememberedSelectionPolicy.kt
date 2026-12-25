@@ -40,14 +40,13 @@ object RememberedSelectionPolicy {
 
     /**
      * Exact-slot action for this manual remembered selection.
-     * A null/blank `exactKey` with MakeDefault ON clears the slot
-     * so a stale key from an older manual choice cannot be
-     * recovered later ahead of the user's current choice.
+     * Unkeyable (null/blank) picks leave any existing exact key untouched
+     * instead of clearing it unexpectedly.
      */
     fun exactSlotAction(makeDefault: Boolean, exactKey: String?): ExactSlotAction {
         if (!makeDefault) return ExactSlotAction.NO_CHANGE
         return if (!exactKey.isNullOrBlank()) ExactSlotAction.WRITE
-        else ExactSlotAction.CLEAR
+        else ExactSlotAction.NO_CHANGE
     }
 
     /**
@@ -191,9 +190,10 @@ object RememberedSelectionPolicy {
     ): AutoplayDecision = when {
         forcePicker -> AutoplayDecision(AutoplayEntry.PICKER, "picker requested")
         isLocal -> AutoplayDecision(AutoplayEntry.PICKER, "local media")
+        // Honor MakeDefault before falling back to a leftover Selected.server name.
+        !makeDefault -> AutoplayDecision(AutoplayEntry.PICKER, "remember off")
         !selectedName.isNullOrBlank() -> AutoplayDecision(AutoplayEntry.NAMED, "remembered name")
         downloadedSource -> AutoplayDecision(AutoplayEntry.PICKER, "downloaded source, no name")
-        !makeDefault -> AutoplayDecision(AutoplayEntry.PICKER, "remember off")
         hasStoredKey -> AutoplayDecision(AutoplayEntry.RECOVER, "remembered exact key")
         hasStoredFamily -> AutoplayDecision(AutoplayEntry.RECOVER, "remembered family")
         else -> AutoplayDecision(AutoplayEntry.PICKER, "nothing remembered")

@@ -36,7 +36,7 @@ internal data class InstalledExtensionMeta<T>(
  */
 internal class InstalledExtensionListAdapter<T : Any>(
     private val meta: InstalledExtensionMeta<T>,
-    private val onSettingsClicked: (T) -> Unit,
+    private val onSettingsClicked: ((T) -> Unit)?,
     private val onUninstallClicked: (T) -> Unit,
     private val onUpdateClicked: (T) -> Unit,
     private val onPersistOrder: (List<String>) -> Unit,
@@ -106,7 +106,7 @@ internal class InstalledExtensionListAdapter<T : Any>(
         holder.settingsImageView.setOnClickListener {
             ExtensionRowMenu.show(
                 it,
-                onSettings = { onSettingsClicked(extension) },
+                onSettings = onSettingsClicked?.let { cb -> { cb(extension) } },
                 onUninstall = { onUninstallClicked(extension) },
             )
         }

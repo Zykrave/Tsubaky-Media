@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
@@ -73,40 +72,8 @@ class InstalledAnimeExtensionsFragment : Fragment(), SearchQueryHandler {
                 }
             },
         ),
-        onSettingsClicked = { pkg ->
-            val name = pkg.name
-            val changeUIVisibility: (Boolean) -> Unit = { show ->
-                (activity as? ExtensionsActivity)?.showSourcePreferences(!show, name)
-            }
-            val allSettings = pkg.sources.filterIsInstance<ConfigurableAnimeSource>()
-            if (allSettings.isNotEmpty()) {
-                val openPrefFragment: (ConfigurableAnimeSource) -> Unit = { source ->
-                    changeUIVisibility(false)
-                    val fragment = AnimeSourcePreferencesFragment().getInstance(source.id) {
-                        changeUIVisibility(true)
-                    }
-                    parentFragmentManager.beginTransaction()
-                        .setCustomAnimations(R.anim.slide_up, R.anim.slide_down)
-                        .replace(R.id.fragmentExtensionsContainer, fragment)
-                        .addToBackStack(null)
-                        .commit()
-                }
-                if (allSettings.size > 1) {
-                    ChoiceSheet.single(
-                        requireContext(),
-                        getString(R.string.extension_settings_pick_source, name),
-                        sourceChoiceLabels(allSettings.map { it.name }, allSettings.map { it.lang }).map { ChoiceOption(it) },
-                        -1,
-                        onCancel = { changeUIVisibility(true) },
-                    ) { which -> openPrefFragment(allSettings[which]) }
-                } else {
-                    openPrefFragment(allSettings[0])
-                }
-            } else {
-                Toast.makeText(requireContext(), getString(R.string.extensions_not_configurable), Toast.LENGTH_SHORT)
-                    .show()
-            }
-        },
+        // Per-extension Anime settings menu replaced by the single global Player settings section.
+        onSettingsClicked = null,
         onUninstallClicked = { pkg ->
             if (isAdded) {
                 ExtensionRowMenu.uninstall(requireContext(), pkg.name, pkg.pkgName) {

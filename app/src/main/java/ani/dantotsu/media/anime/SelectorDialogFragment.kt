@@ -28,6 +28,7 @@ import androidx.core.view.updatePadding
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withCreated
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.BottomSheetDialogFragment
@@ -181,6 +182,96 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
     private fun isInSidePanel(): Boolean =
         id == R.id.sidePanelContent || (view?.parent as? View)?.id == R.id.sidePanelContent
 
+    /**
+     * Gives the embedded landscape side panel a bounded MATCH_PARENT height with a
+     * weighted RecyclerView so the remember switch never clips into the first card,
+     * and tightens header/filter/switch spacing. Standalone bottom sheet stays untouched.
+     */
+    private fun applyCompactSidePanelLayout() {
+        val d = resources.displayMetrics.density
+        fun px(dp: Int) = (dp * d).toInt()
+
+        binding.selectorContainer.layoutParams = binding.selectorContainer.layoutParams?.apply {
+            height = ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        binding.selectorPages.layoutParams = (binding.selectorPages.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+            height = 0
+            weight = 1f
+        }
+        binding.selectorListContainer.layoutParams = binding.selectorListContainer.layoutParams?.apply {
+            height = ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        binding.selectorRecyclerView.apply {
+            layoutParams = (layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                height = 0
+                weight = 1f
+            }
+            clipToPadding = false
+            setPadding(0, px(2), 0, px(6))
+        }
+        // Tighten header row ("Episode N" / "Source · N servers").
+        (binding.selectorHeaderTitle.parent as? View)?.setPadding(px(12), px(4), px(12), px(2))
+        binding.selectorHeaderTitle.textSize = 15f
+        binding.selectorHeaderMeta.textSize = 11.5f
+        // Tighten filter chip strip container.
+        (binding.selectorFilters.parent as? View)?.apply {
+            setPadding(px(10), 0, px(10), 0)
+            (this as? ViewGroup)?.clipChildren = true
+        }
+        // Tighten notice and "Remember and auto-play next time" switch so it never overlaps row 0.
+        binding.selectorNotice.apply {
+            textSize = 11.5f
+            setPadding(px(12), px(2), px(12), px(2))
+        }
+        binding.selectorMakeDefault.apply {
+            textSize = 12.5f
+            minHeight = px(36)
+            setPadding(0, px(2), 0, px(2))
+            layoutParams = (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                marginStart = px(12)
+                marginEnd = px(8)
+                topMargin = 0
+                bottomMargin = px(2)
+            }
+        }
+    }
+
+    private fun bindStreamCompactIfNeeded(b: ItemSourceStreamBinding) {
+        if (!isInSidePanel()) return
+        val d = b.root.resources.displayMetrics.density
+        fun px(dp: Int) = (dp * d).toInt()
+        b.root.setPadding(px(6), px(2), px(6), px(2))
+        b.sourceCard.radius = 14f * d
+        b.sourceCard.getChildAt(0)?.setPadding(px(12), px(6), px(4), px(8))
+        b.streamName.textSize = 15f
+        b.streamAudio.textSize = 10f
+        b.streamAudio.setPadding(px(7), px(2), px(7), px(2))
+        b.streamSub.layoutParams = b.streamSub.layoutParams?.apply { width = px(34); height = px(34) }
+        b.streamExpand.layoutParams = b.streamExpand.layoutParams?.apply { width = px(36); height = px(36) }
+        b.streamWhy.textSize = 11.5f
+        (b.streamWhy.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = px(2)
+        (b.streamAlternatesRow.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = px(2)
+        b.streamAlternatesLabel.apply {
+            textSize = 11.5f
+            layoutParams = (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                height = px(28)
+                marginEnd = px(6)
+            }
+        }
+    }
+
+    private fun bindReleaseCompactIfNeeded(b: ItemSourceReleaseBinding) {
+        if (!isInSidePanel()) return
+        val d = b.root.resources.displayMetrics.density
+        fun px(dp: Int) = (dp * d).toInt()
+        b.root.setPadding(px(6), px(2), px(6), px(2))
+        b.sourceCard.radius = 14f * d
+        b.sourceCard.getChildAt(0)?.setPadding(px(12), px(6), px(4), px(4))
+        b.sourceHeader.textSize = 15f
+        b.sourceSeeders.textSize = 12f
+        b.sourceTitle.textSize = 12f
+    }
+
     override fun dismiss() {
         val player = activity as? PlayerActivity
         if (isInSidePanel() && player != null && player.isSidePanelOpen) {
@@ -234,17 +325,19 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
      * and the auto-select view keep their buttons above the bar.
      */
     private fun applyNavBarInset() {
-        val inset = navBarHeight
-        val gap = (8 * resources.displayMetrics.density).toInt()
+        val inset = if (isInSidePanel()) 0 else navBarHeight
+        val gap = (if (isInSidePanel()) 4 else 8) * resources.displayMetrics.density
         binding.selectorRecyclerView.addItemDecoration(object : RecyclerView.ItemDecoration() {
             override fun getItemOffsets(outRect: android.graphics.Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
                 val pos = parent.getChildAdapterPosition(view)
                 val last = (parent.adapter?.itemCount ?: 0) - 1
-                outRect.bottom = if (pos != RecyclerView.NO_POSITION && pos == last) inset + gap else 0
+                outRect.bottom = if (pos != RecyclerView.NO_POSITION && pos == last) inset + gap.toInt() else 0
             }
         })
-        for (v in listOf(binding.selectorEmpty, binding.selectorAutoListContainer, binding.selectorFilterContent)) {
-            v.updatePadding(bottom = v.paddingBottom + inset)
+        if (!isInSidePanel()) {
+            for (v in listOf(binding.selectorEmpty, binding.selectorAutoListContainer, binding.selectorFilterContent)) {
+                v.updatePadding(bottom = v.paddingBottom + inset)
+            }
         }
     }
 
@@ -388,6 +481,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
             binding.selectorContainer.background = null
             binding.selectorContainer.backgroundTintList = null
             binding.selectorHandle.isVisible = false
+            applyCompactSidePanelLayout()
         }
         applyNavBarInset()
         setupInSheetNavigation()
@@ -883,13 +977,22 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                                 // fallback choice: on fallback the runtime
                                 // follows the match but stored defaults keep
                                 // pointing at the explicit selection.
+                                val preferDub = media?.selected?.preferDub
+                                    ?: media?.id?.takeIf { it > 0 }?.let {
+                                        PrefManager.getNullableCustomVal(
+                                            "Selected-$it",
+                                            null,
+                                            ani.dantotsu.media.Selected::class.java,
+                                        )?.preferDub
+                                    }
+                                    ?: PrefManager.getVal(PrefName.SettingsPreferDub)
                                 val matchedExtractor =
                                     if (model.watchSources!!.isDownloadedSource(media!!.selected!!.sourceIndex)) {
                                         ep.extractors?.firstOrNull()
                                     } else {
                                         ep.extractors?.find { it.server.name == selected }
                                             ?: if (rememberedRelease) null
-                                            else preferredPlayableFallback(ep.extractors)
+                                            else preferredPlayableFallback(ep.extractors, preferDub)
                                                 ?: ep.extractors?.firstOrNull()
                                     }
 
@@ -1373,11 +1476,44 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
         /** Filters in effect: the stored ones that some current row has. */
         private fun effectiveFilter(): FilterState = PickerFilter.sanitize(filterState, shownRows)
 
-        @SuppressLint("NotifyDataSetChanged")
         private fun recompute() {
             filtered = PickerFilter.apply(list.entries, shownFacets, filter, effectiveFilter())
-            visible = filtered.entries
-            notifyDataSetChanged()
+            // Display-only stable sort: English/Dub stream cards first within their section.
+            val entries = filtered.entries.toMutableList()
+            val streamSlots = entries.indices.filter { entries[it] is PickerEntry.StreamGroup }
+            if (streamSlots.size > 1) {
+                val sortedStreams = streamSlots
+                    .map { entries[it] as PickerEntry.StreamGroup }
+                    .sortedBy { stream ->
+                        val isEng = stream.audioKind == AudioKind.DUB ||
+                            TrackGroupDialogFragment.isEnglishAudio(stream.audioTag, stream.name)
+                        if (isEng) 0 else 1
+                    }
+                streamSlots.forEachIndexed { idx, slot -> entries[slot] = sortedStreams[idx] }
+            }
+            val old = visible
+            val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize(): Int = old.size
+                override fun getNewListSize(): Int = entries.size
+                override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                    val a = old[oldItemPosition]
+                    val b = entries[newItemPosition]
+                    return when {
+                        a is PickerEntry.StreamGroup && b is PickerEntry.StreamGroup ->
+                            a.name == b.name && a.audioTag == b.audioTag
+                        a is PickerEntry.Release && b is PickerEntry.Release ->
+                            a.row.provider == b.row.provider &&
+                                a.row.header == b.row.header &&
+                                a.row.qualityKey == b.row.qualityKey &&
+                                a.row.ref == b.row.ref
+                        else -> false
+                    }
+                }
+                override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                    old[oldItemPosition] == entries[newItemPosition]
+            })
+            visible = entries
+            diff.dispatchUpdatesTo(this)
         }
 
         private fun setFilterState(state: FilterState, rebuildFilterPage: Boolean = true) {
@@ -1713,14 +1849,8 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
             }
         }
 
-        /** Source id of the current extension's settings screen, or null when it has none. */
-        private fun configurableSource(): Long? {
-            val parser = model.watchSources?.get(media?.selected?.sourceIndex ?: 0) as? DynamicAnimeParser
-                ?: return null
-            val sources = parser.extension.sources
-            val current = sources.getOrNull(parser.sourceLanguage) as? ConfigurableAnimeSource
-            return (current ?: sources.filterIsInstance<ConfigurableAnimeSource>().firstOrNull())?.id
-        }
+        /** Per-extension Anime settings menu replaced by the single global Player settings section. */
+        private fun configurableSource(): Long? = null
 
         private fun openSourceFilters(sourceId: Long) {
             if (_binding == null || !isAdded || childFragmentManager.isStateSaved) return
@@ -1830,6 +1960,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                     )
                 }
             }
+            bindStreamCompactIfNeeded(b)
             val others = StreamCardQualities.others(entry, main)
             b.streamAlternates.removeAllViews()
             b.streamAlternatesRow.isVisible = others.isNotEmpty()
@@ -1867,14 +1998,31 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
         ): View {
             val context = parent.context
             val d = context.resources.displayMetrics.density
+            val sideCompact = isInSidePanel()
             val tv = android.widget.TextView(context).apply {
                 text = label
-                textSize = if (compact) 13f else 14f
+                textSize = when {
+                    sideCompact -> 11.5f
+                    compact -> 13f
+                    else -> 14f
+                }
                 typeface = ResourcesCompat.getFont(context, R.font.poppins_semi_bold)
                 gravity = android.view.Gravity.CENTER
-                minHeight = ((if (compact) 36 else 44) * d).toInt()
-                minWidth = ((if (compact) 52 else 64) * d).toInt()
-                val padH = ((if (compact) 12 else 16) * d).toInt()
+                minHeight = ((when {
+                    sideCompact -> 28
+                    compact -> 36
+                    else -> 44
+                }) * d).toInt()
+                minWidth = ((when {
+                    sideCompact -> 42
+                    compact -> 52
+                    else -> 64
+                }) * d).toInt()
+                val padH = ((when {
+                    sideCompact -> 8
+                    compact -> 12
+                    else -> 16
+                }) * d).toInt()
                 setPadding(padH, 0, padH, 0)
                 setBackgroundResource(if (filled) R.drawable.quality_button_filled else R.drawable.quality_button_outlined)
                 setTextColor(
@@ -1888,7 +2036,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                 isFocusable = true
             }
             if (label.contains('\n')) {
-                val padV = (6 * d).toInt()
+                val padV = ((if (sideCompact) 4 else 6) * d).toInt()
                 tv.setPadding(tv.paddingLeft, padV, tv.paddingRight, padV)
             }
             val extractor = shown.getOrNull(ref.extractor)
@@ -1902,13 +2050,14 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                 }
                 tv.setOnLongClickListener { rowActions.onRowLongClicked(ref.video) }
             }
-            tv.layoutParams = flexParams(context, endDp = 8, bottomDp = if (compact) 6 else 8)
+            tv.layoutParams = flexParams(context, endDp = if (sideCompact) 6 else 8, bottomDp = if (sideCompact) 2 else if (compact) 6 else 8)
             return tv
         }
 
         // ---- release card --------------------------------------------------
 
         private fun bindRelease(b: ItemSourceReleaseBinding, entry: PickerEntry.Release) {
+            bindReleaseCompactIfNeeded(b)
             val ref = entry.row.ref
             val extractor = shown.getOrNull(ref.extractor) ?: return
             val video = extractor.videos.getOrNull(ref.video) ?: return

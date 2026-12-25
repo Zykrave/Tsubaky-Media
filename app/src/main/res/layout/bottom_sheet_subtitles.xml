@@ -112,21 +112,6 @@
             android:padding="4dp">
 
             <TextView
-                android:id="@+id/tabSubtitlesBtn"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:background="@drawable/badge_bg_rounded"
-                android:clickable="true"
-                android:focusable="true"
-                android:fontFamily="@font/poppins_semi_bold"
-                android:gravity="center"
-                android:minHeight="48dp"
-                android:text="@string/tab_subtitles"
-                android:textColor="?attr/colorOnSecondaryContainer"
-                android:textSize="13sp" />
-
-            <TextView
                 android:id="@+id/tabOnlineBtn"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -138,6 +123,21 @@
                 android:gravity="center"
                 android:minHeight="48dp"
                 android:text="@string/tab_online"
+                android:textColor="?attr/colorOnSecondaryContainer"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tabSubtitlesBtn"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/badge_bg_rounded"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="@font/poppins_semi_bold"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:text="@string/tab_server_extension"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="13sp" />
 
@@ -154,7 +154,8 @@
                 android:minHeight="48dp"
                 android:text="@string/tab_local"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="13sp" />
+                android:textSize="13sp"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/tabSyncBtn"
@@ -169,7 +170,8 @@
                 android:minHeight="48dp"
                 android:text="@string/tab_sync"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="13sp" />
+                android:textSize="13sp"
+                android:visibility="gone" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
@@ -178,6 +180,7 @@
         android:id="@+id/subtitlesNestedScrollView"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clipToPadding="false"
         android:fillViewport="true"
         android:overScrollMode="never">
 
@@ -186,13 +189,13 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- TAB 1: SERVER & STREAM SUBTITLES -->
+            <!-- TAB 2: SERVER & EXTENSION SUBTITLES -->
             <LinearLayout
                 android:id="@+id/tabSubtitlesLayout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:visibility="visible">
+                android:visibility="gone">
 
                 <!-- Hardsub / No Server Subtitles Empty State Banner -->
                 <com.google.android.material.card.MaterialCardView
@@ -267,13 +270,13 @@
                     tools:listitem="@layout/item_subtitle_card" />
             </LinearLayout>
 
-            <!-- TAB 2: ONLINE SUBTITLE SEARCH -->
+            <!-- TAB 1: ONLINE SUBTITLE SEARCH (DEFAULT) -->
             <LinearLayout
                 android:id="@+id/tabOnlineLayout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:visibility="gone"
+                android:visibility="visible"
                 tools:visibility="visible">
 
                 <!-- Search Input Bar -->

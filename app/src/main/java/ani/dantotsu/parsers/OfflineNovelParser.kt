@@ -7,7 +7,6 @@ import ani.dantotsu.download.DownloadsManager.Companion.getSubDirectory
 import ani.dantotsu.media.MediaNameAdapter
 import ani.dantotsu.media.MediaType
 import ani.dantotsu.util.Logger
-import me.xdrop.fuzzywuzzy.FuzzySearch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -62,12 +61,12 @@ class OfflineNovelParser : NovelParser() {
     override suspend fun search(query: String): List<ShowResponse> {
         val titles = downloadManager.novelDownloadedTypes.map { it.titleName }.distinct()
         if (titles.isEmpty()) return emptyList()
-        val returnTitlesPair: MutableList<Pair<String, Int>> = mutableListOf()
+        val returnTitlesPair: MutableList<Pair<String, ani.dantotsu.media.FuzzyTitleMatcher.MatchScore>> = mutableListOf()
         for (title in titles) {
             Logger.log("Comparing $title to $query")
-            val score = FuzzySearch.ratio(title.lowercase(), query.lowercase())
-            if (score > 80) {
-                returnTitlesPair.add(Pair(title, score))
+            val match = ani.dantotsu.media.FuzzyTitleMatcher.scoreStrings(query, listOf(title))
+            if (match.isMatch) {
+                returnTitlesPair.add(Pair(title, match))
             }
         }
         val returnTitles = returnTitlesPair.sortedByDescending { it.second }.map { it.first }

@@ -193,8 +193,10 @@ fun buildCurrentBootstrapSettings(context: Context, preferDub: Boolean = false):
         MpvInitOption("vo", MpvSettingValue.StringValue("gpu")),
         MpvInitOption("hwdec", MpvSettingValue.StringValue("auto")),
         MpvInitOption("hwdec-codecs", MpvSettingValue.StringValue("all")),
-        MpvInitOption("sub-auto", MpvSettingValue.StringValue("fuzzy")),
-        MpvInitOption("slang", MpvSettingValue.StringValue("eng,en,enUS,en-US,English,enm")),
+        // Disable mpv auto-pick and slang so mpv starts with sid=no unless explicitly chosen or restored.
+        MpvInitOption("sub-auto", MpvSettingValue.StringValue("no")),
+        MpvInitOption("slang", MpvSettingValue.StringValue("")),
+        MpvInitOption("sid", MpvSettingValue.StringValue("no")),
         MpvInitOption("alang", MpvSettingValue.StringValue(alangFor(preferDub))),
         MpvInitOption("sub-font-provider", MpvSettingValue.StringValue("auto")),
         // Allow system font fallback so unmatched sub-font values never render blank subs.

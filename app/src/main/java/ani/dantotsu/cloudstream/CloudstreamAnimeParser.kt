@@ -96,8 +96,13 @@ class CloudstreamAnimeParser(
      */
     override suspend fun loadSavedShowResponse(mediaId: Int): ShowResponse? {
         checkIfVariablesAreEmpty()
+        val dubSuffix = if (selectDub) "_dub" else "_sub"
         val resp = PrefManager.getNullableCustomVal(
             "${saveName}_$mediaId",
+            null,
+            ShowResponse::class.java,
+        ) ?: PrefManager.getNullableCustomVal(
+            "${saveName}${dubSuffix}_$mediaId",
             null,
             ShowResponse::class.java,
         )

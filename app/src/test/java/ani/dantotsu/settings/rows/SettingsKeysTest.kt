@@ -95,6 +95,7 @@ class SettingsKeysTest {
         g(PrefName.ImmersiveMode, Location.UI, Boolean::class, false),
         g(PrefName.IncludeAnimeList, Location.General, Boolean::class, true),
         g(PrefName.IncludeMangaList, Location.General, Boolean::class, true),
+        g(PrefName.IncludeMtlSubtitles, Location.General, Boolean::class, false),
         g(PrefName.KeepScreenOn, Location.Reader, Boolean::class, false),
         g(PrefName.KeepScreenOnNovel, Location.NovelReader, Boolean::class, false),
         g(PrefName.LastAutoBackupTimestamp, Location.General, Long::class, 0L),
@@ -121,6 +122,9 @@ class SettingsKeysTest {
         g(PrefName.Padding, Location.Reader, Boolean::class, true),
         g(PrefName.PlayerBufferSize, Location.Player, Int::class, 0),
         g(PrefName.Pip, Location.Player, Boolean::class, true),
+        g(PrefName.PreferredDownloadResolutions, Location.General, List::class, listOf("1080p", "720p", "480p", "360p", "240p", "144p")),
+        g(PrefName.PreferredQuality, Location.General, String::class, "1080p"),
+        g(PrefName.PreferredTitleLanguage, Location.General, String::class, "English"),
         g(PrefName.PrimaryColor, Location.Player, Int::class, Color.WHITE),
         g(PrefName.RecentlyListOnly, Location.General, Boolean::class, false),
         g(PrefName.Resize, Location.Player, Int::class, 0),
@@ -360,17 +364,19 @@ class SettingsKeysTest {
         "WrapImages",
     )
 
-    /** Written outside the rows: the settings logo easter egg. */
-    private val NOT_ON_A_ROW = setOf("OC")
+    /** Written outside the rows: easter eggs and the hidden 4-tap エロ adult toggle. */
+    private val NOT_ON_A_ROW = setOf("OC", "AdultOnly", "NSFWExtension")
 
     /**
-     * Rows taken off the screens because nothing reads their key. Their keys were then
-     * deleted from Preferences.kt; restore writes backup keys as they are, so older
-     * backups still restore (the old values are just never read).
+     * Rows taken off the screens because nothing reads their key. Some keys were then
+     * deleted from Preferences.kt while others remain for old prefs; restore writes backup
+     * keys as they are, so older backups still restore (the old values are just never read).
      */
     private val REMOVED_ROWS = setOf(
         "Subtitles", "TextviewSubtitles", "Outline", "SubWindow", "SubAlpha",
         "AlwaysContinue", "UseAdditionalCodec",
+        // Dead rows removed from ReaderScreen.kt (keys kept in Preferences.kt for old prefs).
+        "MaxBlockSize", "MaxInlineSize", "OverScrollMode",
     )
 
     private val rowKeys = SettingsScreens.all.flatMap { s -> s.rows().flatMap { it.keys } }.toSet()

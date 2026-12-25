@@ -116,11 +116,7 @@ object UserListFilterPolicy {
         adultEnabled: Boolean,
     ): Boolean {
         if (trimmedQuery.isNotEmpty()) {
-            val hit = media.name?.contains(trimmedQuery, ignoreCase = true) == true ||
-                media.nameRomaji.contains(trimmedQuery, ignoreCase = true) ||
-                media.userPreferredName.contains(trimmedQuery, ignoreCase = true) ||
-                media.synonyms.any { it.contains(trimmedQuery, ignoreCase = true) }
-            if (!hit) return false
+            if (!ani.dantotsu.media.FuzzyTitleMatcher.matchesMedia(trimmedQuery, media)) return false
         }
         if (filter.genres.isNotEmpty() && !filter.genres.all { g -> media.genres.any { it.equals(g, ignoreCase = true) } }) {
             return false

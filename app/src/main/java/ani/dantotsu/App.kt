@@ -153,6 +153,8 @@ class App : Application() {
         scope.launch {
             animeExtensionManager = Injekt.get()
             launch {
+                // Defer remote repo discovery off the critical cold-start path.
+                delay(4_000)
                 animeExtensionManager.findAvailableExtensions()
             }
             Logger.log("Anime Extensions: ${animeExtensionManager.installedExtensionsFlow.first()}")
@@ -161,6 +163,7 @@ class App : Application() {
         scope.launch {
             mangaExtensionManager = Injekt.get()
             launch {
+                delay(4_000)
                 mangaExtensionManager.findAvailableExtensions()
             }
             Logger.log("Manga Extensions: ${mangaExtensionManager.installedExtensionsFlow.first()}")
@@ -169,14 +172,17 @@ class App : Application() {
         scope.launch {
             novelExtensionManager = Injekt.get()
             launch {
+                delay(4_000)
                 novelExtensionManager.findAvailableExtensions()
             }
             Logger.log("Novel Extensions: ${novelExtensionManager.installedExtensionsFlow.first()}")
             NovelSources.init(novelExtensionManager.allInstalledExtensionsFlow)
         }
-        GlobalScope.launch {
+        GlobalScope.launch(Dispatchers.IO) {
             torrentServerManager = Injekt.get()
             downloadAddonManager = Injekt.get()
+            // Defer heavy torrent server boot and disk cache reconciliation past initial launch frame.
+            delay(3_000)
             if (torrentServerManager.isAvailable()) {
                 torrentServerManager.start()
             }
