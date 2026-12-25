@@ -14,6 +14,10 @@
     <string name="github" translatable="false">https://github.com/Zykrave/Tsubaky-Media</string>
     <string name="github_name" translatable="false">GitHub</string>
     <string name="coffee" translatable="false">https://www.patreon.com/Zykrave/membership</string>
+    <string name="discord_invite" translatable="false">https://discord.gg/nRMsPqwfES</string>
+    <string name="discord_name" translatable="false">Discord</string>
+    <string name="telegram_link" translatable="false">https://t.me/Zykrave_omniverse</string>
+    <string name="telegram_name" translatable="false">Telegram</string>
 
     <string name="anilist_link">https://anilist.co/user/%1$s/</string>
     <string name="myanilist_link">https://myanimelist.net/profile/%1$s/</string>
@@ -655,7 +659,7 @@
     <string name="donate_desc">Enjoying Tsubaky?\nSupport ongoing development on Patreon: https://www.patreon.com/Zykrave/membership</string>
     <string name="donate_goal">No donation goal atm</string>
     <string name="sponsor_dantotsu_author">Support Tsubaky on Patreon</string>
-    <string name="support_palestine">This project supports Palestine</string>
+    <string name="support_palestine">This project supports Palestine 🇵🇸</string>
     <string name="settings_title_hidden">エロ</string>
     <string name="hentai_and_others">Hentai and others</string>
     <string name="turn_on_adult_content">Turn on adult content?</string>

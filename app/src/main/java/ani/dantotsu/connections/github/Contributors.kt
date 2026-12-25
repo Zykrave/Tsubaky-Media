@@ -16,6 +16,7 @@ class Contributors {
             "Tsubaky maintainer",
             "https://github.com/Zykrave/Tsubaky-Media",
         ),
+        github("mbtfelix", "mbtfelix", "Friend & contributor"),
         github("patrykjaki", "patrykjaki", "Editotsu: maintainer"),
         github("rebelonion", "rebelonion", "Dantotsu: author and maintainer"),
         github("aayush262", "aayush2622", "Dantotsu: developer"),

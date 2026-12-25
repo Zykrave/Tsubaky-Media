@@ -95,6 +95,9 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
                             val next = !enabled
                             PrefManager.setVal(PrefName.AdultOnly, next)
                             Anilist.adult = next
+                            Anilist.responseCache.clearAll()
+                            Anilist.query.invalidateUserStatusCache()
+                            Anilist.query.invalidateBannerCache()
                             MainActivity.accountChanged()
                             toast(if (next) R.string.adult_content_turned_on else R.string.adult_content_turned_off)
                         }
@@ -205,6 +208,14 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
             }
             lifecycleScope.launch {
                 settingBuyMeCoffee.pop()
+            }
+
+            settingsDiscord.setOnClickListener {
+                openLinkInBrowser(getString(R.string.discord_invite))
+            }
+
+            settingsTelegram.setOnClickListener {
+                openLinkInBrowser(getString(R.string.telegram_link))
             }
 
             loginGithub.setOnClickListener {
