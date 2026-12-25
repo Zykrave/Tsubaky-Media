@@ -113,7 +113,6 @@ class SettingsKeysTest {
         g(PrefName.MaxParallelDownloads, Location.General, Int::class, 0),
         g(PrefName.NSFWExtension, Location.General, Boolean::class, true),
         g(PrefName.NovelExtensionRepos, Location.General, Set::class, setOf<String>()),
-        g(PrefName.OC, Location.Irrelevant, Boolean::class, false),
         g(PrefName.OnlineSubtitleLanguages, Location.Player, Set::class, setOf("English")),
         g(PrefName.OnlineSubtitleProviders, Location.Player, Set::class, setOf("Wyzie", "Stremio", "SubSource", "OpenSubtitles")),
         g(PrefName.OnlineSubtitlesEnabled, Location.Player, Boolean::class, true),
@@ -282,7 +281,6 @@ class SettingsKeysTest {
         "MaxInlineSize",
         "MaxParallelDownloads",
         "NSFWExtension",
-        "OC",
         "OnlineSubtitleLanguages",
         "OnlineSubtitleProviders",
         "OnlineSubtitlesEnabled",
@@ -364,8 +362,8 @@ class SettingsKeysTest {
         "WrapImages",
     )
 
-    /** Written outside the rows: easter eggs and the hidden 4-tap エロ adult toggle. */
-    private val NOT_ON_A_ROW = setOf("OC", "AdultOnly", "NSFWExtension")
+    /** Written outside the rows: the hidden 4-tap エロ adult toggle. */
+    private val NOT_ON_A_ROW = setOf("AdultOnly", "NSFWExtension")
 
     /**
      * Rows taken off the screens because nothing reads their key. Some keys were then

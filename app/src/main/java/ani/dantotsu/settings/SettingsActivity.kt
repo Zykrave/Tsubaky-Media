@@ -67,7 +67,6 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     override fun refresh() {}
 
     lateinit var binding: ActivitySettingsBinding
-    private var cursedCounter = 0
     private var adultTapCount = 0
     private var adultLastTapAt = 0L
 
@@ -231,20 +230,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
             val array = resources.getStringArray(R.array.tips)
 
             settingsLogo.setSafeOnClickListener {
-                cursedCounter++
                 (settingsLogo.drawable as Animatable).start()
-                if (cursedCounter % 16 == 0) {
-                    val oldVal: Boolean = PrefManager.getVal(PrefName.OC)
-                    if (!oldVal) {
-                        toast(R.string.omega_cursed)
-                    } else {
-                        toast(R.string.omega_freed)
-                    }
-                    PrefManager.setVal(PrefName.OC, !oldVal)
-                } else {
-                    snackString(array[(Math.random() * array.size).toInt()], context)
-                }
-
+                snackString(array[(Math.random() * array.size).toInt()], context)
             }
 
             // Main scope: cancelled with the activity, and show() never runs after it stopped.

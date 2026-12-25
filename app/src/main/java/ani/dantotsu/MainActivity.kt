@@ -76,7 +76,6 @@ import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.themes.statusBarOverArtwork
-import ani.dantotsu.util.AudioHelper
 import ani.dantotsu.util.Logger
 import ani.dantotsu.util.customAlertDialog
 import com.google.android.material.snackbar.BaseTransientBottomBar
@@ -413,10 +412,6 @@ class MainActivity : AppCompatActivity() {
                     }.show(supportFragmentManager, "dialog")
                 }
             }
-        }
-        if (PrefManager.getVal(PrefName.OC)) {
-            AudioHelper.run(this, R.raw.audio)
-            PrefManager.setVal(PrefName.OC, false)
         }
         val torrentManager = Injekt.get<TorrentServerManager>()
         if (torrentManager.isAvailable() && PrefManager.getVal(PrefName.TorrentEnabled)) {
