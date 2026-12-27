@@ -38,13 +38,13 @@ val gitCommitHash = if (rootProject.file(".git").exists()) {
     "nogit"
 }
 
-// Version: set once in gradle.properties (editotsu.version); versionCode:
+// Version: set once in gradle.properties (tsubaky.version); versionCode:
 //   1_000_000 + MAJOR*10_000_000 + MINOR*100_000 + PATCH*1_000 + S
 //   S = alphaNN 1..19, betaNN 20+NN, rcNN 50+NN, stable 99.
-val editotsuVersion = providers.gradleProperty("editotsu.version").get().trim()
-val editotsuVersionCode = run {
-    val m = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)(\d{2}))?$""").matchEntire(editotsuVersion)
-        ?: error("editotsu.version '$editotsuVersion' must be MAJOR.MINOR.PATCH[-alphaNN|-betaNN|-rcNN]")
+val tsubakyVersion = providers.gradleProperty("tsubaky.version").get().trim()
+val tsubakyVersionCode = run {
+    val m = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)(\d{2}))?$""").matchEntire(tsubakyVersion)
+        ?: error("tsubaky.version '$tsubakyVersion' must be MAJOR.MINOR.PATCH[-alphaNN|-betaNN|-rcNN]")
     val (major, minor, patch, stage, nn) = m.destructured
     require(minor.toInt() <= 99 && patch.toInt() <= 99) { "MINOR and PATCH must be <= 99" }
     val n = nn.toIntOrNull() ?: 0
@@ -180,8 +180,8 @@ android {
         minSdk = 26
         targetSdk = 36
 
-        versionName = editotsuVersion
-        versionCode = editotsuVersionCode
+        versionName = tsubakyVersion
+        versionCode = tsubakyVersionCode
 
         buildConfigField("String", "MAL_CLIENT_ID", "\"${malClientId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "EDITOTSU_BUILD_ID", "\"\"")
