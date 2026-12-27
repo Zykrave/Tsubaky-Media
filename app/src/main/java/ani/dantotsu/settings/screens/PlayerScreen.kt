@@ -257,7 +257,7 @@ object PlayerScreen : SettingsScreen("player", R.string.settings_player, R.drawa
                 details = { c ->
                     BUFFER_LABELS.indices.map { i ->
                         c.getString(R.string.buffer_size_detail,
-                            MpvNetworkOptions.STREAM_BUFFER_MB[i], MpvNetworkOptions.TORRENT_BUFFER_MB[i])
+                            MpvNetworkOptions.STREAM_BUFFER_MB[i], MpvNetworkOptions.STREAM_BUFFER_MB[i])
                     }
                 }),
         )),

@@ -214,9 +214,6 @@ class MangaReadAdapter(
             openSettings(fragment.requireContext(), CHANNEL_SUBSCRIPTION_CHECK)
         }
 
-        // Torrent button is anime-only (upstream hides it here too).
-        binding.mediaTorrentButton.visibility = View.GONE
-
         binding.mediaNestedButton.setOnClickListener {
             val ctx = fragment.requireContext()
             ani.dantotsu.media.SourcePicker.showSourceOptionsDialog(

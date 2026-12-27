@@ -492,8 +492,7 @@ class SearchFragment : Fragment(), SearchHost {
             if (pendingReplace) {
                 model.aniMangaSearchResults.results.clear()
                 model.aniMangaSearchResults.results.addAll(newResults)
-                @SuppressLint("NotifyDataSetChanged")
-                mediaAdaptor.notifyDataSetChanged()
+                mediaAdaptor.dispatchDiffUpdates()
                 binding.searchRecyclerView.scrollToPosition(0)
             } else {
                 val prev = model.aniMangaSearchResults.results.size
@@ -867,13 +866,15 @@ class SearchFragment : Fragment(), SearchHost {
     }
 
     /** The results All found are on screen at once; the full search adds the rest behind them. */
-    @SuppressLint("NotifyDataSetChanged")
     private fun searchSeeded() {
         searchJob?.cancel()
         model.cancelPendingSearch(searchType)
         val generation = ++searchGeneration
         pendingReplace = false
-        contentAdapter.notifyDataSetChanged()
+        when (searchType) {
+            SearchType.ANIME, SearchType.MANGA -> mediaAdaptor.dispatchDiffUpdates()
+            else -> contentAdapter.notifyDataSetChanged()
+        }
         binding.searchRecyclerView.scrollToPosition(0)
         loadingNextPage = false
         searchInFlight = true
@@ -985,7 +986,10 @@ class SearchFragment : Fragment(), SearchHost {
             putBoolean(ARG_EMBEDDED, embedded)
             putString("type", nextType.toAnilistString())
             if (!query.isNullOrBlank()) putString("query", query)
-            if (!genre.isNullOrBlank()) putString("genre", genre)
+            if (!genre.isNullOrBlank()) {
+                putString("genre", genre)
+                if (genre.equals("hentai", ignoreCase = true)) putBoolean("hentai", true)
+            }
             if (!sortBy.isNullOrBlank()) putString("sortBy", sortBy)
             if (autoSearch) putBoolean("search", true)
         }

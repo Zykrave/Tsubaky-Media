@@ -30,7 +30,6 @@ class MpvHlsDemuxerForceTest {
         val all = listOf(
             PlaybackSourceClass.HLS,
             PlaybackSourceClass.DIRECT_HTTP,
-            PlaybackSourceClass.TORRENT_LOCALHOST,
             PlaybackSourceClass.LOCAL_FILE,
             PlaybackSourceClass.CONTENT_FD
         )

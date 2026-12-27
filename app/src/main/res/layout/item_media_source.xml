@@ -412,24 +412,6 @@
                 app:tint="?attr/colorOnSurfaceVariant"
                 tools:ignore="ImageContrastCheck,UnusedAttribute" />
 
-            <!-- Play via Torrent / Magnet (upstream Dantotsu placement).
-                 Hidden unless the Torrent add-on is available; always
-                 hidden on the manga Read tab. -->
-            <ImageView
-                android:id="@+id/mediaTorrentButton"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:layout_gravity="center_vertical"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/play_via_torrent_magnet"
-                android:padding="12dp"
-                android:tooltipText="@string/play_via_torrent_magnet"
-                android:visibility="gone"
-                app:srcCompat="@drawable/ic_round_magnet_24"
-                app:tint="?attr/colorOnSurfaceVariant"
-                tools:ignore="ImageContrastCheck,UnusedAttribute"
-                tools:visibility="visible" />
-
             <ImageView
                 android:id="@+id/mediaNestedButton"
                 android:layout_width="48dp"

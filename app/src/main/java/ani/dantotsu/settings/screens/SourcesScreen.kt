@@ -8,7 +8,6 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.R
-import ani.dantotsu.addons.torrent.TorrentServerService
 import ani.dantotsu.copyToClipboard
 import ani.dantotsu.databinding.DialogUserAgentBinding
 import ani.dantotsu.databinding.ItemRepositoryBinding
@@ -46,8 +45,6 @@ object SourcesScreen : SettingsScreen("sources", R.string.settings_sources, R.dr
         "Quad101", "Mullvad", "Controld", "Njalla", "Shecan", "Libre",
     )
 
-    private val torrentsOn = { PrefManager.getVal<Boolean>(PrefName.TorrentEnabled) }
-
     override fun sections() = listOf(
         Section(R.string.settings_section_extensions, listOf(
             repoRow(MediaType.ANIME, R.string.anime_add_repository, R.string.anime_add_repository_desc),
@@ -66,43 +63,6 @@ object SourcesScreen : SettingsScreen("sources", R.string.settings_sources, R.dr
                 onClick = { host, _ ->
                     host.activity.startActivity(Intent(host.activity, ParserTestActivity::class.java))
                 }),
-        )),
-        Section(R.string.settings_section_torrents, listOf(
-            switchRow(PrefName.TorrentEnabled, R.string.enable_torrent, R.string.enable_torrent_desc,
-                R.drawable.ic_round_dns_24, refresh = true,
-                onChange = { host, isChecked ->
-                    host.activity.lifecycleScope.launchIO {
-                        if (isChecked && !TorrentServerService.isRunning()) TorrentServerService.start()
-                        if (!isChecked && TorrentServerService.isRunning()) TorrentServerService.stop()
-                    }
-                }),
-            actionRow("play_magnet", R.string.play_magnet_or_torrent, R.string.play_magnet_or_torrent_desc,
-                R.drawable.ic_round_play_arrow_24, visible = torrentsOn,
-                onClick = { host, _ ->
-                    ani.dantotsu.torrent.ManualTorrentBottomSheet.newInstance()
-                        .show(host.activity.supportFragmentManager, "ManualTorrentBottomSheet")
-                }),
-            switchRow(PrefName.TorrentWifiOnly, R.string.torrent_wifi_only, R.string.torrent_wifi_only_desc,
-                R.drawable.lan_24, visible = torrentsOn),
-            switchRow(PrefName.TorrentEncryption, R.string.torrent_encryption, R.string.torrent_encryption_desc,
-                R.drawable.ic_shield, visible = torrentsOn),
-            switchRow(PrefName.TorrentBatterySaving, R.string.torrent_battery_saving,
-                R.string.torrent_battery_saving_desc, R.drawable.ic_lightbulb_24, visible = torrentsOn),
-            numberRow(PrefName.TorrentDownloadSpeedLimit, R.string.torrent_download_speed, R.drawable.ic_download_24) { c, v ->
-                if (v > 0) c.getString(R.string.speed_kbps, v) else c.getString(R.string.disabled)
-            },
-            numberRow(PrefName.TorrentUploadSpeedLimit, R.string.torrent_upload_speed, R.drawable.ic_download_24) { c, v ->
-                if (v > 0) c.getString(R.string.speed_kbps, v) else c.getString(R.string.disabled)
-            },
-            numberRow(PrefName.TorrentMaxConnections, R.string.torrent_max_connections, R.drawable.ic_round_dns_24) { _, v ->
-                v.toString()
-            },
-            // 0 lets libtorrent pick a port.
-            numberRow(PrefName.TorrentPort, R.string.torrent_port, R.drawable.network_node_24, range = PORT_RANGE) { c, v ->
-                if (v > 0) v.toString() else c.getString(R.string.disabled)
-            },
-            switchRow(PrefName.TorrentDisableUtp, R.string.torrent_disable_utp, R.string.torrent_disable_utp_desc,
-                R.drawable.lan_24, advanced = true, visible = torrentsOn),
         )),
         Section(R.string.settings_section_network, listOf(
             choiceRow(PrefName.DohProvider, R.string.selected_dns, R.drawable.lan_24,
@@ -207,55 +167,5 @@ object SourcesScreen : SettingsScreen("sources", R.string.settings_sources, R.dr
             }
             setNegButton(R.string.cancel)
         }.show()
-    }
-
-    /** Advanced torrent number, edited in a number dialog; [label] formats the value. */
-    private fun numberRow(
-        key: PrefName,
-        title: Int,
-        icon: Int,
-        range: IntRange = 0..Int.MAX_VALUE,
-        label: (android.content.Context, Int) -> String,
-    ): Row = actionRow(
-        id = key.name, title = title, icon = icon, advanced = true, visible = torrentsOn,
-        keys = listOf(key),
-        current = { label(it, PrefManager.getVal(key)) },
-        onClick = { host, row -> editNumber(host, row, key, title, range, label) },
-    )
-
-    private fun editNumber(
-        host: SettingsHost,
-        row: RowView,
-        key: PrefName,
-        title: Int,
-        range: IntRange,
-        label: (android.content.Context, Int) -> String,
-    ) = with(host.activity) {
-        val input = android.widget.EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            setText(PrefManager.getVal<Int>(key).toString())
-            setSelection(text.length)
-        }
-        val margin = (24 * resources.displayMetrics.density).toInt()
-        val container = android.widget.FrameLayout(this).apply {
-            addView(input, android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = margin; rightMargin = margin; topMargin = margin / 3; bottomMargin = margin / 3 })
-        }
-        customAlertDialog().apply {
-            setTitle(getString(title))
-            setCustomView(container)
-            setPosButton(R.string.yes, onClick = {
-                val value = parseNumber(input.text.toString(), range)
-                if (value == null) {
-                    toast(getString(R.string.number_out_of_range, range.first, range.last))
-                } else {
-                    PrefManager.setVal(key, value)
-                    row.setValue(label(this@with, value))
-                }
-            })
-            setNegButton(R.string.no)
-            show()
-        }
     }
 }

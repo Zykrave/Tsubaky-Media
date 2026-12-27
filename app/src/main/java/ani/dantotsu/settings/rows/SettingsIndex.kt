@@ -13,10 +13,20 @@ class IndexEntry(val screen: SettingsScreen, val section: Section, val row: Row)
  */
 object SettingsIndex {
 
-    fun entries(screens: List<SettingsScreen> = SettingsScreens.all): List<IndexEntry> =
-        screens.flatMap { screen ->
+    @Volatile
+    private var cachedAllEntries: List<IndexEntry>? = null
+
+    fun entries(screens: List<SettingsScreen> = SettingsScreens.all): List<IndexEntry> {
+        if (screens === SettingsScreens.all) {
+            cachedAllEntries?.let { return it }
+            return screens.flatMap { screen ->
+                screen.sections().flatMap { section -> section.rows.map { IndexEntry(screen, section, it) } }
+            }.also { cachedAllEntries = it }
+        }
+        return screens.flatMap { screen ->
             screen.sections().flatMap { section -> section.rows.map { IndexEntry(screen, section, it) } }
         }
+    }
 
     class Hit(
         val title: String,

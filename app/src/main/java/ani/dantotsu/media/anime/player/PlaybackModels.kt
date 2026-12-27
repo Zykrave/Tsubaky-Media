@@ -6,8 +6,7 @@ enum class PlaybackSourceClass {
     LOCAL_FILE,
     CONTENT_FD,
     DIRECT_HTTP,
-    HLS,
-    TORRENT_LOCALHOST
+    HLS
 }
 
 data class ExternalSubtitle(

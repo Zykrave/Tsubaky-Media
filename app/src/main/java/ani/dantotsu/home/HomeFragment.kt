@@ -396,7 +396,11 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                         empty.visibility = View.GONE
                         recyclerView.visibility = View.VISIBLE
                         val currentAdapter = recyclerView.adapter as? MediaAdaptor
-                        if (currentAdapter != null && currentAdapter.type == 0 && currentAdapter.mediaList === it && recyclerView.tag == "loaded") {
+                        if (currentAdapter != null && currentAdapter.type == 0 && recyclerView.tag == "loaded") {
+                            if (currentAdapter.mediaList !== it) {
+                                currentAdapter.mediaList?.clear()
+                                currentAdapter.mediaList?.addAll(it)
+                            }
                             if (onPlayClick != null) {
                                 currentAdapter.setShowPlayButton(PrefManager.getVal(PrefName.ContinueWatchingPlayButton))
                                 currentAdapter.setLoadingPlayMediaId(oneTapPlay.loadingMediaId)

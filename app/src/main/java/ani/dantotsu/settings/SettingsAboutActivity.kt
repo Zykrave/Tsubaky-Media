@@ -2,15 +2,24 @@ package ani.dantotsu.settings
 
 import android.content.Intent
 import android.graphics.Paint
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.BuildConfig
 import ani.dantotsu.R
 import ani.dantotsu.buildMarkwon
 import ani.dantotsu.client
+import ani.dantotsu.connections.anilist.Anilist
+import ani.dantotsu.connections.anilist.SpecialUsers
 import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
+import ani.dantotsu.copyToClipboard
 import ani.dantotsu.openLinkInBrowser
+import ani.dantotsu.others.AppUpdater
 import ani.dantotsu.others.CustomBottomDialog
+import com.bumptech.glide.Glide
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
+import ani.dantotsu.settings.data.formatStorageSize
 import ani.dantotsu.settings.rows.Section
 import ani.dantotsu.settings.rows.SettingsHost
 import ani.dantotsu.settings.rows.SettingsScreen
@@ -19,10 +28,12 @@ import ani.dantotsu.settings.rows.actionRow
 import ani.dantotsu.settings.rows.switchRow
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
+import ani.dantotsu.toast
 import ani.dantotsu.util.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -64,6 +75,9 @@ object AboutScreen : SettingsScreen("about", R.string.about, R.drawable.ic_round
                     Logger.init(host.activity.applicationContext)
                     host.refresh()
                 }),
+            actionRow("debug", R.string.debug, R.string.debug_desc, R.drawable.ic_round_info_24,
+                visible = { SpecialUsers.isDeveloper(Anilist.userid) },
+                onClick = { host, _ -> showDebugDialog(host) }),
         )),
         Section(R.string.settings_section_legal, listOf(
             actionRow("disclaimer", R.string.disclaimer, R.string.disclaimer_desc, R.drawable.ic_round_info_24, opensScreen = true,
@@ -183,6 +197,92 @@ object AboutScreen : SettingsScreen("about", R.string.about, R.drawable.ic_round
             setPositiveButton(viewText) { openLinkInBrowser(licenseUrl) }
             setNegativeButton(close) { dismiss() }
             show(supportFragmentManager, "dialog")
+        }
+    }
+
+    private fun showDebugDialog(host: SettingsHost) = with(host.activity) {
+        val density = resources.displayMetrics.density
+        val pad = (4 * density).toInt()
+        var cacheBytesText = getString(R.string.cache_calculating)
+
+        fun buildSummary(): String {
+            val cooldownSec = Anilist.rateLimiter.remainingSeconds()
+            val cooldownText = if (cooldownSec > 0L) "${cooldownSec}s" else "None"
+            return buildString {
+                appendLine("App Version: ${BuildConfig.VERSION_NAME}")
+                appendLine("AniList User ID: ${Anilist.userid ?: "None"}")
+                appendLine("Last HTTP Code: ${Anilist.lastHttpCode ?: "None"}")
+                appendLine("Rate-Limit Cooldown: $cooldownText")
+                appendLine("Last Error: ${Anilist.lastError ?: "None"}")
+                append("Image Cache: $cacheBytesText")
+            }
+        }
+
+        val summaryView = TextView(this).apply {
+            text = buildSummary()
+            setPadding(0, 0, 0, (12 * density).toInt())
+            setTextIsSelectable(true)
+        }
+
+        fun dirSize(dir: java.io.File?): Long {
+            if (dir == null || !dir.exists()) return 0L
+            if (dir.isFile) return dir.length()
+            return dir.listFiles()?.sumOf { dirSize(it) } ?: 0L
+        }
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            val bytes = dirSize(Glide.getPhotoCacheDir(applicationContext))
+            withContext(Dispatchers.Main) {
+                if (!isFinishing && !isDestroyed) {
+                    cacheBytesText = formatStorageSize(bytes)
+                    summaryView.text = buildSummary()
+                }
+            }
+        }
+
+        val clearBtn = MaterialButton(this).apply {
+            text = "Clear Image Cache"
+            setOnClickListener {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    Glide.get(applicationContext).clearDiskCache()
+                    val bytes = dirSize(Glide.getPhotoCacheDir(applicationContext))
+                    withContext(Dispatchers.Main) {
+                        Glide.get(applicationContext).clearMemory()
+                        cacheBytesText = formatStorageSize(bytes)
+                        summaryView.text = buildSummary()
+                        toast("Image cache cleared")
+                    }
+                }
+            }
+        }
+
+        val updateBtn = MaterialButton(this).apply {
+            text = "Force Update Check"
+            setOnClickListener {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    AppUpdater.check(this@with, true)
+                }
+            }
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            addView(summaryView)
+            addView(clearBtn)
+            addView(updateBtn)
+        }
+
+        val title = getString(R.string.debug)
+        val close = getString(R.string.close)
+        CustomBottomDialog.newInstance().apply {
+            setTitleText(title)
+            addView(container)
+            setPositiveButton("Copy Summary") {
+                copyToClipboard(buildSummary(), true)
+            }
+            setNegativeButton(close) { dismiss() }
+            show(supportFragmentManager, "debug_dialog")
         }
     }
 }

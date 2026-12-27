@@ -20,7 +20,6 @@ import ani.dantotsu.settings.rows.SettingsScreenActivity
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.toast
-import ani.dantotsu.torrent.TorrentCacheManager
 import ani.dantotsu.util.LauncherWrapper
 import com.anggrayudi.storage.file.getAbsolutePath
 import kotlinx.coroutines.Dispatchers
@@ -247,11 +246,6 @@ class SettingsDataActivity : SettingsScreenActivity() {
             size += if (file.isDirectory) getFolderSize(file) else file.length()
         }
         return size
-    }
-
-    internal fun torrentCacheUsageText(): String {
-        val breakdown = TorrentCacheManager.getInstance(this).getStorageBreakdown()
-        return getString(R.string.torrent_cache_used, formatStorageSize(breakdown.torrentCacheBytes))
     }
 
     internal fun clearAppCache() {

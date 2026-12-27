@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import ani.dantotsu.addons.download.DownloadAddonManager
-import ani.dantotsu.torrent.TorrentServerManager
 import ani.dantotsu.aniyomi.anime.custom.AppModule
 import ani.dantotsu.aniyomi.anime.custom.PreferenceModule
 import ani.dantotsu.connections.comments.CommentsAPI
@@ -51,7 +50,6 @@ class App : Application() {
     private lateinit var animeExtensionManager: AnimeExtensionManager
     private lateinit var mangaExtensionManager: MangaExtensionManager
     private lateinit var novelExtensionManager: NovelExtensionManager
-    private lateinit var torrentServerManager: TorrentServerManager
     private lateinit var downloadAddonManager: DownloadAddonManager
 
     init {
@@ -81,9 +79,6 @@ class App : Application() {
         crashlytics.initialize(this)
         Logger.init(this)
         Thread.setDefaultUncaughtExceptionHandler(FinalExceptionHandler())
-        if (BuildConfig.TORRENT_BENCH) {
-            ani.dantotsu.torrent.bench.TorrentBenchHook.install(this)
-        }
         Logger.log(Log.WARN, "App: Logging started")
 
         Injekt.importModule(AppModule(this))
@@ -108,25 +103,29 @@ class App : Application() {
 
         initializeNetwork()
 
-        // Restores the Cloudstream plugins and their sources on every start.
-        ani.dantotsu.cloudstream.CloudstreamExtensionManager.init(this)
+        // Warm up source managers, Cloudstream plugins, and WorkManager schedules off the main thread.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { Injekt.get<tachiyomi.domain.source.anime.service.AnimeSourceManager>() }
+            runCatching { Injekt.get<tachiyomi.domain.source.manga.service.MangaSourceManager>() }
+            runCatching { ani.dantotsu.cloudstream.CloudstreamExtensionManager.init(this@App) }
 
-        // MAX MERGE M3 (upstream e954d9f1): re-assert auto-backup cadence
-        // on cold start (idempotent UPDATE; cancels when OFF).
-        try {
-            ani.dantotsu.settings.data.AutoBackupWorker.schedule(
-                this@App,
-                PrefManager.getVal(PrefName.AutoBackupInterval)
-            )
-        } catch (e: Exception) {
-            Logger.log("Failed to schedule auto backup: ${e.message}")
-        }
+            // MAX MERGE M3 (upstream e954d9f1): re-assert auto-backup cadence
+            // on cold start (idempotent UPDATE; cancels when OFF).
+            try {
+                ani.dantotsu.settings.data.AutoBackupWorker.schedule(
+                    this@App,
+                    PrefManager.getVal(PrefName.AutoBackupInterval)
+                )
+            } catch (e: Exception) {
+                Logger.log("Failed to schedule auto backup: ${e.message}")
+            }
 
-        // daily list sync between the trackers, when the user turned it on
-        try {
-            ani.dantotsu.connections.mal.ListSyncWorker.apply(this@App)
-        } catch (e: Exception) {
-            Logger.log("Failed to schedule list sync: ${e.message}")
+            // daily list sync between the trackers, when the user turned it on
+            try {
+                ani.dantotsu.connections.mal.ListSyncWorker.apply(this@App)
+            } catch (e: Exception) {
+                Logger.log("Failed to schedule list sync: ${e.message}")
+            }
         }
 
         // MAX MERGE M5 (upstream 36d57c56): keep the offline AniSkip CSV
@@ -179,27 +178,9 @@ class App : Application() {
             NovelSources.init(novelExtensionManager.allInstalledExtensionsFlow)
         }
         GlobalScope.launch(Dispatchers.IO) {
-            torrentServerManager = Injekt.get()
             downloadAddonManager = Injekt.get()
-            // Defer heavy torrent server boot and disk cache reconciliation past initial launch frame.
             delay(3_000)
-            if (torrentServerManager.isAvailable()) {
-                torrentServerManager.start()
-            }
             downloadAddonManager.init()
-
-            try {
-                val torrentCacheManager = ani.dantotsu.torrent.TorrentCacheManager.getInstance(this@App)
-                val activeHashes = if (torrentServerManager.isAvailable()) {
-                    torrentServerManager.getActiveTorrentHashes()
-                } else {
-                    emptySet()
-                }
-                torrentCacheManager.reconcileOnStartup(activeHashes)
-                torrentCacheManager.cleanTransientFiles()
-            } catch (e: Exception) {
-                Logger.log("App: TorrentCache startup reconciliation failed: ${e.message}")
-            }
 
             if (CommentsOptIn.isEnabled()) {
                 CommentsAPI.fetchAuthToken(this@App)

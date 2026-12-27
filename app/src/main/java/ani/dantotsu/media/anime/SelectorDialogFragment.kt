@@ -34,8 +34,6 @@ import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.BottomSheetDialogFragment
 import ani.dantotsu.R
 import ani.dantotsu.addons.download.DownloadAddonManager
-import ani.dantotsu.torrent.TorrentBufferingDialogFragment
-import ani.dantotsu.torrent.TorrentServerManager
 import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
 import ani.dantotsu.copyToClipboard
 import ani.dantotsu.currActivity
@@ -692,78 +690,30 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                                 if (extractor.videos.isNotEmpty()) {
                                     if (currentEp.selectedVideo in extractor.videos.indices) extractor.videos[currentEp.selectedVideo] else extractor.videos[0]
                                 } else null
-                            val activity = activity ?: currActivity()
-                            val torrentUrl = selectedVideo?.file?.url?.takeIf {
-                                ani.dantotsu.torrent.TorrentLinks.isTorrentSource(it)
-                            }
-                            val torrentManager = Injekt.get<TorrentServerManager>()
-                            if (torrentUrl != null && !torrentManager.isAvailable()) {
-                                toast(R.string.torrent_addon_not_available)
-                                return false
-                            }
-                            // Adding the torrent and pre-buffering take seconds: off the main
-                            // thread (this used to be runBlocking), and the download gets a copy
-                            // pointing at the relay instead of rewriting the picker's Video.
-                            CoroutineScope(Dispatchers.Main).launch {
-                                val downloadVideo = if (torrentUrl != null && selectedVideo != null) {
-                                    val link = try {
-                                        withContext(Dispatchers.IO) {
-                                            // The previously active torrent stays: it may be playing (PiP) or
-                                            // downloading, and removing it stalled that stream. Unused
-                                            // torrents are removed by the idle cleanup.
-                                            val index = ani.dantotsu.torrent.TorrentLinks.fileIndex(torrentUrl)
-                                            Logger.log("Sending: $torrentUrl, ${selectedVideo.quality}, $index")
-                                            val currentTorrent = torrentManager.addTorrent(
-                                                torrentUrl,
-                                                selectedVideo.quality.toString(),
-                                                "",
-                                                "",
-                                                false
-                                            )
-                                            torrentManager.activeTorrentHash = currentTorrent.hash
-
-                                            // Pre-buffer the first piece and release temporary check lease
-                                            val prebufferResult = torrentManager.prebufferWithResult(currentTorrent.hash!!, index)
-                                            prebufferResult.lease?.close()
-
-                                            torrentManager.getLink(currentTorrent, index)
-                                        }
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        Injekt.get<CrashlyticsInterface>().logException(e)
-                                        Logger.log(e)
-                                        toast("Error starting video: ${e.message}")
-                                        null
-                                    } ?: return@launch
-                                    Logger.log("Received: $link")
-                                    selectedVideo.copy(file = selectedVideo.file.copy(url = link))
-                                } else selectedVideo
-                                val act = activity ?: currActivity()
-                                if (downloadVideo != null && act != null) {
-                                    Helper.startAnimeDownloadService(
-                                        act,
-                                        media!!.mainName(),
-                                        currentEp.number,
-                                        downloadVideo,
-                                        subtitlesToDownload,
-                                        audioTracksToDownload,
-                                        media,
-                                        currentEp.thumb?.url ?: media!!.banner
-                                        ?: media!!.cover
-                                    )
-                                    val intent =
-                                        Intent(AnimeWatchFragment.ACTION_DOWNLOAD_STARTED).apply {
-                                            putExtra(
-                                                AnimeWatchFragment.EXTRA_EPISODE_NUMBER,
-                                                currentEp.number,
-                                            )
-                                            putExtra("mediaId", media?.id)
-                                        }
-                                    act.sendBroadcast(intent)
-                                } else if (downloadVideo == null) {
-                                    snackString(R.string.no_video_selected)
-                                }
+                            val act = activity ?: currActivity()
+                            if (selectedVideo != null && act != null) {
+                                Helper.startAnimeDownloadService(
+                                    act,
+                                    media!!.mainName(),
+                                    currentEp.number,
+                                    selectedVideo,
+                                    subtitlesToDownload,
+                                    audioTracksToDownload,
+                                    media,
+                                    currentEp.thumb?.url ?: media!!.banner
+                                    ?: media!!.cover
+                                )
+                                val intent =
+                                    Intent(AnimeWatchFragment.ACTION_DOWNLOAD_STARTED).apply {
+                                        putExtra(
+                                            AnimeWatchFragment.EXTRA_EPISODE_NUMBER,
+                                            currentEp.number,
+                                        )
+                                        putExtra("mediaId", media?.id)
+                                    }
+                                act.sendBroadcast(intent)
+                            } else if (selectedVideo == null) {
+                                snackString(R.string.no_video_selected)
                             }
                         }
                         return true
@@ -1186,71 +1136,6 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
             if (listed != null) EpisodeStreamCarryOver.carry(loaded, listed)
         }
         if (listed != null) episode = listed
-
-        episode?.let { ep ->
-            val video = ep.extractors?.find {
-                it.server.name == ep.selectedExtractor
-            }?.videos?.getOrNull(ep.selectedVideo)
-            video?.file?.url?.let { url ->
-                if (ani.dantotsu.torrent.TorrentLinks.isTorrentSource(url)) {
-                    val torrentManager = Injekt.get<TorrentServerManager>()
-                    if (torrentManager.isAvailable()) {
-                        val act = activity ?: currActivity()
-                        dismissAllowingStateLoss()
-                        if (launch == true) {
-                            stopAddingToList()
-                            val epKey = media.anime?.selectedEpisode
-                            val targetEp = media.anime?.episodes?.getEpisode(epKey) ?: ep
-                            model.setEpisode(targetEp, "startExo launch")
-
-                            val index = ani.dantotsu.torrent.TorrentLinks.fileIndex(url)
-
-                            // Trigger immediate background pre-buffering on stream selection
-                            torrentManager.prebufferTorrent(url, index, video.quality.toString())
-
-                            // The magnet stays on the Video; the player plays it through the
-                            // relay (PlayerActivity.initPlayer), so a later play still has the source.
-
-                            if (act != null && !act.isFinishing && !act.isDestroyed) {
-                                val intent = Intent(act, PlayerActivity::class.java).apply {
-                                    PlayerActivity.media = media
-                                    PlayerActivity.initialized = true
-                                }
-                                act.startActivity(intent)
-                            }
-                        } else {
-                            val epKey = media.anime?.selectedEpisode
-                            val targetEp = media.anime?.episodes?.getEpisode(epKey) ?: ep
-                            model.setEpisode(targetEp, "startExo no launch")
-                        }
-                        return
-                    } else {
-                        try {
-                            externalPlayerResult.launch(exportMagnetIntent(ep, video))
-                        } catch (e: ActivityNotFoundException) {
-                            val amnis = "com.amnis"
-                            try {
-                                startActivity(
-                                    Intent(
-                                        Intent.ACTION_VIEW,
-                                        Uri.parse("market://details?id=$amnis")
-                                    )
-                                )
-                                dismissAllowingStateLoss()
-                            } catch (e: ActivityNotFoundException) {
-                                startActivity(
-                                    Intent(
-                                        Intent.ACTION_VIEW,
-                                        Uri.parse("https://play.google.com/store/apps/details?id=$amnis")
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    return
-                }
-            }
-        }
 
         val act = activity ?: currActivity()
         dismissAllowingStateLoss()
@@ -2347,15 +2232,6 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                 }
                 dismissAllowingStateLoss()
                 return@startDownload
-            }
-            selectedVideo?.file?.url?.let { url ->
-                if (ani.dantotsu.torrent.TorrentLinks.isTorrentSource(url)) {
-                    val torrentManager = Injekt.get<TorrentServerManager>()
-                    if (!torrentManager.isAvailable()) {
-                        toast(R.string.torrent_addon_not_available)
-                        return@startDownload
-                    }
-                }
             }
 
             val subtitleNames = subtitles.map { it.language }

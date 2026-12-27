@@ -322,7 +322,7 @@ class MediaAdaptor(
                 val media = mediaList?.get(position)
                 animateOnce(b.root, position, media)
                 if (media != null) {
-                    b.itemCompactImage.loadImage(media.cover, crossFade = false)
+                    b.itemCompactImage.loadImage(media.cover, compactCoverPx, crossFade = false)
                     blurImage(b.itemCompactBanner, media.banner ?: media.cover)
                     b.itemCompactOngoing.isVisible =
                         media.status == b.root.context.getString(R.string.status_releasing)
@@ -352,7 +352,7 @@ class MediaAdaptor(
                 if (media != null) {
 
                     val bannerAnimations: Boolean = PrefManager.getVal(PrefName.BannerAnimations)
-                    b.itemCompactImage.loadImage(media.cover, crossFade = false)
+                    b.itemCompactImage.loadImage(media.cover, compactCoverPx, crossFade = false)
                     if (bannerAnimations)
                         b.itemCompactBanner.setTransitionGenerator(
                             RandomTransitionGenerator(
@@ -392,7 +392,7 @@ class MediaAdaptor(
                 val media = mediaList?.get(position)
                 if (media != null) {
                     val bannerAnimations: Boolean = PrefManager.getVal(PrefName.BannerAnimations)
-                    b.itemCompactImage.loadImage(media.cover, crossFade = false)
+                    b.itemCompactImage.loadImage(media.cover, compactCoverPx, crossFade = false)
                     if (bannerAnimations)
                         b.itemCompactBanner.setTransitionGenerator(
                             RandomTransitionGenerator(
@@ -520,7 +520,11 @@ class MediaAdaptor(
         logoView.tag = currentId
 
         fun showLogoNow(url: String) {
-            logoView.loadImage(url)
+            logoView.loadImage(
+                ani.dantotsu.FileUrl(url),
+                width = (320 * density).toInt(),
+                height = (105 * density).toInt(),
+            )
             logoView.visibility = View.VISIBLE
             logoContainer?.visibility = View.VISIBLE
             titleView.visibility = View.GONE

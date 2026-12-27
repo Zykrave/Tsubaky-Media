@@ -129,6 +129,8 @@ class SearchAdapter(private val host: SearchHost, private val type: SearchType) 
 
         bindGenres(host) { genre ->
             host.aniMangaResult.genres = mutableListOf(genre)
+            host.aniMangaResult.isAdult =
+                genre.equals("hentai", ignoreCase = true) && PrefManager.getVal<Boolean>(PrefName.AdultOnly)
             host.aniMangaResult.sort = Anilist.sortBy[2]
             refreshChips()
             hideKeyboard(host)

@@ -6,16 +6,14 @@ object MpvNetworkOptions {
 
     /** Forward cache per buffer size choice (Default, Large, Huge), in MB. */
     val STREAM_BUFFER_MB = listOf(64, 256, 512)
-    val TORRENT_BUFFER_MB = listOf(32, 128, 256)
 
     /**
      * Forward demuxer cache for [level], never more than [ramCapBytes] (a share of the
      * device's RAM) and never below the Default size. Unknown levels fall back to Default.
      */
-    fun bufferBytes(level: Int, torrent: Boolean, ramCapBytes: Long = Long.MAX_VALUE): Long {
-        val table = if (torrent) TORRENT_BUFFER_MB else STREAM_BUFFER_MB
-        val chosen = table.getOrElse(level) { table[0] } * MB
-        return chosen.coerceAtMost(ramCapBytes).coerceAtLeast(table[0] * MB)
+    fun bufferBytes(level: Int, ramCapBytes: Long = Long.MAX_VALUE): Long {
+        val chosen = STREAM_BUFFER_MB.getOrElse(level) { STREAM_BUFFER_MB[0] } * MB
+        return chosen.coerceAtMost(ramCapBytes).coerceAtLeast(STREAM_BUFFER_MB[0] * MB)
     }
 
     private val SENSITIVE_HEADER_KEYS = setOf(
@@ -96,8 +94,7 @@ object MpvNetworkOptions {
         ramCapBytes: Long = Long.MAX_VALUE
     ): String {
         val optionsList = mutableListOf<String>()
-        val streamBytes = bufferBytes(bufferLevel, torrent = false, ramCapBytes = ramCapBytes)
-        val torrentBytes = bufferBytes(bufferLevel, torrent = true, ramCapBytes = ramCapBytes)
+        val streamBytes = bufferBytes(bufferLevel, ramCapBytes = ramCapBytes)
 
         val ua = extractUserAgent(headers)
         if (!ua.isNullOrBlank()) {
@@ -145,20 +142,6 @@ object MpvNetworkOptions {
                 // needs segment-level demuxer control, which mpv does not
                 // expose via loadfile options — left unsolved rather than
                 // regressing working servers. See MpvHlsDemuxerForceTest.
-            }
-            PlaybackSourceClass.TORRENT_LOCALHOST -> {
-                optionsList.add("demuxer-max-bytes=$torrentBytes")
-                optionsList.add("demuxer-max-back-bytes=${torrentBytes / 2}")
-                optionsList.add("demuxer-readahead-secs=90")
-                optionsList.add("demuxer-lavf-probesize=262144")
-                optionsList.add("demuxer-lavf-analyzeduration=0.1")
-                optionsList.add("demuxer-mkv-probe-video-duration=no")
-                optionsList.add("demuxer-mkv-subtitle-preroll=no")
-                optionsList.add("demuxer-lavf-buffersize=262144")
-                optionsList.add("network-timeout=30")
-                optionsList.add("cache=yes")
-                optionsList.add("cache-pause-initial=no")
-                optionsList.add("cache-pause-wait=0")
             }
             PlaybackSourceClass.LOCAL_FILE,
             PlaybackSourceClass.CONTENT_FD -> {

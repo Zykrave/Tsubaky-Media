@@ -32,8 +32,6 @@ import ani.dantotsu.parsers.WatchSources
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.snackString
-import ani.dantotsu.torrent.TorrentLinks
-import ani.dantotsu.torrent.TorrentServerManager
 import ani.dantotsu.util.Logger
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import kotlinx.coroutines.CancellationException
@@ -304,7 +302,7 @@ class OneTapPlayCoordinator(
                 if (exactNameMatch || !plan.hasFamily) {
                     val idx = if (selected.video in single.videos.indices) selected.video else 0
                     val url = single.videos[idx].file.url
-                    if (OneTapPlayPolicy.isDirectlyPlayable(url, single.server.offline, torrentAvailable = true)) {
+                    if (OneTapPlayPolicy.isDirectlyPlayable(url, single.server.offline, torrentAvailable = false)) {
                         ep.extractors = mutableListOf(single)
                         ep.allStreams = false
                         chosenExtractor = single
@@ -374,15 +372,8 @@ class OneTapPlayCoordinator(
         }
 
         val finalUrl = picked.file.url
-        val torrentManager = Injekt.get<TorrentServerManager>()
-        val torrentAvailable = torrentManager.isAvailable()
-        if (!OneTapPlayPolicy.isDirectlyPlayable(finalUrl, extractor.server.offline, torrentAvailable)) {
+        if (!OneTapPlayPolicy.isDirectlyPlayable(finalUrl, extractor.server.offline, torrentAvailable = false)) {
             return ResolveOutcome.Fallback(targetKey, forcePicker = true)
-        }
-
-        if (finalUrl.startsWith("magnet:", ignoreCase = true) || finalUrl.endsWith(".torrent", ignoreCase = true)) {
-            val index = TorrentLinks.fileIndex(finalUrl)
-            torrentManager.prebufferTorrent(finalUrl, index, picked.quality.toString())
         }
 
         // Apply the same remembered-selection persistence as SelectorDialogFragment auto-recovery.

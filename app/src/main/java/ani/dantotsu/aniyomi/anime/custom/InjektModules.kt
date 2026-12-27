@@ -4,11 +4,9 @@ package ani.dantotsu.aniyomi.anime.custom
 import android.app.Application
 import android.content.Context
 import androidx.annotation.OptIn
-import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import ani.dantotsu.addons.download.DownloadAddonManager
-import ani.dantotsu.torrent.TorrentServerManager
 import ani.dantotsu.download.DownloadsManager
 import ani.dantotsu.media.manga.MangaCache
 import ani.dantotsu.parsers.novel.NovelExtensionManager
@@ -49,7 +47,6 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory { AnimeExtensionManager(app) }
         addSingletonFactory { MangaExtensionManager(app) }
         addSingletonFactory { NovelExtensionManager(app) }
-        addSingletonFactory { TorrentServerManager(app) }
         addSingletonFactory { DownloadAddonManager(app) }
 
         addSingletonFactory<AnimeSourceManager> { AndroidAnimeSourceManager(app, get()) }
@@ -66,11 +63,6 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory { StandaloneDatabaseProvider(app) }
 
         addSingletonFactory { MangaCache() }
-
-        ContextCompat.getMainExecutor(app).execute {
-            get<AnimeSourceManager>()
-            get<MangaSourceManager>()
-        }
     }
 }
 

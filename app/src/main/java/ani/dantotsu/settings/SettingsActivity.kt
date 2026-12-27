@@ -152,37 +152,44 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
             settingsRecyclerView.apply {
                 adapter = mainAdapter
                 layoutManager = LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false)
-                setHasFixedSize(true)
             }
+
+            var searchJob: kotlinx.coroutines.Job? = null
+            settingsSearchClear.setOnClickListener { settingsSearchBarText.setText("") }
 
             settingsSearchBarText.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     updateBackCallback()
+                    searchJob?.cancel()
                     val query = s?.toString()?.trim() ?: ""
                     if (query.isNotEmpty()) {
-                        val results = ani.dantotsu.settings.rows.SettingsIndex.search(context, query).map {
-                            ani.dantotsu.settings.search.SearchableSetting(
-                                title = it.title,
-                                desc = it.summary,
-                                icon = it.icon,
-                                breadcrumbs = it.breadcrumbs,
-                                targetActivity = it.entry.screen.activity,
-                                rowId = it.entry.row.id,
-                            )
-                        }
-                        if (results.isNotEmpty()) {
-                            searchAdapter.updateResults(results)
-                            settingsRecyclerView.adapter = searchAdapter
-                            settingsRecyclerView.visibility = View.VISIBLE
-                            settingsEmptyLayout.visibility = View.GONE
-                        } else {
-                            settingsRecyclerView.visibility = View.GONE
-                            settingsEmptyLayout.visibility = View.VISIBLE
-                        }
                         settingsFooterLayout.visibility = View.GONE
                         settingsSearchClear.visibility = View.VISIBLE
-                        settingsSearchClear.setOnClickListener { settingsSearchBarText.setText("") }
+                        searchJob = lifecycleScope.launch {
+                            delay(150L)
+                            val results = withContext(Dispatchers.Default) {
+                                ani.dantotsu.settings.rows.SettingsIndex.search(context, query).map {
+                                    ani.dantotsu.settings.search.SearchableSetting(
+                                        title = it.title,
+                                        desc = it.summary,
+                                        icon = it.icon,
+                                        breadcrumbs = it.breadcrumbs,
+                                        targetActivity = it.entry.screen.activity,
+                                        rowId = it.entry.row.id,
+                                    )
+                                }
+                            }
+                            if (results.isNotEmpty()) {
+                                searchAdapter.updateResults(results)
+                                settingsRecyclerView.adapter = searchAdapter
+                                settingsRecyclerView.visibility = View.VISIBLE
+                                settingsEmptyLayout.visibility = View.GONE
+                            } else {
+                                settingsRecyclerView.visibility = View.GONE
+                                settingsEmptyLayout.visibility = View.VISIBLE
+                            }
+                        }
                     } else {
                         settingsRecyclerView.adapter = mainAdapter
                         settingsRecyclerView.visibility = View.VISIBLE
