@@ -14,36 +14,11 @@ import java.net.URL
  */
 class StreamTypeDetectorTest {
     private val hash = "08ada5a7a6183aae1e09d831df6748d566095a10"
-    private val relay = URL("http://127.0.0.1:8065/stream?hash=$hash&index=3")
 
     @Test
-    fun `editotsu relay url is a torrent stream`() {
-        assertTrue(StreamTypeDetector.isTorrentStream(relay))
-        assertTrue(StreamTypeDetector.isTorrentStream(URL("http://127.0.0.1:8065/stream?index=0&hash=$hash")))
-        assertTrue(StreamTypeDetector.isTorrentStream(URL("http://localhost:9000/stream")))
-    }
-
-    @Test
-    fun `relay url is never classified as HLS or DASH`() {
-        assertNull(StreamTypeDetector.fallbackFormat(relay, "Episode 1", "1080p"))
-        // A title hint must not override a torrent relay either.
-        assertNull(StreamTypeDetector.fallbackFormat(relay, "HLS 1080p", "m3u8"))
-        assertNull(StreamTypeDetector.videoTypeFromPath(relay.path))
-    }
-
-    @Test
-    fun `upstream torrent patterns still match`() {
-        assertTrue(StreamTypeDetector.isTorrentStream(URL("http://127.0.0.1:11470/abc/0")))
-        assertTrue(StreamTypeDetector.isTorrentStream(URL("http://127.0.0.1:1234/$hash/0")))
-        assertTrue(StreamTypeDetector.isTorrentStream(URL("http://127.0.0.1:1234/play?infohash=x")))
-        assertTrue(StreamTypeDetector.isTorrentStream(URL("http://127.0.0.1:1234/play?tr=udp")))
-    }
-
-    @Test
-    fun `remote hosts are never torrent or localhost`() {
+    fun `remote hosts are never localhost`() {
         val remote = URL("https://cdn.example/stream?hash=$hash")
         assertFalse(StreamTypeDetector.isLocalhost(remote))
-        assertFalse(StreamTypeDetector.isTorrentStream(remote))
         assertNull(StreamTypeDetector.fallbackFormat(remote, "Episode 1", "720p"))
     }
 

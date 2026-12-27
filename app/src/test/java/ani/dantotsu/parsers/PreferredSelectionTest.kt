@@ -1,7 +1,6 @@
 package ani.dantotsu.parsers
 
 import ani.dantotsu.FileUrl
-import ani.dantotsu.torrent.ManualTorrentExtractor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,30 +40,33 @@ class PreferredSelectionTest {
 
     @Test
     fun `extractor preferred from server or any video`() {
-        val byServer = ManualTorrentExtractor("m", listOf(video("https://cdn/a.mp4")))
+        val byServer = extractor("m")
         assertFalse(byServer.isPreferred)
-        val byVideo = ManualTorrentExtractor(
+        val byVideo = TestExtractor(
             "m",
             listOf(video("https://cdn/a.mp4"), video("https://cdn/b.mp4", preferred = true))
         )
         assertTrue(byVideo.isPreferred)
     }
 
-    @Test
-    fun `manual torrent extractor never claims preferred`() {
-        // M7A preserved: manual entries keep prior fallback behavior.
-        val manual = ManualTorrentExtractor("Manual torrent", listOf(video("magnet:?xt=urn:btih:x")))
-        assertFalse(manual.isPreferred)
-        assertEquals(1, manual.videos.size)
-    }
-
     // ---- HOLD1-A/B: gating regression magrptx (pure helpers) ----
+
+    private class TestExtractor(
+        name: String,
+        videoList: List<Video>,
+    ) : VideoExtractor() {
+        override val server: VideoServer = VideoServer(name, "")
+        init {
+            videos = videoList
+        }
+        override suspend fun extract(): VideoContainer = VideoContainer(videos)
+    }
 
     private fun extractor(
         name: String,
         preferred: Boolean = false,
         playable: Boolean = true,
-    ) = ManualTorrentExtractor(
+    ) = TestExtractor(
         name,
         if (playable) listOf(video("https://cdn.test/$name.mp4", preferred)) else emptyList()
     )
