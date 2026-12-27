@@ -24,6 +24,7 @@ import ani.dantotsu.Mapper
 import ani.dantotsu.R
 import ani.dantotsu.buildMarkwon
 import ani.dantotsu.client
+import ani.dantotsu.currActivity
 import ani.dantotsu.currContext
 import ani.dantotsu.logError
 import ani.dantotsu.openLinkInBrowser
@@ -163,17 +164,17 @@ object AppUpdater {
                 }
                 setPositiveButton(activity.getString(R.string.lets_go)) {
                     val sheet = this
+                    val app = activity.applicationContext as Application
                     val activityRef = WeakReference(activity)
                     MainScope().launch(Dispatchers.IO) {
                         try {
                             val apkUrl = fetchApkUrl(repo, version)
                             withContext(Dispatchers.Main) {
                                 sheet.dismiss()
-                                val live = activityRef.get()
-                                if (apkUrl != null && live != null && !live.isFinishing && !live.isDestroyed) {
-                                    live.downloadUpdate(version, apkUrl)
-                                } else if (apkUrl != null) {
-                                    activity.downloadUpdate(version, apkUrl)
+                                if (apkUrl != null) {
+                                    val live = (currActivity() ?: activityRef.get())
+                                        ?.takeIf { !it.isFinishing && !it.isDestroyed }
+                                    downloadUpdate(app, live, version, apkUrl)
                                 } else {
                                     openLinkInBrowser(releasePage(repo, decision.release))
                                 }
@@ -342,12 +343,164 @@ object AppUpdater {
         else -> "Download failed (code $reason)."
     }
 
+    private class ActiveDownload(
+        val id: Long,
+        val version: String,
+        val app: Application,
+        val downloadManager: DownloadManager,
+    ) {
+        val finished = AtomicBoolean(false)
+        val terminalDelivered = AtomicBoolean(false)
+        @Volatile var downloaded: Long = 0L
+        @Volatile var total: Long = -1L
+        @Volatile var pendingTerminal: Pair<Int, Int>? = null
+        var receiver: BroadcastReceiver? = null
+        var pollJob: Job? = null
+        var lifecycleCallback: Application.ActivityLifecycleCallbacks? = null
+        var resumedActivity: WeakReference<Activity>? = null
+        var dialogActivity: WeakReference<Activity>? = null
+        var progressUi: UpdateProgressUi? = null
+
+        fun dismissDialog() {
+            progressUi?.dismiss()
+            progressUi = null
+            dialogActivity = null
+        }
+
+        fun cleanupDownload() {
+            pollJob?.cancel()
+            pollJob = null
+            receiver?.let { r ->
+                try {
+                    app.unregisterReceiver(r)
+                } catch (_: IllegalArgumentException) {
+                    Logger.log("Update receiver already unregistered")
+                }
+                receiver = null
+            }
+        }
+
+        fun unregisterLifecycle() {
+            lifecycleCallback?.let { cb ->
+                runCatching { app.unregisterActivityLifecycleCallbacks(cb) }
+                lifecycleCallback = null
+            }
+        }
+
+        fun cleanupAll() {
+            cleanupDownload()
+            unregisterLifecycle()
+            dismissDialog()
+            pendingTerminal = null
+            resumedActivity = null
+            if (activeDownload === this) {
+                activeDownload = null
+            }
+        }
+    }
+
+    private var activeDownload: ActiveDownload? = null
+
+    private fun showUpdateError(activity: Activity, message: String) {
+        if (!activity.isFinishing && !activity.isDestroyed) {
+            activity.customAlertDialog().apply {
+                setTitle("Update failed")
+                setMessage(message)
+                setPosButton(activity.getString(R.string.ok))
+                show()
+            }
+        } else {
+            toast(message)
+        }
+    }
+
+    private fun cancelActiveDownload(state: ActiveDownload) {
+        if (!state.finished.compareAndSet(false, true)) return
+        state.terminalDelivered.set(true)
+        state.cleanupAll()
+        try {
+            state.downloadManager.remove(state.id)
+        } catch (e: Exception) {
+            logError(e)
+        }
+        toast("Update download cancelled.")
+    }
+
+    private fun attachProgressDialog(state: ActiveDownload, activity: Activity) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (state.dialogActivity?.get() === activity && state.progressUi != null) {
+            state.progressUi?.update(state.downloaded, state.total)
+            return
+        }
+        state.dismissDialog()
+        val ui = showProgressDialog(activity, state.version) {
+            cancelActiveDownload(state)
+        }
+        state.dialogActivity = WeakReference(activity)
+        state.progressUi = ui
+        ui.update(state.downloaded, state.total)
+    }
+
+    private fun deliverTerminalStatus(
+        state: ActiveDownload,
+        activity: Activity,
+        status: Int,
+        reason: Int,
+    ) {
+        if (!state.terminalDelivered.compareAndSet(false, true)) return
+        state.cleanupAll()
+        if (status == DownloadManager.STATUS_SUCCESSFUL) {
+            val uri = try {
+                state.downloadManager.getUriForDownloadedFile(state.id)
+            } catch (e: Exception) {
+                logError(e)
+                null
+            }
+            if (uri != null) {
+                installWithPermissionCheck(WeakReference(activity), state.app, uri)
+            } else {
+                showUpdateError(activity, "Downloaded APK could not be accessed.")
+            }
+        } else {
+            showUpdateError(activity, downloadFailureReason(reason))
+        }
+    }
+
+    private fun handleTerminalStatus(state: ActiveDownload, status: Int, reason: Int) {
+        if (!state.finished.compareAndSet(false, true)) return
+        state.cleanupDownload()
+        MainScope().launch(Dispatchers.Main) {
+            if (state.terminalDelivered.get()) return@launch
+            state.dismissDialog()
+            val live = state.resumedActivity?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+            if (live != null) {
+                deliverTerminalStatus(state, live, status, reason)
+            } else {
+                state.pendingTerminal = status to reason
+            }
+        }
+    }
+
     // Download flow based on CloudStream's in-app updater (InAppUpdater.kt).
-    private fun Activity.downloadUpdate(version: String, url: String) {
-        val activityRef = WeakReference(this)
-        // Application context: the download outlives this screen, and the install prompt must
-        // still be able to react after the user leaves it.
-        val app = applicationContext as Application
+    private fun downloadUpdate(
+        app: Application,
+        initialActivity: Activity?,
+        version: String,
+        url: String,
+    ) {
+        activeDownload?.let { existing ->
+            val target = initialActivity?.takeIf { !it.isFinishing && !it.isDestroyed }
+                ?: existing.resumedActivity?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+            val pending = existing.pendingTerminal
+            if (target != null && pending != null) {
+                deliverTerminalStatus(existing, target, pending.first, pending.second)
+            } else if (target != null && !existing.finished.get()) {
+                existing.resumedActivity = WeakReference(target)
+                attachProgressDialog(existing, target)
+            }
+            return
+        }
+
         val downloadManager = app.getSystemService<DownloadManager>()
         if (downloadManager == null) {
             toast("Download service unavailable.")
@@ -374,85 +527,66 @@ object AppUpdater {
         }
         if (id == -1L) return
 
-        val finished = AtomicBoolean(false)
-        var receiver: BroadcastReceiver? = null
-        var pollJob: Job? = null
-        var progressUi: UpdateProgressUi? = null
+        val state = ActiveDownload(
+            id = id,
+            version = version,
+            app = app,
+            downloadManager = downloadManager,
+        )
+        activeDownload = state
 
-        fun cleanup() {
-            pollJob?.cancel()
-            pollJob = null
-            receiver?.let { r ->
-                try {
-                    app.unregisterReceiver(r)
-                } catch (_: IllegalArgumentException) {
-                    Logger.log("Update receiver already unregistered")
+        val lifecycleCallback = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityResumed(activity: Activity) {
+                if (activeDownload !== state) return
+                state.resumedActivity = WeakReference(activity)
+                if (activity.isFinishing || activity.isDestroyed) return
+                val pending = state.pendingTerminal
+                if (pending != null) {
+                    deliverTerminalStatus(state, activity, pending.first, pending.second)
+                } else if (!state.finished.get()) {
+                    attachProgressDialog(state, activity)
                 }
-                receiver = null
             }
-        }
-
-        fun showError(message: String) {
-            val live = activityRef.get()
-            if (live != null && !live.isFinishing && !live.isDestroyed) {
-                live.customAlertDialog().apply {
-                    setTitle("Update failed")
-                    setMessage(message)
-                    setPosButton(live.getString(R.string.ok))
-                    show()
+            override fun onActivityPaused(activity: Activity) {
+                if (state.dialogActivity?.get() === activity) {
+                    state.dismissDialog()
                 }
-            } else {
-                toast(message)
+                if (state.resumedActivity?.get() === activity) {
+                    state.resumedActivity = null
+                }
             }
-        }
-
-        fun handleTerminalStatus(status: Int, reason: Int) {
-            if (!finished.compareAndSet(false, true)) return
-            cleanup()
-            MainScope().launch(Dispatchers.Main) {
-                progressUi?.dismiss()
-                if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                    val uri = try {
-                        downloadManager.getUriForDownloadedFile(id)
-                    } catch (e: Exception) {
-                        logError(e)
-                        null
-                    }
-                    if (uri != null) {
-                        installWithPermissionCheck(activityRef, app, uri)
-                    } else {
-                        showError("Downloaded APK could not be accessed.")
-                    }
-                } else {
-                    showError(downloadFailureReason(reason))
+            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {
+                if (state.dialogActivity?.get() === activity) {
+                    state.dismissDialog()
+                }
+                if (state.resumedActivity?.get() === activity) {
+                    state.resumedActivity = null
                 }
             }
         }
+        state.lifecycleCallback = lifecycleCallback
+        app.registerActivityLifecycleCallbacks(lifecycleCallback)
 
-        if (!isFinishing && !isDestroyed) {
-            progressUi = showProgressDialog(this, version) {
-                if (finished.compareAndSet(false, true)) {
-                    cleanup()
-                    try {
-                        downloadManager.remove(id)
-                    } catch (e: Exception) {
-                        logError(e)
-                    }
-                    toast("Update download cancelled.")
-                }
-            }
+        initialActivity?.takeIf { !it.isFinishing && !it.isDestroyed }?.let { activity ->
+            state.resumedActivity = WeakReference(activity)
+            attachProgressDialog(state, activity)
         }
 
-        receiver = object : BroadcastReceiver() {
+        val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 // Other DownloadManager downloads finish through the same broadcast; only this
                 // update's id should proceed to the installer.
                 val downloadId = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
-                if (!AppUpdatePolicy.isOwnDownload(id, downloadId)) return
-                val (status, reason) = queryDownloadStatus(downloadManager, id)
-                handleTerminalStatus(status, reason)
+                if (!AppUpdatePolicy.isOwnDownload(state.id, downloadId)) return
+                val (status, reason) = queryDownloadStatus(downloadManager, state.id)
+                handleTerminalStatus(state, status, reason)
             }
         }
+        state.receiver = receiver
         ContextCompat.registerReceiver(
             app,
             receiver,
@@ -460,9 +594,9 @@ object AppUpdater {
             ContextCompat.RECEIVER_EXPORTED,
         )
 
-        pollJob = MainScope().launch(Dispatchers.IO) {
-            while (isActive && !finished.get()) {
-                val query = DownloadManager.Query().setFilterById(id)
+        state.pollJob = MainScope().launch(Dispatchers.IO) {
+            while (isActive && !state.finished.get()) {
+                val query = DownloadManager.Query().setFilterById(state.id)
                 var status = -1
                 var reason = 0
                 var downloaded = 0L
@@ -484,15 +618,20 @@ object AppUpdater {
                     logError(e)
                 }
 
+                state.downloaded = downloaded
+                state.total = total
+
                 when (status) {
                     DownloadManager.STATUS_SUCCESSFUL,
                     DownloadManager.STATUS_FAILED -> {
-                        handleTerminalStatus(status, reason)
+                        handleTerminalStatus(state, status, reason)
                         return@launch
                     }
                     else -> {
                         withContext(Dispatchers.Main) {
-                            if (!finished.get()) progressUi?.update(downloaded, total)
+                            if (!state.finished.get() && activeDownload === state) {
+                                state.progressUi?.update(downloaded, total)
+                            }
                         }
                     }
                 }
