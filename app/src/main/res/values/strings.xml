@@ -2373,4 +2373,6 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="translate_original_text">Original text</string>
     <string name="translate_translation">Translation</string>
     <string name="global">Global</string>
+    <string name="debug">Debug</string>
+    <string name="debug_desc">Developer diagnostics</string>
 </resources>

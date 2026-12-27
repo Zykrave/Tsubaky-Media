@@ -103,6 +103,8 @@ object Anilist {
     var anilistDisabledSignal: Boolean = false
     // Upstream e70fdc56: last API error surface for mutation error extraction.
     var lastError: String? = null
+    @Volatile
+    var lastHttpCode: Int? = null
 
     val sortBy = listOf(
         "SCORE_DESC",
@@ -506,6 +508,7 @@ object Anilist {
                     rateLimitLimit = res.headers["X-RateLimit-Limit"]?.toIntOrNull(),
                 )
             }
+            lastHttpCode = response.code
             Logger.log("Remaining requests: ${response.rateLimitRemaining ?: -1}")
 
             // 401: AniList answers an expired or revoked token with "Invalid token".
