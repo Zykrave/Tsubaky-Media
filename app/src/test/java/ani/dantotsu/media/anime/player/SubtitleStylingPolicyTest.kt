@@ -136,15 +136,6 @@ class SubtitleStylingPolicyTest {
     @Test
     fun originClassification_usesPlaybackOrigin() {
         assertEquals(
-            PlaybackOrigin.TORRENT,
-            originFromSourceClass(PlaybackSourceClass.TORRENT_LOCALHOST, isDownload = false)
-        )
-        // Torrent identity wins even if a download flag were set.
-        assertEquals(
-            PlaybackOrigin.TORRENT,
-            originFromSourceClass(PlaybackSourceClass.TORRENT_LOCALHOST, isDownload = true)
-        )
-        assertEquals(
             PlaybackOrigin.EXTENSION_STREAM,
             originFromSourceClass(PlaybackSourceClass.HLS, isDownload = false)
         )

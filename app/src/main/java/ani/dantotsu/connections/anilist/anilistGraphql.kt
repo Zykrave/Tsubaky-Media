@@ -441,7 +441,6 @@ fun fullMediaInformation(id: Int) = """
       site
       id
     }
-    synonyms
     tags {
       name
       rank

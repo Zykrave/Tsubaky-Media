@@ -102,7 +102,6 @@ import ani.dantotsu.media.MediaNameAdapter
 import ani.dantotsu.media.SourcePicker
 import ani.dantotsu.media.continueListWith
 import ani.dantotsu.media.isUnlinkedPlayback
-import ani.dantotsu.torrent.TorrentRelayLink
 import ani.dantotsu.media.anime.player.CastScreenView
 import ani.dantotsu.media.anime.player.PlayerManager
 import ani.dantotsu.media.anime.player.VideoPlayerView
@@ -305,7 +304,6 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     private var subtitle: Subtitle? = null
 
     private var playbackPosition: Long = 0
-    private var torrentResolveJob: Job? = null
 
     private val playbackSession = EpisodePlaybackSession()
     private var isFullscreen: Int = 0
@@ -321,11 +319,6 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     // so the end handler falls back to the last values the episode actually reached.
     private var lastPositionMs = 0L
     private var lastDurationMs = 0L
-    // Torrent read-ahead band: only active for PlaybackSourceClass.TORRENT_LOCALHOST.
-    private var activeTorrentLink: TorrentRelayLink? = null
-    private var lastTorrentBandMs = 0L
-    private var lastTorrentBandPosMs = 0L
-    private var torrentBandJob: Job? = null
     private var themeAnime = ""
     /** Every attempt for the current theme (saved copy, audio, video, other videos). */
     private var themePlan: List<ThemeQueue.Attempt> = emptyList()
@@ -573,10 +566,6 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             }
             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
                 if (!canceled) {
-                    if (activeTorrentLink != null) {
-                        lastTorrentBandMs = 0L
-                        lastTorrentBandPosMs = position
-                    }
                     playerManager.playbackEngine?.seekTo(position)
                     // Use the scrub target directly — seekTo is async on mpv, so
                     // playbackEngine.positionMs may still return the pre-seek value.
@@ -1350,63 +1339,6 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             episodeTitleArr.getOrNull(currentEpisodeIndex) ?: episode.number
         )
 
-        torrentResolveJob?.cancel()
-        torrentResolveJob = null
-
-        val currentVideo = video
-        val relay = currentVideo?.let { TorrentRelayLink.parse(it.file.url) }
-        if (currentVideo != null && (relay != null || ani.dantotsu.torrent.TorrentLinks.isTorrentSource(currentVideo.file.url))) {
-            val torrentManager = Injekt.get<ani.dantotsu.torrent.TorrentServerManager>()
-            if (torrentManager.isAvailable()) {
-                // A relay link (set on this Video by the buffering dialog or the manual
-                // torrent sheet) plays only while its torrent is in the session; it may
-                // have been removed since, so the torrent is added again from its source.
-                val url = relay?.let { torrentManager.sourceFor(it.hash) } ?: currentVideo.file.url
-                val index = relay?.index ?: ani.dantotsu.torrent.TorrentLinks.fileIndex(url)
-                val hash = relay?.hash ?: try {
-                    if (url.startsWith("magnet:", ignoreCase = true)) torrentManager.parseMagnetHash(url) else ""
-                } catch (_: Exception) { "" }
-
-                if (hash.isNotBlank()) {
-                    // Warmup in background
-                    torrentManager.prebufferTorrent(url, index, currentVideo.quality.toString())
-
-                    // Played through a copy: the episode's Video keeps its magnet, so a later
-                    // play of it (replay, re-pick, copy link) still has the real source.
-                    video = currentVideo.copy(file = currentVideo.file.copy(url = torrentManager.getLink(hash, index)))
-                } else {
-                    // http(s) .torrent or local .torrent source: resolve info-hash off the main
-                    // thread so mpv gets a localhost relay URL instead of a raw .torrent file.
-                    val expectedEpKey = selectedEpisodeKey()
-                    torrentResolveJob = lifecycleScope.launch(Dispatchers.IO) {
-                        val resolvedHash = try {
-                            torrentManager.addTorrent(url, currentVideo.quality.toString(), "", "", false).hash.orEmpty()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Logger.log("PlayerActivity: failed to resolve .torrent source: ${e.message}")
-                            ""
-                        }
-                        withContext(Dispatchers.Main) {
-                            if (isFinishing || isDestroyed || selectedEpisodeKey() != expectedEpKey) return@withContext
-                            if (resolvedHash.isBlank()) {
-                                toast(R.string.torrent_buffering_failed)
-                                return@withContext
-                            }
-                            torrentManager.prebufferTorrent(url, index, currentVideo.quality.toString())
-                            video = currentVideo.copy(file = currentVideo.file.copy(url = torrentManager.getLink(resolvedHash, index)))
-                            buildMpvPlayer(pendingOnlineRestore)
-                            if (pendingOnlineRestore) {
-                                subtitleManager.restoreSavedOnlineSubtitle(media.id, episode.number)
-                            }
-                            checkSmartDownloadAnime()
-                        }
-                    }
-                    return
-                }
-            }
-        }
-
         buildMpvPlayer(pendingOnlineRestore)
         // HOLD2 blocker 1: attach the pending restore only now that the
         // engine exists. Same Main-thread section as the peek — no
@@ -1508,13 +1440,6 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         subtitleManager.notePlaybackOrigin(playbackOrigin)
         subtitleManager.applySubtitlePreferences(playbackOrigin)
         engine.loadMedia(request)
-        startTorrentBandPolling(
-            if (request.sourceClass == PlaybackSourceClass.TORRENT_LOCALHOST) {
-                TorrentRelayLink.parse(request.uri)
-            } else {
-                null
-            }
-        )
 
         // While casting, the new episode goes to the TV and the phone stays paused.
         val sentToCast = castManager.updateCurrentMedia(
@@ -1558,9 +1483,6 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
     }
 
     private fun releasePlayer() {
-        torrentResolveJob?.cancel()
-        torrentResolveJob = null
-        stopTorrentBandPolling()
         playerManager.playbackEngine?.let { engine ->
             isPlayerPlaying = engine.isPlaying
             playbackPosition = engine.positionMs
@@ -1705,18 +1627,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         val effectiveDurationMs = if (durationMs > 0L) durationMs else lastDurationMs
         timeline.setPosition(positionMs)
         timeline.setDuration(effectiveDurationMs)
-        // The loaded part of the bar: what the engine has read ahead of the playhead,
-        // or the contiguous torrent pieces downloaded ahead of it when streaming a torrent.
-        val engineBuffered = playerManager.playbackEngine?.bufferedPositionMs ?: positionMs
-        val bufferedMs = if (activeTorrentLink != null) {
-            if (positionMs < lastTorrentBandPosMs - 2_000L) {
-                lastTorrentBandMs = 0L
-                lastTorrentBandPosMs = positionMs
-            }
-            maxOf(engineBuffered, lastTorrentBandMs)
-        } else {
-            engineBuffered
-        }
+        val bufferedMs = playerManager.playbackEngine?.bufferedPositionMs ?: positionMs
         timeline.setBufferedPosition(bufferedMs)
         exoPositionText.text = formatTime(positionMs)
         exoDurationText.text = formatTime(effectiveDurationMs)
@@ -1768,50 +1679,6 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             }
             progressPillHideRunnable = hide
             pill.postDelayed(hide, 2200L)
-        }
-    }
-
-    private fun stopTorrentBandPolling() {
-        torrentBandJob?.cancel()
-        torrentBandJob = null
-        activeTorrentLink = null
-        lastTorrentBandMs = 0L
-        lastTorrentBandPosMs = 0L
-    }
-
-    private fun startTorrentBandPolling(link: TorrentRelayLink?) {
-        stopTorrentBandPolling()
-        activeTorrentLink = link
-        if (link == null) return
-        val torrentManager = Injekt.get<ani.dantotsu.torrent.TorrentServerManager>()
-        torrentBandJob = lifecycleScope.launch {
-            while (isActive) {
-                if (playerView.isControllerFullyVisible &&
-                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-                ) {
-                    val engine = playerManager.playbackEngine
-                    val posMs = engine?.positionMs ?: lastPositionMs
-                    val durMs = engine?.durationMs?.takeIf { it > 0L } ?: lastDurationMs
-                    if (durMs > 0L && posMs >= 0L) {
-                        val bandMs = withContext(Dispatchers.IO) {
-                            torrentManager.contiguousBufferedPositionMs(
-                                hash = link.hash,
-                                fileIndex = link.index,
-                                positionMs = posMs,
-                                durationMs = durMs,
-                            )
-                        }
-                        val currentPos = playerManager.playbackEngine?.positionMs ?: lastPositionMs
-                        if (activeTorrentLink == link && bandMs != null && kotlin.math.abs(currentPos - posMs) < 5_000L) {
-                            lastTorrentBandMs = bandMs
-                            lastTorrentBandPosMs = posMs
-                            val engineBuffered = playerManager.playbackEngine?.bufferedPositionMs ?: currentPos
-                            timeline.setBufferedPosition(maxOf(engineBuffered, bandMs))
-                        }
-                    }
-                }
-                delay(1_000L)
-            }
         }
     }
 
@@ -2352,32 +2219,12 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 val bestVideo = findBestVideoForDownload(extractorToUse.videos, preferredResolutions)
                     ?: return@launch
 
-                val downloadVideo = if (ani.dantotsu.torrent.TorrentLinks.isTorrentSource(bestVideo.file.url)) {
-                    val torrentManager = Injekt.get<ani.dantotsu.torrent.TorrentServerManager>()
-                    if (!torrentManager.isAvailable()) return@launch
-                    val torrentUrl = bestVideo.file.url
-                    val index = ani.dantotsu.torrent.TorrentLinks.fileIndex(torrentUrl)
-                    val added = torrentManager.addTorrent(
-                        torrentUrl,
-                        bestVideo.quality.toString(),
-                        "",
-                        "",
-                        false,
-                    )
-                    val addedHash = added.hash ?: return@launch
-                    val prebuf = torrentManager.prebufferWithResult(addedHash, index)
-                    prebuf.lease?.close()
-                    bestVideo.copy(file = bestVideo.file.copy(url = torrentManager.getLink(added, index)))
-                } else {
-                    bestVideo
-                }
-
                 withContext(Dispatchers.Main) {
                     Helper.startAnimeDownloadService(
                         this@PlayerActivity,
                         media.mainName(),
                         nextEpisode.number,
-                        downloadVideo,
+                        bestVideo,
                         sourceMedia = media,
                         episodeImage = nextEpisode.thumb?.url ?: media.banner ?: media.cover
                     )
@@ -3457,16 +3304,6 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         if (hiddenPlayerTaskId == taskId) hiddenPlayerTaskId = null
         if (isFinishing) {
             ani.dantotsu.animethemes.ThemeRadioSession.stop()
-            // Leaving the player: torrents nothing streams any more are removed after a
-            // short grace (an immediate reopen keeps its torrent), instead of downloading
-            // and uploading in the background service until the app is swiped away.
-            val torrentManager = Injekt.get<ani.dantotsu.torrent.TorrentServerManager>()
-            if (torrentManager.isRunning()) {
-                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                    kotlinx.coroutines.delay(25_000L)
-                    torrentManager.removeIdleTorrents()
-                }
-            }
         }
         sleepTimerHandler.removeCallbacks(sleepTimerFire)
         autoplayIdleHandler.removeCallbacks(autoplayIdleReset)
@@ -3482,7 +3319,6 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         }
         themeJob?.cancel()
         themeRadioJob?.cancel()
-        stopTorrentBandPolling()
         if (themeMode) {
             AnimePlayerService.stop(this)
             if (this::playerManager.isInitialized && playerManager.isInitialized) playerManager.releasePlayer()

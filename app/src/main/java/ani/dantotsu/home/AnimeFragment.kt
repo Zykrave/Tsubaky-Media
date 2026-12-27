@@ -135,7 +135,7 @@ class AnimeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
             oldIncludeList = !checked
             loading = true
             model.aniMangaSearchResults.results.clear()
-            popularAdaptor.notifyDataSetChanged()
+            popularAdaptor.dispatchDiffUpdates()
             scope.launch(Dispatchers.IO) {
                 model.loadPopular("ANIME", sort = Anilist.sortBy[1], onList = checked)
             }
@@ -150,7 +150,7 @@ class AnimeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                 } else if (it.page <= 1 || oldIncludeList != (it.onList != false)) {
                     model.aniMangaSearchResults.results.clear()
                     model.aniMangaSearchResults.results.addAll(it.results)
-                    popularAdaptor.notifyDataSetChanged()
+                    popularAdaptor.dispatchDiffUpdates()
                     oldIncludeList = it.onList ?: true
                 } else {
                     val prev = model.aniMangaSearchResults.results.size

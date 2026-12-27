@@ -17,28 +17,10 @@ import java.net.URLDecoder
  * so a relay URL is never classified as localhost HLS.
  */
 object StreamTypeDetector {
-    private val TORRENT_HASH_REGEX = Regex("""/[0-9a-fA-F]{40}(?:/|$)""")
-    private val RELAY_HASH_QUERY_REGEX = Regex("""(?:^|&)hash=[0-9a-fA-F]{40}(?:&|$)""")
     private val LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "::1", "[::1]")
 
     fun isLocalhost(host: String?): Boolean = host != null && host in LOOPBACK_HOSTS
     fun isLocalhost(url: URL?): Boolean = isLocalhost(url?.host)
-
-    fun isTorrentStream(host: String?, port: Int, path: String?, query: String?): Boolean {
-        if (!isLocalhost(host)) return false
-        if (port == 11470 || port == 8090) return true
-        val p = path ?: ""
-        val q = query ?: ""
-        if (p == "/stream" || RELAY_HASH_QUERY_REGEX.containsMatchIn(q)) return true
-        return p.contains("torrent", ignoreCase = true) ||
-                q.contains("torrent", ignoreCase = true) ||
-                q.contains("infohash", ignoreCase = true) ||
-                q.contains("tr=") ||
-                TORRENT_HASH_REGEX.containsMatchIn(p)
-    }
-
-    fun isTorrentStream(url: URL?): Boolean =
-        if (url == null) false else isTorrentStream(url.host, url.port, url.path, url.query)
 
     private fun extractTargetUrl(query: String?): String? {
         if (query.isNullOrBlank()) return null
@@ -120,11 +102,9 @@ object StreamTypeDetector {
      */
     fun fallbackFormat(url: URL, videoTitle: String?, quality: String?): VideoType? {
         if (isLocalMp4(url)) return VideoType.CONTAINER
-        val torrent = isTorrentStream(url)
-        if (isLocalhost(url) && !torrent) {
+        if (isLocalhost(url)) {
             return if (isLocalDash(url)) VideoType.DASH else VideoType.M3U8
         }
-        if (torrent) return null
         val hint = "${videoTitle.orEmpty()} ${quality.orEmpty()}"
         return when {
             hint.contains("hls", ignoreCase = true) || hint.contains("m3u8", ignoreCase = true) -> VideoType.M3U8

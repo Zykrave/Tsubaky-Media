@@ -440,20 +440,6 @@
                 <data android:scheme="editotsu"/>
                 <data android:scheme="dantotsu"/>
             </intent-filter>
-            <!-- MAX MERGE M7A: manual torrent/magnet entry. No BROWSABLE:
-                 magnets and torrent files only, never browser links. -->
-            <intent-filter android:label="@string/add_magnet_to_editotsu">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="magnet" />
-            </intent-filter>
-            <intent-filter android:label="@string/open_torrent_in_editotsu">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:mimeType="application/x-bittorrent" />
-            </intent-filter>
         </activity>
         <activity
             android:name="eu.kanade.tachiyomi.extension.util.ExtensionInstallActivity"
@@ -531,11 +517,6 @@
             android:name="androidx.media3.exoplayer.scheduler.PlatformScheduler$PlatformSchedulerService"
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
-        <service
-            android:name=".addons.torrent.TorrentServerService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync"
-            android:stopWithTask="true" />
         <service
             android:name=".media.anime.AnimePlayerService"
             android:exported="true"

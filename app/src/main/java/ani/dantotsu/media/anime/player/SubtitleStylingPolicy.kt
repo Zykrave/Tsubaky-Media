@@ -54,7 +54,6 @@ fun originFromSourceClass(
     sourceClass: PlaybackSourceClass,
     isDownload: Boolean
 ): PlaybackOrigin = when {
-    sourceClass == PlaybackSourceClass.TORRENT_LOCALHOST -> PlaybackOrigin.TORRENT
     isDownload -> PlaybackOrigin.DOWNLOAD
     sourceClass == PlaybackSourceClass.HLS ||
         sourceClass == PlaybackSourceClass.DIRECT_HTTP -> PlaybackOrigin.EXTENSION_STREAM

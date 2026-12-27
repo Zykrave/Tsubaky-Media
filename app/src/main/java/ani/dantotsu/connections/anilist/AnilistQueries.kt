@@ -665,86 +665,6 @@ class AnilistQueries {
         return arrayListOf()
     }
 
-    @Suppress("unused")
-    private suspend fun getUserStatusLegacy(forceRefresh: Boolean = false): ArrayList<User>? {
-        val toShow = HomeLayoutDefaults.normalizeVisibility(
-            PrefManager.getVal(PrefName.HomeLayout)
-        )
-        if (toShow.getOrNull(HomeLayoutDefaults.SOCIAL_FEEDS) != true) return arrayListOf()
-        val myQuery = myStatus()
-        if (Anilist.token == null || Anilist.userid == null || myQuery.isEmpty()) return arrayListOf()
-        if (!forceRefresh) {
-            loadUserStatusCache()?.let { return sortUserStatusList(it) }
-        }
-        val combinedQuery = """{$myQuery}"""
-        val response = executeQuery<Query.HomePageMedia>(
-            combinedQuery,
-            force = false,
-            cacheSpec = AnilistCacheSpec(
-                category = AnilistCacheCategory.STORIES,
-                freshTtlMs = 5 * 60_000L,
-            ),
-            bypassCache = forceRefresh,
-        )
-
-        val pages = mutableListOf<List<Activity>>()
-        response?.data?.myActivities?.activities?.let { pages.add(it) }
-
-        if (pages.isEmpty() && response == null) {
-            if (!Anilist.isRateLimited()) {
-                snackString(currContext()?.getString(R.string.error_loading_data, "stories"))
-            }
-            return arrayListOf()
-        }
-
-        val threeDaysAgoMillis = Calendar.getInstance().apply {
-            add(Calendar.DAY_OF_MONTH, -3)
-        }.timeInMillis
-        val activities = mergeStatusActivities(pages, Anilist.adult, threeDaysAgoMillis)
-        val list = mutableListOf<User>()
-        val anilistActivities = mutableListOf<User>()
-        val groupedActivities = activities.groupBy { it.userId }
-
-        groupedActivities.forEach { (_, userActivities) ->
-            val user = userActivities.firstOrNull()?.user
-            if (user != null) {
-                val userToAdd = User(
-                    user.id,
-                    user.name ?: "",
-                    user.avatar?.large ?: user.avatar?.medium,
-                    user.bannerImage,
-                    activity = userActivities.sortedBy { it.createdAt }.toList()
-                )
-                if (user.id == Anilist.userid) {
-                    anilistActivities.add(0, userToAdd)
-
-                } else {
-                    list.add(userToAdd)
-                }
-            }
-        }
-
-        val uid = Anilist.userid
-        if (anilistActivities.isEmpty() && Anilist.token != null && uid != null) {
-            anilistActivities.add(
-                0,
-                User(
-                    uid,
-                    Anilist.username ?: "",
-                    Anilist.avatar,
-                    Anilist.bg,
-                    activity = listOf()
-                )
-            )
-        }
-        list.addAll(0, anilistActivities)
-        val result = list.toCollection(ArrayList())
-        if (result.isNotEmpty()) {
-            saveUserStatusCache(result)
-        }
-        return sortUserStatusList(result)
-    }
-
     private fun favMediaQuery(anime: Boolean, page: Int, id: Int? = Anilist.userid): String {
         return """User(id:${id}){id favourites{${if (anime) "anime" else "manga"}(page:$page){$standardPageInformation edges{favouriteOrder node{id idMal isAdult mediaListEntry{ progress private score(format:POINT_100) status } chapters isFavourite format episodes nextAiringEpisode{episode}meanScore isFavourite format startDate{year month day} title{english romaji userPreferred}type status(version:2)bannerImage coverImage{large}}}}}}"""
     }
@@ -920,8 +840,8 @@ class AnilistQueries {
             queries.add("""favoriteManga: ${favMediaQuery(false, 1)}""")
         }
         if (toShow.getOrNull(HomeLayoutDefaults.RECOMMENDED) == true) {
-            queries.add("""recommendationQuery: ${recommendationQuery("RATING_DESC", 1, 50)}""")
-            queries.add("""recommendationQueryNew: ${recommendationQuery("ID_DESC", 1, 50)}""")
+            queries.add("""recommendationQuery: ${recommendationQuery("RATING_DESC", 1, 25)}""")
+            queries.add("""recommendationQueryNew: ${recommendationQuery("ID_DESC", 1, 25)}""")
         }
         return queries
     }

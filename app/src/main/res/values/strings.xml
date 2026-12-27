@@ -509,7 +509,7 @@
     <string name="buffer_default">Default</string>
     <string name="buffer_large">Large</string>
     <string name="buffer_huge">Huge</string>
-    <string name="buffer_size_detail">%1$d MB ahead, torrents %2$d MB</string>
+    <string name="buffer_size_detail">%1$d MB ahead</string>
     <string name="resize_mode_button">Default resize mode</string>
     <string name="subtitles">Subtitles</string>
     <string name="primary_sub_color_select">Subtitle color</string>
@@ -528,7 +528,7 @@
     <string name="subtitle_styling_source_desc">Preserves subtitle-provided ASS/SSA fonts, positioning and effects.</string>
     <string name="subtitle_styling_custom">Custom…</string>
     <string name="custom_stream_source_styling">Streaming: use original styling</string>
-    <string name="custom_local_source_styling">Torrents &amp; downloads: use original styling</string>
+    <string name="custom_local_source_styling">Downloads &amp; local: use original styling</string>
 
     <string name="auto">Auto</string>
     <string name="auto_play_next_episode">Autoplay next episode</string>
@@ -1127,7 +1127,7 @@
     <string name="backup_restore">Backup and restore</string>
     <string name="restore_settings">Import settings</string>
     <string name="restore_settings_underline"><u>Restore Settings</u></string>
-    <string name="cast_torrent_unsupported">Cast works with HTTP sources only. Torrents play on this phone.</string>
+    <string name="cast_torrent_unsupported">Cast works with HTTP sources only.</string>
     <string name="internal_cast_experimental">Internal Cast (experimental)</string>
     <string name="comments_button">Enable comments</string>
     <string name="comments_button_desc">Sends your AniList login token, username and avatar to api.dantotsu.app, run by the Dantotsu project</string>
@@ -1373,7 +1373,6 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="devs_desc">Tsubaky\'s maintainer and the people who built Editotsu &amp; Dantotsu</string>
     <string name="forks_desc">Forks &amp; related projects</string>
     <string name="disclaimer_desc">Something to keep in mind</string>
-    <string name="enable_torrent_desc">This will run a torrent server in the background</string>
     <string name="player_settings_desc">All the player related settings</string>
     <string name="purge_anime_downloads_desc">Delete all downloaded anime</string>
     <string name="prefer_dub_desc">Select dub media by default</string>
@@ -1411,13 +1410,9 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="color_picker_desc">Choose a color</string>
     <string name="hide_private">Hide private media from home screen</string>
     <string name="hide_private_desc">Long click "Continue watching" to access</string>
-    <string name="torrent_addon">Torrent add-on</string>
-    <string name="enable_torrent">Enable torrent</string>
     <string name="anime_downloader_addon">Anime downloader add-on</string>
-    <string name="install_torrent_addon">Install torrent add-on</string>
     <string name="loaded_successfully">Loaded successfully</string>
     <string name="not_installed">Not installed</string>
-    <string name="torrent_extension_not_supported">Torrent add-on not supported on this device</string>
     <string name="update_addon">Add-on update available</string>
     <string name="install_addon">Install add-on</string>
     <string name="download_addon_not_found">Add-on not found</string>
@@ -1443,7 +1438,6 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="no_hidden_items">No hidden items</string>
     <string name="download_addon_not_installed">Download add-on not installed</string>
     <string name="would_you_like_to_install">Would you like to install it?</string>
-    <string name="torrent_addon_not_available">Torrent add-on not available</string>
     <string name="download_subtitle">Download subtitle</string>
     <string name="download_audio_tracks">Download audio tracks</string>
     <string name="no_video_selected">No video selected</string>
@@ -1709,33 +1703,8 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="data_saver_image_format_jpeg">Convert to JPEG</string>
     <string name="data_saver_image_format_info">When disabled, images are converted to WebP format. When enabled, images are converted to JPEG</string>
 
-    <!-- Torrent Settings -->
-    <string name="torrent_settings">Torrent settings</string>
-    <string name="torrent_settings_desc">Configure built-in torrent engine settings</string>
-    <string name="play_magnet_or_torrent">Play torrent/magnet</string>
-    <string name="play_magnet_or_torrent_desc">Open a magnet link, .torrent URL or file without an anime</string>
-    <string name="torrent_encryption">Strict encryption</string>
-    <string name="torrent_encryption_desc">Force encryption for all outgoing/incoming peer connections</string>
-    <string name="torrent_wifi_only">WiFi only</string>
-    <string name="torrent_wifi_only_desc">Only stream and download torrents when connected to WiFi</string>
-    <string name="torrent_download_speed">Download speed limit</string>
-    <string name="torrent_download_speed_desc">Limit maximum download rate in KB/s (0 = unlimited)</string>
-    <string name="torrent_upload_speed">Upload speed limit</string>
-    <string name="torrent_upload_speed_desc">Limit maximum upload rate in KB/s (0 = unlimited)</string>
-    <string name="torrent_max_connections">Max connections limit</string>
-    <string name="torrent_max_connections_desc">Limit maximum number of active peer connections</string>
-    <string name="torrent_battery_saving">Battery saving</string>
-    <string name="torrent_battery_saving_desc">Pause torrent service when battery is low or not charging</string>
-    <string name="torrent_port">Incoming port</string>
-    <string name="torrent_port_desc">Set a custom port for incoming peer connections (0 = random/auto)</string>
-    <string name="torrent_disable_utp">Disable UDP (uTP)</string>
-    <string name="torrent_disable_utp_desc">Disable UDP socket connections to save CPU and reduce heating. Forces TCP-only connections.</string>
-    <string name="torrent_cache_quota">Torrent cache limit</string>
-    <string name="torrent_cache_quota_desc">Target maximum size for dormant/retained torrents (active streams are always protected)</string>
-    <string name="clear_torrent_cache">Clear torrent cache</string>
-    <string name="clear_torrent_cache_desc">Purge dormant/retained torrent pieces to free up storage</string>
     <string name="clear_app_cache">Clear app cache</string>
-    <string name="clear_app_cache_desc">Clear all temporary files, dormant torrents, and subtitle caches</string>
+    <string name="clear_app_cache_desc">Clear all temporary files and subtitle caches</string>
     <string name="video_adjustments">Video adjustments &amp; equalizer</string>
     <string name="video_adjustments_desc">Brightness, contrast, saturation, gamma, hue, and sharpening</string>
     <string name="debanding_settings">Debanding filters</string>
@@ -1805,43 +1774,6 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="status_sub_off">Subtitles: Off</string>
     <string name="cloudflare_protection_toast">Cloudflare protection detected. Please bypass Cloudflare via WebView.</string>
 
-    <!-- Torrent Buffering Dialog -->
-    <string name="torrent_buffering_title">Buffering torrent</string>
-    <string name="torrent_buffering_cancel">Cancel</string>
-    <string name="torrent_buffering_connecting">Connecting to peers…</string>
-    <string name="torrent_buffering_downloading">Buffering runway (%1$d/%2$d pieces)…</string>
-    <string name="torrent_buffering_ready">Ready to play!</string>
-    <string name="torrent_buffering_cancelled">Buffering cancelled</string>
-    <string name="torrent_buffering_speed">Speed: %1$s</string>
-    <string name="torrent_buffering_peers">Peers: %1$d (%2$d seeds)</string>
-    <string name="torrent_buffering_failed">Failed to buffer torrent: not enough seeders</string>
-
-    <!-- MAX MERGE M7A: manual torrent/magnet entry -->
-    <string name="manual_torrent_title">Add torrent manually</string>
-    <string name="manual_torrent_magnet_hint">magnet:?xt=urn:btih:… or .torrent URL</string>
-    <string name="manual_torrent_paste">Paste</string>
-    <string name="manual_torrent_add">Add</string>
-    <string name="manual_torrent_pick_file">Pick .torrent file</string>
-    <string name="manual_torrent_received">A torrent was shared to Tsubaky</string>
-    <string name="manual_torrent_use">Use</string>
-    <string name="manual_torrent_play">Play</string>
-    <string name="manual_torrent_download">Download</string>
-    <string name="manual_torrent_selected">Selected</string>
-    <string name="manual_torrent_tap_to_play">Tap a file to play it</string>
-    <string name="manual_torrent_invalid_input">Not a valid magnet link or .torrent URL</string>
-    <string name="manual_torrent_invalid_file">That file is not a .torrent</string>
-    <string name="manual_torrent_clipboard_empty">Clipboard has no magnet link or .torrent URL</string>
-    <string name="manual_torrent_file_too_large">Torrent file is too large or unreadable</string>
-    <string name="manual_torrent_resolve_failed">Couldn\'t read that torrent</string>
-    <string name="manual_torrent_identity_failed">Couldn\'t set up isolated playback — try again</string>
-    <string name="manual_torrent_no_files">No files found in that torrent</string>
-    <string name="manual_torrent_received_toast">Torrent received — open an anime to attach it</string>
-    <string name="manual_torrent_receive_failed">Couldn\'t read the shared torrent</string>
-    <string name="manual_torrent_server_name">Manual torrent</string>
-    <string name="play_via_torrent_magnet">Play via torrent / magnet</string>
-    <string name="open_torrent_in_editotsu">Open torrent in Tsubaky</string>
-    <string name="add_magnet_to_editotsu">Add magnet to Tsubaky</string>
-
     <!-- MAX MERGE M3: Wi-Fi-only downloads (upstream 3dbce385) -->
     <string name="download_wifi_only">Download on Wi-Fi only</string>
     <string name="download_wifi_only_desc">Only download when connected to Wi-Fi to save mobile data</string>
@@ -1892,7 +1824,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="settings_reading">Reading</string>
     <string name="settings_reading_desc">Manga and novel reader</string>
     <string name="settings_sources">Sources</string>
-    <string name="settings_sources_desc">Extensions, repositories, torrents, network</string>
+    <string name="settings_sources_desc">Extensions, repositories, network</string>
     <string name="settings_tracking">Accounts &amp; tracking</string>
     <string name="settings_tracking_desc">AniList, MAL, Discord, list sync, progress updates</string>
     <string name="settings_notifications_desc">Subscriptions, AniList alerts, comments, schedule</string>
@@ -1900,7 +1832,6 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="settings_section_account">Account</string>
     <string name="settings_section_media_sources">Media &amp; sources</string>
     <string name="settings_section_extensions">Extensions</string>
-    <string name="settings_section_torrents">Torrents</string>
     <string name="settings_section_network">Network</string>
     <string name="settings_section_search">Search</string>
     <string name="settings_search_desc">Choose which categories appear in global search</string>

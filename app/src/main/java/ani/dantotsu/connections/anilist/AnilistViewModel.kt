@@ -33,18 +33,36 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val USER_DATA_FAILURE_COOLDOWN_MS = 30_000L
+private val userIdMutex = kotlinx.coroutines.sync.Mutex()
+@Volatile
+private var lastUserDataFailureMs = 0L
+
 suspend fun getUserId(context: Context, block: () -> Unit) {
     // Only fetch Viewer once per session (logout clears Anilist.initialized = false).
-    // Checking avatar == null caused duplicate Viewer fetches for accounts without an avatar
-    // or during concurrent tab startup.
+    // Single-flight mutex + failure cooldown prevents concurrent or failed tab startups
+    // from spamming Viewer queries.
     if (!Anilist.initialized && PrefManager.getVal<String>(PrefName.AnilistToken) != "") {
-        if (Anilist.query.getUserData()) {
-            tryWithSuspend {
-                if (MAL.token != null && !MAL.query.getUserData())
-                    snackString(context.getString(R.string.error_loading_mal_user_data))
+        userIdMutex.lock()
+        try {
+            val now = System.currentTimeMillis()
+            val inCooldown = lastUserDataFailureMs > 0L && now - lastUserDataFailureMs < USER_DATA_FAILURE_COOLDOWN_MS
+            if (!Anilist.initialized && !inCooldown && PrefManager.getVal<String>(PrefName.AnilistToken) != "") {
+                if (Anilist.query.getUserData()) {
+                    lastUserDataFailureMs = 0L
+                    tryWithSuspend {
+                        if (MAL.token != null && !MAL.query.getUserData())
+                            snackString(context.getString(R.string.error_loading_mal_user_data))
+                    }
+                } else {
+                    lastUserDataFailureMs = System.currentTimeMillis()
+                    if (!Anilist.isRateLimited()) {
+                        snackString(context.getString(R.string.error_loading_anilist_user_data))
+                    }
+                }
             }
-        } else if (!Anilist.isRateLimited()) {
-            snackString(context.getString(R.string.error_loading_anilist_user_data))
+        } finally {
+            userIdMutex.unlock()
         }
     }
     block.invoke()
@@ -1176,13 +1194,11 @@ class AnilistSearch : ViewModel() {
             } else result.manga
             result.copy(anime = animeList, manga = mangaList)
         }
-        val needAnimeFallback = includeAnime && ranked.anime.isEmpty()
-        val needMangaFallback = includeManga && ranked.manga.isEmpty()
-        if (needAnimeFallback || needMangaFallback) {
+        if (ranked.isEmpty() && (includeAnime || includeManga) && !Anilist.isRateLimited()) {
             val (fbAnime, fbManga) = resolveMixedTypoFallback(
                 query = search,
-                needAnime = needAnimeFallback,
-                needManga = needMangaFallback,
+                needAnime = includeAnime,
+                needManga = includeManga,
                 allowAdult = allowAdult,
                 rescueMode = false,
             )
@@ -1190,8 +1206,8 @@ class AnilistSearch : ViewModel() {
                 SearchType.ALL,
                 requestId,
                 ranked.copy(
-                    anime = if (needAnimeFallback) fbAnime.toMutableList() else ranked.anime,
-                    manga = if (needMangaFallback) fbManga.toMutableList() else ranked.manga,
+                    anime = if (includeAnime) fbAnime.toMutableList() else ranked.anime,
+                    manga = if (includeManga) fbManga.toMutableList() else ranked.manga,
                 ),
             )
             return
@@ -1206,7 +1222,7 @@ class AnilistSearch : ViewModel() {
         allowAdult: Boolean,
         rescueMode: Boolean,
     ): Pair<List<Media>, List<Media>> {
-        val candidates = ani.dantotsu.media.FuzzyTitleMatcher.fallbackQueries(query)
+        val candidates = ani.dantotsu.media.FuzzyTitleMatcher.fallbackQueries(query).take(1)
         val animeHits = ArrayList<Media>()
         val mangaHits = ArrayList<Media>()
         if (candidates.isNotEmpty()) {
@@ -1405,13 +1421,15 @@ class AnilistSearch : ViewModel() {
                         ani.dantotsu.media.FuzzyTitleMatcher.filterAndRankMedia(queryText, response.results)
                     }
                 } else response.results
-            } else {
+            } else if (!Anilist.isRateLimited()) {
                 resolveAniMangaTypoFallback(
                     query = queryText,
                     isAnime = r.type == "ANIME",
                     allowAdult = r.isAdult,
                     rescueMode = false,
                 )
+            } else {
+                emptyList()
             }
             response.copy(results = ranked.toMutableList())
         } else {
@@ -1429,7 +1447,7 @@ class AnilistSearch : ViewModel() {
         val fetched = ArrayList<Media>()
         val typeName = if (isAnime) "ANIME" else "MANGA"
         val endpoint = if (isAnime) "anime" else "manga"
-        for (altQuery in ani.dantotsu.media.FuzzyTitleMatcher.fallbackQueries(query)) {
+        for (altQuery in ani.dantotsu.media.FuzzyTitleMatcher.fallbackQueries(query).take(1)) {
             val hits = tryWithSuspend {
                 if (rescueMode) {
                     MAL.jikan.search(query = altQuery, endpoint = endpoint, page = 1, sfw = !allowAdult)

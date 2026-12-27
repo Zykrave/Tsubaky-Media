@@ -45,7 +45,6 @@ import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.snackString
 import ani.dantotsu.toast
-import ani.dantotsu.torrent.TorrentWatchEntry
 import ani.dantotsu.util.customAlertDialog
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.notification.Notifications.CHANNEL_SUBSCRIPTION_CHECK
@@ -242,17 +241,6 @@ class AnimeWatchAdapter(
             openSettings(fragment.requireContext(), CHANNEL_SUBSCRIPTION_CHECK)
         }
 
-        // Play via Torrent / Magnet (upstream placement). Opens Editotsu's
-        // ManualTorrentBottomSheet anchored to the Continue episode.
-        updateTorrentButton()
-        binding.mediaTorrentButton.setOnClickListener {
-            fragment.openManualTorrent(continueEpisodeKey)
-        }
-        binding.mediaTorrentButton.setOnLongClickListener {
-            toast(fragment.getString(R.string.play_via_torrent_magnet))
-            true
-        }
-
         // Nested Button
         binding.mediaNestedButton.setOnClickListener {
             val ctx = fragment.requireContext()
@@ -348,14 +336,6 @@ class AnimeWatchAdapter(
      */
     var continueEpisodeKey: String? = null
         private set
-
-    /** Shows the torrent button only while the Torrent add-on is available. */
-    fun updateTorrentButton() {
-        _binding?.mediaTorrentButton?.isVisible = TorrentWatchEntry.isButtonVisible(
-            android.os.Build.VERSION.SDK_INT,
-            PrefManager.getVal(PrefName.TorrentEnabled)
-        )
-    }
 
     fun clearChips() {
         _binding?.mediaSourceChipGroup?.removeAllViews()

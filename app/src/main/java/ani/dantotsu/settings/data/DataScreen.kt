@@ -32,7 +32,6 @@ import ani.dantotsu.settings.rows.textSegment
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.toast
-import ani.dantotsu.torrent.TorrentCacheManager
 import ani.dantotsu.util.customAlertDialog
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -54,15 +53,7 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
 
     private val SettingsHost.data get() = activity as SettingsDataActivity
 
-    private const val GB = 1024L * 1024L * 1024L
-    private val QUOTAS = longArrayOf(1 * GB, 2 * GB, 3 * GB, 5 * GB, 10 * GB, 0L)
     private val COPY_COUNTS = intArrayOf(1, 2, 3, 5)
-
-    private fun quotaLabels(c: android.content.Context) =
-        listOf("1 GB", "2 GB", "3 GB", "5 GB", "10 GB", c.getString(R.string.torrent_quota_unlimited))
-
-    private fun quotaIndex() =
-        QUOTAS.indexOf(PrefManager.getVal<Long>(PrefName.TorrentRetainedCacheQuota)).let { if (it >= 0) it else 2 }
 
     private fun intervalLabels(c: android.content.Context) = listOf(
         c.getString(R.string.auto_backup_interval_off),
@@ -95,20 +86,6 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
                 }),
             actionRow("purge_downloads", R.string.purge_downloads, R.string.purge_downloads_desc,
                 R.drawable.ic_round_delete_24, onClick = { host, _ -> purgeAll(host) }),
-            // Stored in bytes; the stepper walks QUOTAS (the last one is unlimited).
-            stepsRow(
-                "TorrentRetainedCacheQuota", R.string.torrent_cache_quota, QUOTAS.size,
-                label = { c, i -> quotaLabels(c)[i] }, get = ::quotaIndex,
-                icon = R.drawable.ic_round_folder_24, keys = listOf(PrefName.TorrentRetainedCacheQuota),
-            ) { host, index ->
-                val chosen = QUOTAS[index]
-                PrefManager.setVal(PrefName.TorrentRetainedCacheQuota, chosen)
-                val cacheMgr = TorrentCacheManager.getInstance(host.activity)
-                host.activity.lifecycleScope.launch(Dispatchers.IO) { cacheMgr.evictIfNeeded(chosen) }
-            },
-            actionRow("clear_torrent_cache", R.string.clear_torrent_cache, icon = R.drawable.ic_round_delete_24,
-                current = { (it as SettingsDataActivity).torrentCacheUsageText() },
-                onClick = { host, row -> clearTorrentCache(host, row) }),
             actionRow("rebuild_download_index", R.string.rebuild_download_index, R.string.rebuild_download_index_desc,
                 R.drawable.ic_download_24, advanced = true, onClick = { host, _ -> rebuildIndex(host) }),
             actionRow("clear_app_cache", R.string.clear_app_cache, R.string.clear_app_cache_desc,
@@ -279,29 +256,6 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
         }
     }
 
-    private fun clearTorrentCache(host: SettingsHost, row: ani.dantotsu.settings.rows.RowView) = with(host.data) {
-        customAlertDialog().apply {
-            setTitle(getString(R.string.clear_torrent_cache))
-            setMessage(getString(R.string.clear_torrent_cache_confirm))
-            setPosButton(R.string.yes) {
-                lifecycleScope.launch(Dispatchers.IO) {
-                    val result = TorrentCacheManager.getInstance(this@with).clearTorrentCache()
-                    val updated = torrentCacheUsageText()
-                    withContext(Dispatchers.Main) {
-                        row.setValue(updated)
-                        toast(
-                            if (result.activeBytesSkipped > 0) getString(R.string.torrent_cache_freed_skipped,
-                                formatStorageSize(result.bytesFreed), formatStorageSize(result.activeBytesSkipped))
-                            else getString(R.string.torrent_cache_freed, formatStorageSize(result.bytesFreed))
-                        )
-                    }
-                }
-            }
-            setNegButton(R.string.no)
-            show()
-        }
-    }
-
     private fun changeDownloadDir(host: SettingsHost): Unit = with(host.data) {
         val oldUri = PrefManager.getVal<String>(PrefName.DownloadsDir)
         if (DownloadsManager.isAnyDownloadActive()) {
@@ -363,21 +317,11 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
         }
     }
 
-    private fun clearAll(host: SettingsHost) = with(host.activity) {
+    private fun clearAll(host: SettingsHost) = with(host.data) {
         customAlertDialog().apply {
             setTitle(getString(R.string.clear_app_cache))
             setMessage(getString(R.string.clear_app_cache_confirm))
-            setPosButton(R.string.yes) {
-                GlobalScope.launch(Dispatchers.IO) {
-                    val cacheMgr = TorrentCacheManager.getInstance(this@with)
-                    val torrentResult = cacheMgr.clearTorrentCache()
-                    val transientBytes = cacheMgr.cleanTransientFiles(0L)
-                    val totalFreed = torrentResult.bytesFreed + transientBytes
-                    withContext(Dispatchers.Main) {
-                        toast(getString(R.string.clear_app_cache_done, formatStorageSize(totalFreed)))
-                    }
-                }
-            }
+            setPosButton(R.string.yes) { clearAppCache() }
             setNegButton(R.string.no)
             show()
         }

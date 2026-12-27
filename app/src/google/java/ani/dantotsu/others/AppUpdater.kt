@@ -79,30 +79,6 @@ object AppUpdater {
         }
     }
 
-    private suspend fun fetchApkUrl(repo: String, version: String): String? {
-        return try {
-            fetchApkUrlFromGithub(repo, version)
-        } catch (e: Exception) {
-            Logger.log("Github APK fetch failed: ${e.message}")
-            null
-        }
-    }
-
-    private suspend fun fetchApkUrlFromGithub(repo: String, version: String): String? {
-        val tag = if (version.startsWith("v")) version else "v$version"
-        val urls = client.get("https://api.github.com/repos/$repo/releases/tags/$tag")
-            .parsed<GithubResponse>().assets?.mapNotNull {
-                it.browserDownloadURL
-            } ?: return null
-        // Deterministic flavor/ABI selection (never API-list position):
-        // Google arm64 on arm64 devices, else Google universal. fdroid
-        // assets are never offered to Google-flavor users.
-        return AppUpdatePolicy.selectGoogleApkAsset(
-            urls,
-            android.os.Build.SUPPORTED_ABIS?.toList() ?: emptyList()
-        )
-    }
-
     /**
      * Read-only latest-version probe for the settings "outdated" indicator: the newer
      * version of this app's channel, or a newer stable release for the beta app.
@@ -125,7 +101,20 @@ object AppUpdater {
         if (post) snackString(currContext()?.getString(R.string.checking_for_update))
         val repo = activity.getString(R.string.repo)
         tryWithSuspend {
-            when (val decision = fetchDecision(repo) ?: return@tryWithSuspend) {
+            val decision = fetchDecision(repo)
+            if (decision == null) {
+                if (post) {
+                    withContext(Dispatchers.Main) {
+                        showUpdateError(
+                            activity,
+                            "Could not reach GitHub to check for updates.",
+                            "https://github.com/$repo/releases/latest",
+                        )
+                    }
+                }
+                return@tryWithSuspend
+            }
+            when (decision) {
                 is AppUpdatePolicy.Decision.Update -> showUpdate(activity, repo, decision)
                 is AppUpdatePolicy.Decision.StableNotice -> showStableNotice(activity, repo, decision, post)
                 AppUpdatePolicy.Decision.None ->
@@ -166,26 +155,18 @@ object AppUpdater {
                     val sheet = this
                     val app = activity.applicationContext as Application
                     val activityRef = WeakReference(activity)
-                    MainScope().launch(Dispatchers.IO) {
-                        try {
-                            val apkUrl = fetchApkUrl(repo, version)
-                            withContext(Dispatchers.Main) {
-                                sheet.dismiss()
-                                if (apkUrl != null) {
-                                    val live = (currActivity() ?: activityRef.get())
-                                        ?.takeIf { !it.isFinishing && !it.isDestroyed }
-                                    downloadUpdate(app, live, version, apkUrl)
-                                } else {
-                                    openLinkInBrowser(releasePage(repo, decision.release))
-                                }
-                            }
-                        } catch (e: Exception) {
-                            logError(e)
-                            withContext(Dispatchers.Main) {
-                                sheet.dismiss()
-                                toast("Update failed: ${e.message ?: "Unknown error"}")
-                            }
-                        }
+                    val fallbackUrl = releasePage(repo, decision.release)
+                    val apkUrl = AppUpdatePolicy.selectGoogleApkAsset(
+                        decision.release.assetUrls,
+                        Build.SUPPORTED_ABIS?.toList() ?: emptyList()
+                    )
+                    sheet.dismiss()
+                    if (apkUrl != null) {
+                        val live = (currActivity() ?: activityRef.get())
+                            ?.takeIf { !it.isFinishing && !it.isDestroyed }
+                        downloadUpdate(app, live, version, apkUrl, fallbackUrl)
+                    } else {
+                        openLinkInBrowser(fallbackUrl)
                     }
                 }
                 setNegativeButton(activity.getString(R.string.cope)) {
@@ -279,6 +260,7 @@ object AppUpdater {
     private fun showProgressDialog(
         activity: Activity,
         version: String,
+        releaseUrl: String,
         onCancel: () -> Unit,
     ): UpdateProgressUi {
         val density = activity.resources.displayMetrics.density
@@ -323,6 +305,9 @@ object AppUpdater {
             setTitle("Downloading Tsubaky $version")
             setCustomView(container)
             setCancelable(false)
+            setPosButton("Open in Browser") {
+                openLinkInBrowser(releaseUrl)
+            }
             setNegButton(activity.getString(R.string.cancel)) {
                 onCancel()
             }
@@ -346,6 +331,7 @@ object AppUpdater {
     private class ActiveDownload(
         val id: Long,
         val version: String,
+        val releaseUrl: String,
         val app: Application,
         val downloadManager: DownloadManager,
     ) {
@@ -401,12 +387,15 @@ object AppUpdater {
 
     private var activeDownload: ActiveDownload? = null
 
-    private fun showUpdateError(activity: Activity, message: String) {
+    private fun showUpdateError(activity: Activity, message: String, releaseUrl: String) {
         if (!activity.isFinishing && !activity.isDestroyed) {
             activity.customAlertDialog().apply {
                 setTitle("Update failed")
                 setMessage(message)
                 setPosButton(activity.getString(R.string.ok))
+                setNegButton("Open in Browser") {
+                    openLinkInBrowser(releaseUrl)
+                }
                 show()
             }
         } else {
@@ -433,7 +422,7 @@ object AppUpdater {
             return
         }
         state.dismissDialog()
-        val ui = showProgressDialog(activity, state.version) {
+        val ui = showProgressDialog(activity, state.version, state.releaseUrl) {
             cancelActiveDownload(state)
         }
         state.dialogActivity = WeakReference(activity)
@@ -459,10 +448,10 @@ object AppUpdater {
             if (uri != null) {
                 installWithPermissionCheck(WeakReference(activity), state.app, uri)
             } else {
-                showUpdateError(activity, "Downloaded APK could not be accessed.")
+                showUpdateError(activity, "Downloaded APK could not be accessed.", state.releaseUrl)
             }
         } else {
-            showUpdateError(activity, downloadFailureReason(reason))
+            showUpdateError(activity, downloadFailureReason(reason), state.releaseUrl)
         }
     }
 
@@ -487,6 +476,7 @@ object AppUpdater {
         initialActivity: Activity?,
         version: String,
         url: String,
+        releaseUrl: String,
     ) {
         activeDownload?.let { existing ->
             val target = initialActivity?.takeIf { !it.isFinishing && !it.isDestroyed }
@@ -530,6 +520,7 @@ object AppUpdater {
         val state = ActiveDownload(
             id = id,
             version = version,
+            releaseUrl = releaseUrl,
             app = app,
             downloadManager = downloadManager,
         )

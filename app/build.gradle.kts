@@ -74,53 +74,6 @@ val gitDirty = rootProject.file(".git").exists() && try {
 fun buildId(label: String) = "$label.$gitCommitHash" + if (gitDirty) ".dirty" else ""
 val testBuildId = buildLabel?.let(::buildId) ?: ""
 val devBuildId = buildId(buildLabel ?: "dev")
-val torrentBench = providers.gradleProperty("editotsu.torrentBench").orNull == "true"
-
-// arm64 libtorrent4j native. Default: the CP1.5-B "c2" build checked in at
-// app/libs (built-in hashing, WebTorrent off; ELF build id d54b24f5...), which
-// doesn't hit the Scudo abort the Maven 2.1.0-39 native hits when a torrent
-// with files on disk is added again (A/B tested on a phone, 2026-11-01).
-// Its pinned source + rebuild recipe live in native/libtorrent4j-arm64-c2/.
-//   -Peditotsu.libtorrentArm64=maven             use the Maven artifact (A/B)
-//   -Peditotsu.libtorrentArm64Jar=/abs/path.jar  another jar; provenance.json and
-//                                                verify_artifact.py must sit next to it
-// Every jar build runs the verifier in preBuild and fails unless the jar matches
-// its recorded SHA-256, ELF build id and DT_NEEDED.
-val libtorrentArm64UseMaven = providers.gradleProperty("editotsu.libtorrentArm64").orNull == "maven"
-val libtorrentArm64JarOverride: File? = providers.gradleProperty("editotsu.libtorrentArm64Jar")
-    .orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { file(it) }
-val libtorrentArm64Jar: File? = when {
-    libtorrentArm64UseMaven -> null
-    libtorrentArm64JarOverride != null -> libtorrentArm64JarOverride
-    else -> file("libs/libtorrent4j-android-arm64-2.1.0-39-cp1.5b-c2.jar")
-}
-if (libtorrentArm64Jar != null) {
-    val inRepo = libtorrentArm64JarOverride == null
-    val manifest = if (inRepo) rootProject.file("native/libtorrent4j-arm64-c2/provenance.json")
-        else File(libtorrentArm64Jar.parentFile, "provenance.json")
-    val verifier = if (inRepo) rootProject.file("native/libtorrent4j-arm64-c2/verify_artifact.py")
-        else File(libtorrentArm64Jar.parentFile, "verify_artifact.py")
-    require(libtorrentArm64Jar.isFile) { "arm64 libtorrent4j jar missing: $libtorrentArm64Jar" }
-    require(manifest.isFile && verifier.isFile) {
-        "arm64 libtorrent4j jar needs provenance.json and verify_artifact.py: $manifest, $verifier"
-    }
-    val verifyLibtorrentArm64 by tasks.registering(Exec::class) {
-        group = "verification"
-        description = "Fails unless the arm64 libtorrent4j jar matches its provenance."
-        inputs.file(libtorrentArm64Jar)
-        inputs.file(manifest)
-        inputs.file(verifier)
-        commandLine(
-            "python3", "-I", verifier.absolutePath,
-            "--manifest", manifest.absolutePath,
-            "--jar", libtorrentArm64Jar.absolutePath
-        )
-    }
-    tasks.configureEach {
-        if (name == "preBuild") dependsOn(verifyLibtorrentArm64)
-    }
-}
-val libtorrentNativeLabel = libtorrentArm64Jar?.nameWithoutExtension ?: "maven"
 
 // libmpv: Maven mpv-android-lib, with its arm64 libmpv.so replaced by the build in
 // native/libmpv-vulkan/lib (same sources plus the libplacebo Vulkan backend, needed for
@@ -186,9 +139,6 @@ android {
         buildConfigField("String", "MAL_CLIENT_ID", "\"${malClientId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "EDITOTSU_BUILD_ID", "\"\"")
         resValue("string", "app_build_label", "Tsubaky")
-        // Torrent bench hook (task 7 rig): off unless -Peditotsu.torrentBench=true.
-        buildConfigField("boolean", "TORRENT_BENCH", torrentBench.toString())
-        buildConfigField("String", "LIBTORRENT_ARM64", "\"$libtorrentNativeLabel\"")
         buildConfigField("boolean", "LIBMPV_VULKAN", (!libmpvUseMaven).toString())
         buildConfigField("String", "LIBMPV", "\"$libmpvLabel\"")
     }
@@ -458,7 +408,6 @@ dependencies {
     implementation(libs.readium.adapter.pdfium.navigator)
     implementation(libs.image.decoder)
     implementation(libs.dialogs)
-    implementation(libs.charts)
 
     implementation(libs.bundles.markwon)
     implementation(libs.bundles.groupie)
@@ -470,17 +419,6 @@ dependencies {
     implementation(libs.libarchive)
     implementation(libs.xmlutil.core)
     implementation(libs.xmlutil.serialization)
-
-    // libtorrent
-    implementation(libs.libtorrent4j)
-    implementation(libs.libtorrent4j.android.arm)
-    if (libtorrentArm64Jar != null) {
-        implementation(files(libtorrentArm64Jar))
-    } else {
-        implementation(libs.libtorrent4j.android.arm64)
-    }
-    implementation(libs.libtorrent4j.android.x86)
-    implementation(libs.libtorrent4j.android.x86.x64)
 
     testImplementation(libs.junit)
     // Screenshot tests: Robolectric (NATIVE graphics) + Roborazzi. Test classpath only.
