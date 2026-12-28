@@ -3,6 +3,7 @@ package ani.dantotsu.settings
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Bundle
+import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -10,7 +11,9 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.paging.CombinedLoadStates
+import androidx.paging.LoadState
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.databinding.FragmentExtensionsBinding
 import ani.dantotsu.media.MediaType
 import ani.dantotsu.settings.paging.MangaExtensionAdapter
@@ -31,6 +34,7 @@ class MangaExtensionsFragment : Fragment(),
     private val binding get() = _binding!!
 
     private var searchQuery = ""
+    private var pendingScrollState: Parcelable? = null
     private val loadStateListener: (CombinedLoadStates) -> Unit = { states ->
         _binding?.let {
             ExtensionEmptyState.onLoadStates(
@@ -40,6 +44,15 @@ class MangaExtensionsFragment : Fragment(),
                 ),
                 states, adapter.itemCount, MediaType.MANGA, searchQuery
             )
+            if (states.refresh is LoadState.NotLoading && adapter.itemCount > 0) {
+                val savedState = pendingScrollState
+                if (savedState != null) {
+                    pendingScrollState = null
+                    it.allExtensionsRecyclerView.post {
+                        _binding?.allExtensionsRecyclerView?.layoutManager?.onRestoreInstanceState(savedState)
+                    }
+                }
+            }
         }
     }
 
@@ -62,6 +75,7 @@ class MangaExtensionsFragment : Fragment(),
         _binding = FragmentExtensionsBinding.inflate(inflater, container, false)
 
         binding.allExtensionsRecyclerView.isNestedScrollingEnabled = false
+        adapter.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
         binding.allExtensionsRecyclerView.adapter = adapter
         binding.allExtensionsRecyclerView.layoutManager = SafeLinearLayoutManager(context)
         binding.allExtensionsRecyclerView.addItemDecoration(ExtensionCardDecoration())
@@ -108,6 +122,7 @@ class MangaExtensionsFragment : Fragment(),
                     },
                     {
                         adapter.clearInstalling(pkg.pkgName, pkg.repository)
+                        pendingScrollState = _binding?.allExtensionsRecyclerView?.layoutManager?.onSaveInstanceState()
                         installerSteps.onComplete { viewModel.invalidatePager() }
                     }
                 )

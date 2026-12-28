@@ -3,6 +3,7 @@ package ani.dantotsu.settings
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Bundle
+import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -11,7 +12,9 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.paging.CombinedLoadStates
+import androidx.paging.LoadState
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.R
 import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
 import ani.dantotsu.databinding.FragmentNovelExtensionsBinding
@@ -37,6 +40,7 @@ class NovelExtensionsFragment : Fragment(),
     private val binding get() = _binding!!
 
     private var searchQuery = ""
+    private var pendingScrollState: Parcelable? = null
     private val loadStateListener: (CombinedLoadStates) -> Unit = { states ->
         _binding?.let {
             ExtensionEmptyState.onLoadStates(
@@ -46,6 +50,15 @@ class NovelExtensionsFragment : Fragment(),
                 ),
                 states, adapter.itemCount, MediaType.NOVEL, searchQuery
             )
+            if (states.refresh is LoadState.NotLoading && adapter.itemCount > 0) {
+                val savedState = pendingScrollState
+                if (savedState != null) {
+                    pendingScrollState = null
+                    it.allNovelExtensionsRecyclerView.post {
+                        _binding?.allNovelExtensionsRecyclerView?.layoutManager?.onRestoreInstanceState(savedState)
+                    }
+                }
+            }
         }
     }
 
@@ -67,6 +80,7 @@ class NovelExtensionsFragment : Fragment(),
         _binding = FragmentNovelExtensionsBinding.inflate(inflater, container, false)
 
         binding.allNovelExtensionsRecyclerView.isNestedScrollingEnabled = false
+        adapter.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
         binding.allNovelExtensionsRecyclerView.adapter = adapter
         binding.allNovelExtensionsRecyclerView.layoutManager = SafeLinearLayoutManager(context)
         binding.allNovelExtensionsRecyclerView.addItemDecoration(ExtensionCardDecoration())
@@ -114,6 +128,7 @@ class NovelExtensionsFragment : Fragment(),
                         val success = novelExtensionManager.installLnReaderPlugin(plugin)
                         adapter.clearInstalling(pkg.pkgName, pkg.repository)
                         if (success) {
+                            pendingScrollState = _binding?.allNovelExtensionsRecyclerView?.layoutManager?.onSaveInstanceState()
                             viewModel.invalidatePager()
                             snackString("Extension installed")
                         } else {
@@ -137,6 +152,7 @@ class NovelExtensionsFragment : Fragment(),
                     {
                         installerSteps.onComplete {
                             adapter.clearInstalling(pkg.pkgName, pkg.repository)
+                            pendingScrollState = _binding?.allNovelExtensionsRecyclerView?.layoutManager?.onSaveInstanceState()
                             novelExtensionManager.danNovelManager.refreshInstalledExtensions()
                             viewModel.invalidatePager()
                         }

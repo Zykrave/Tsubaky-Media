@@ -215,23 +215,14 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
                 Anilist.userid ?: PrefManager.getNullableVal<String>(PrefName.AnilistUserId, null)?.toIntOrNull()
             val isDeveloper = SpecialUsers.isDeveloper(currentUserId)
 
-            if (isDeveloper) {
-                settingDonateDesc.visibility = View.GONE
-                settingSponsoredContainer.visibility = View.GONE
-                settingBuyMeCoffee.visibility = View.GONE
-            } else {
-                settingBuyMeCoffee.setOnClickListener {
-                    lifecycleScope.launch {
-                        it.pop()
-                    }
-                    openLinkInBrowser(getString(R.string.coffee))
-                }
+            settingBuyMeCoffee.setOnClickListener {
                 lifecycleScope.launch {
-                    settingBuyMeCoffee.pop()
+                    it.pop()
                 }
+                openLinkInBrowser(getString(R.string.coffee))
             }
-            settingFeedback.setOnClickListener {
-                FeedbackHelper.openFeedback(this@SettingsActivity)
+            lifecycleScope.launch {
+                settingBuyMeCoffee.pop()
             }
 
             settingsDiscord.setOnClickListener {

@@ -2418,4 +2418,6 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="downloads_batch_delete_episodes_message">Delete %1$d downloaded episode(s) from %2$s?</string>
     <string name="disable_all_manga">Turn off all manga stuff</string>
     <string name="disable_all_manga_desc">Hide manga tabs, search results, carousels, and disable manga settings</string>
+    <string name="play_button_start_landscape">Open Play button in landscape</string>
+    <string name="play_button_start_landscape_desc">Launch Continue Watching Play button sideways in landscape mode</string>
 </resources>

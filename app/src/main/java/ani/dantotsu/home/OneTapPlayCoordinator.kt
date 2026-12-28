@@ -102,7 +102,10 @@ class OneTapPlayCoordinator(
                         PlayerActivity.initialized = true
                         activity.startActivity(
                             Intent(activity, PlayerActivity::class.java)
-                                .putExtra(PlayerActivity.EXTRA_START_LANDSCAPE, true)
+                                .putExtra(
+                                    PlayerActivity.EXTRA_START_LANDSCAPE,
+                                    PrefManager.getVal<Boolean>(PrefName.PlayButtonStartLandscape),
+                                )
                         )
                     }
                     is ResolveOutcome.Fallback -> {
