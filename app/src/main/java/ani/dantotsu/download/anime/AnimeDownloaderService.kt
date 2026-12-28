@@ -816,15 +816,15 @@ class AnimeDownloaderService : Service() {
                 ) ?: throw Exception("Failed to create output directory")
 
                 val extension = ffExtension.getFileExtension()
-                outputDir.findFile("${task.getTaskName().findValidName()}.${extension.first}")
-                    ?.delete()
+                val safeOutputName = "${task.getTaskName().findValidName()}.${extension.first}"
+                outputDir.findFile(safeOutputName)?.delete()
 
                 val outputFile =
                     outputDir.createFile(
                         extension.second,
-                        "${task.getTaskName()}.${extension.first}"
+                        safeOutputName
                     )
-                        ?: throw Exception("Failed to create output file")
+                        ?: throw Exception("Failed to create output file: $safeOutputName")
 
                 val percent = java.util.concurrent.atomic.AtomicInteger(0)
                 val lastPublishedPercent = java.util.concurrent.atomic.AtomicInteger(-1)
@@ -911,22 +911,21 @@ class AnimeDownloaderService : Service() {
                 // Wait for completion; UI progress only on percent change via statCallback
                 while (!task.cancelled && ffExtension.getState(ffTask) != "COMPLETED") {
                     if (ffExtension.getState(ffTask) == "FAILED") {
-                        Logger.log("Download failed")
-                        builder.setContentText(
-                            "${
-                                getTaskName(
-                                    task.title,
-                                    task.episode
-                                )
-                            } Download failed"
-                        )
+                        val rawReason = ffExtension.getStackTrace(ffTask)?.trim().orEmpty()
+                        val shortReason = rawReason.take(180)
+                        val failureLabel = if (shortReason.isNotBlank()) {
+                            "${getTaskName(task.title, task.episode)} Download failed: $shortReason"
+                        } else {
+                            "${getTaskName(task.title, task.episode)} Download failed"
+                        }
+                        Logger.log("Download failed (${getTaskName(task.title, task.episode)}): ${rawReason.ifBlank { "no stack trace" }}")
+                        builder.setContentText(failureLabel)
                         if (notifi) {
                             withContext(Dispatchers.Main) {
                                 notificationManager.notify(NOTIFICATION_ID, builder.build())
                             }
                         }
-                        toast("${getTaskName(task.title, task.episode)} Download failed")
-                        Logger.log("Download failed: ${ffExtension.getStackTrace(ffTask)}")
+                        toast(failureLabel)
                         val dl = ffExtension.getDownloadedBytes(ffTask).takeIf { it >= 0L }
                         val tot = ffExtension.getEstimatedTotalBytes(ffTask).takeIf { it > 0L }
                         AnimeQueueStore.updateStatus(
@@ -942,12 +941,13 @@ class AnimeDownloaderService : Service() {
                                         " ${getTaskName(task.title, task.episode)}" +
                                         " host: ${urlHostForReport(task.video.file.url)}" +
                                         " title: ${task.title}" +
-                                        " episode: ${task.episode}"
+                                        " episode: ${task.episode}" +
+                                        " reason: ${rawReason.take(500)}"
                             )
                         )
                         currentTasks.removeAll { it.getTaskName() == task.getTaskName() }
                         broadcastDownloadFailed(task.episode, task.sourceMedia?.id)
-                        break
+                        return@withContext
                     }
                     kotlinx.coroutines.delay(300.milliseconds)
                 }
@@ -960,21 +960,21 @@ class AnimeDownloaderService : Service() {
                 if (ffExtension.getState(ffTask) == "COMPLETED") {
                     if (task.cancelled) return@withContext
                     if (ffExtension.hadError(ffTask)) {
-                        Logger.log("Download failed")
-                        builder.setContentText(
-                            "${
-                                getTaskName(
-                                    task.title,
-                                    task.episode
-                                )
-                            } Download failed"
-                        )
+                        val rawReason = ffExtension.getStackTrace(ffTask)?.trim().orEmpty()
+                        val shortReason = rawReason.take(180)
+                        val failureLabel = if (shortReason.isNotBlank()) {
+                            "${getTaskName(task.title, task.episode)} Download failed: $shortReason"
+                        } else {
+                            "${getTaskName(task.title, task.episode)} Download failed"
+                        }
+                        Logger.log("Download completed with error (${getTaskName(task.title, task.episode)}): ${rawReason.ifBlank { "no stack trace" }}")
+                        builder.setContentText(failureLabel)
                         if (notifi) {
                             withContext(Dispatchers.Main) {
                                 notificationManager.notify(NOTIFICATION_ID, builder.build())
                             }
                         }
-                        snackString("${getTaskName(task.title, task.episode)} Download failed")
+                        snackString(failureLabel)
                         downloadsManager.removeDownload(
                             DownloadedType(
                                 task.title,
@@ -989,7 +989,8 @@ class AnimeDownloaderService : Service() {
                                         " ${getTaskName(task.title, task.episode)}" +
                                         " host: ${urlHostForReport(task.video.file.url)}" +
                                         " title: ${task.title}" +
-                                        " episode: ${task.episode}"
+                                        " episode: ${task.episode}" +
+                                        " reason: ${rawReason.take(500)}"
                             )
                         )
                         currentTasks.removeAll { it.getTaskName() == task.getTaskName() }

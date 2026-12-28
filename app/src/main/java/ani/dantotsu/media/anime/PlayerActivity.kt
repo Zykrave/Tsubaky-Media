@@ -844,7 +844,12 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
                 })
                 dialog.findViewById<TextView>(R.id.seekbar_title).text = getString(R.string.skip_time)
                 dialog.findViewById<TextView>(R.id.seekbar_value).text = skipTime.toString()
-                dialog.window?.decorView?.systemUiVisibility = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                dialog.window?.let { win ->
+                    WindowCompat.getInsetsController(win, win.decorView).apply {
+                        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        hide(WindowInsetsCompat.Type.navigationBars())
+                    }
+                }
                 dialog.show()
                 true
             }
@@ -2413,6 +2418,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         }
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
     override fun onPictureInPictureUiStateChanged(pipState: android.app.PictureInPictureUiState) {
         super.onPictureInPictureUiStateChanged(pipState)
         if (Build.VERSION.SDK_INT >= 35) { // Android 15+ (VanillaIceCream)
@@ -2452,8 +2458,11 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             portraitTopInset = sysBars.top
             val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             if (!isLandscape) {
-                binding.playerContainer.updateLayoutParams<LinearLayout.LayoutParams> {
-                    topMargin = portraitTopInset
+                val lp = binding.playerContainer.layoutParams as? LinearLayout.LayoutParams
+                if (lp != null && lp.topMargin != portraitTopInset) {
+                    binding.playerContainer.updateLayoutParams<LinearLayout.LayoutParams> {
+                        topMargin = portraitTopInset
+                    }
                 }
             }
             binding.portraitContentContainer.setPadding(
