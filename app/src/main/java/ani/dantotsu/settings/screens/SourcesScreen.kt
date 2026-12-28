@@ -48,7 +48,6 @@ object SourcesScreen : SettingsScreen("sources", R.string.settings_sources, R.dr
     override fun sections() = listOf(
         Section(R.string.settings_section_extensions, listOf(
             repoRow(MediaType.ANIME, R.string.anime_add_repository, R.string.anime_add_repository_desc),
-            repoRow(MediaType.MANGA, R.string.manga_add_repository, R.string.manga_add_repository_desc),
             repoRow(MediaType.NOVEL, R.string.novel_add_repository, R.string.novel_add_repository_desc),
             switchRow(PrefName.SkipExtensionIcons, R.string.skip_loading_extension_icons,
                 R.string.skip_loading_extension_icons_desc, R.drawable.ic_round_no_icon_24),
@@ -110,8 +109,14 @@ object SourcesScreen : SettingsScreen("sources", R.string.settings_sources, R.dr
         list.visibility = if (list.childCount > 0) android.view.View.VISIBLE else android.view.View.GONE
     }
 
-    private fun repoRow(type: MediaType, title: Int, summary: Int): Row = actionRow(
+    internal fun repoRow(
+        type: MediaType,
+        title: Int,
+        summary: Int,
+        enabled: () -> Boolean = { true },
+    ): Row = actionRow(
         id = repoPref(type).name, title = title, summary = summary, icon = R.drawable.ic_github,
+        enabled = enabled,
         keys = listOf(repoPref(type)),
         extra = { _, list -> showRepos(list, type) },
         onClick = { host, row ->

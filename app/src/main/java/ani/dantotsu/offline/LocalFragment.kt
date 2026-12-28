@@ -179,6 +179,11 @@ class LocalFragment : Fragment(), OfflineAnimeSearchListener, ani.dantotsu.other
         }
 
         // M3 Anime / Manga / Novel segmented toggle
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        if (mangaDisabled && currentMode == LocalMediaType.MANGA) {
+            currentMode = LocalMediaType.ANIME
+        }
+        binding.offlineTypeManga.isVisible = !mangaDisabled
         binding.offlineTypeToggle.isVisible = true
         binding.offlineTypeToggle.check(
             when (currentMode) {

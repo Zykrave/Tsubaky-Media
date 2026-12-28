@@ -180,7 +180,8 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                 if (playIntro) binding.homeUserDataContainer.layoutAnimation =
                     LayoutAnimationController(setSlideUp(), 0.25f)
                 binding.homeAnimeList.visibility = View.VISIBLE
-                binding.homeMangaList.visibility = View.VISIBLE
+                binding.homeMangaList.visibility =
+                    if (PrefManager.getVal<Boolean>(PrefName.DisableAllManga)) View.GONE else View.VISIBLE
                 binding.homeListContainer.growDp = 6f
                 if (playIntro) binding.homeListContainer.layoutAnimation =
                     LayoutAnimationController(setSlideIn(), 0.25f)
@@ -325,6 +326,14 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         // queried, so showing its container would leave a skeleton that never loads.
         val layoutRows = homeRows(binding).map { it.container }
         fun rowEnabled(container: View): Boolean {
+            if (PrefManager.getVal<Boolean>(PrefName.DisableAllManga) && (
+                    container == binding.homeContinueReadingContainer ||
+                        container == binding.homeFavMangaContainer ||
+                        container == binding.homePlannedMangaContainer
+                    )
+            ) {
+                return false
+            }
             val i = layoutRows.indexOf(container)
             if (i < 0) return true
             val visibility = HomeLayoutDefaults.normalizeVisibility(
@@ -746,7 +755,9 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                     binding.homeFavAnimeContainer.visibility =
                         if (homeLayoutShow.getOrElse(HomeLayoutDefaults.FAV_ANIME) { false }) View.VISIBLE else View.GONE
                     binding.homeFavMangaContainer.visibility =
-                        if (homeLayoutShow.getOrElse(HomeLayoutDefaults.FAV_MANGA) { false }) View.VISIBLE else View.GONE
+                        if (!PrefManager.getVal<Boolean>(PrefName.DisableAllManga) &&
+                            homeLayoutShow.getOrElse(HomeLayoutDefaults.FAV_MANGA) { false }
+                        ) View.VISIBLE else View.GONE
                     val storiesVis = storiesVisibility(
                         model.getUserStatus().value,
                         homeLayoutShow.getOrElse(HomeLayoutDefaults.SOCIAL_FEEDS) { true },

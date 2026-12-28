@@ -454,6 +454,11 @@ class DownloadQueueActivity : AppCompatActivity() {
     }
 
     private fun setupTypeToggle() {
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        if (mangaDisabled && selectedType == MediaType.MANGA) {
+            selectedType = MediaType.ANIME
+        }
+        binding.downloadsTypeManga.isVisible = !mangaDisabled
         val checkedId = when (selectedType) {
             MediaType.ANIME -> R.id.downloadsTypeAnime
             MediaType.MANGA -> R.id.downloadsTypeManga

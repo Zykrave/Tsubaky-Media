@@ -108,7 +108,9 @@ class SearchFragment : Fragment(), SearchHost {
     private fun searchCategoriesMask(): Int {
         var mask = 0
         if (PrefManager.getVal(PrefName.SearchIncludeAnime)) mask = mask or 1
-        if (PrefManager.getVal(PrefName.SearchIncludeManga)) mask = mask or 2
+        if (PrefManager.getVal<Boolean>(PrefName.SearchIncludeManga) && !PrefManager.getVal<Boolean>(PrefName.DisableAllManga)) {
+            mask = mask or 2
+        }
         if (PrefManager.getVal(PrefName.SearchIncludeCharacters)) mask = mask or 4
         if (PrefManager.getVal(PrefName.SearchIncludeStaff)) mask = mask or 8
         if (PrefManager.getVal(PrefName.SearchIncludeStudios)) mask = mask or 16

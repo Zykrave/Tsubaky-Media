@@ -70,7 +70,7 @@ class MixedSearchAdapter(
     fun submit(results: MixedSearchResults?) {
         val flags = CategoryFlags(
             anime = PrefManager.getVal(PrefName.SearchIncludeAnime),
-            manga = PrefManager.getVal(PrefName.SearchIncludeManga),
+            manga = PrefManager.getVal<Boolean>(PrefName.SearchIncludeManga) && !PrefManager.getVal<Boolean>(PrefName.DisableAllManga),
             characters = PrefManager.getVal(PrefName.SearchIncludeCharacters),
             staff = PrefManager.getVal(PrefName.SearchIncludeStaff),
             studios = PrefManager.getVal(PrefName.SearchIncludeStudios),

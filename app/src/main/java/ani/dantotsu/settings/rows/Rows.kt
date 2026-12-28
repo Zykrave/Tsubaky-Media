@@ -307,10 +307,11 @@ fun segmentedRow(
     options: List<Segment>,
     advanced: Boolean = false,
     visible: () -> Boolean = { true },
+    enabled: () -> Boolean = { true },
     keywords: List<Int> = emptyList(),
     onChange: (SettingsHost, Int) -> Unit = { _, _ -> },
 ) = Row(
-    id = key.name, title = title, icon = icon, advanced = advanced, visible = visible,
+    id = key.name, title = title, icon = icon, advanced = advanced, visible = visible, enabled = enabled,
     keywords = keywords, keys = listOf(key),
     kind = Kind.Segmented(
         options = options,

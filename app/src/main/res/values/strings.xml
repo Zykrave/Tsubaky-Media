@@ -1822,7 +1822,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="settings_player">Player</string>
     <string name="settings_player_desc">Playback, subtitles, skip, gestures, upscaler</string>
     <string name="settings_reading">Reading</string>
-    <string name="settings_reading_desc">Manga and novel reader</string>
+    <string name="settings_reading_desc">Manga, novel reader, sources, and downloads</string>
     <string name="settings_sources">Sources</string>
     <string name="settings_sources_desc">Extensions, repositories, network</string>
     <string name="settings_tracking">Accounts &amp; tracking</string>
@@ -2416,4 +2416,6 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="downloads_wifi_only_chip">Wi-Fi only</string>
     <string name="downloads_batch_delete_titles_message">Delete %1$d downloaded item(s)?</string>
     <string name="downloads_batch_delete_episodes_message">Delete %1$d downloaded episode(s) from %2$s?</string>
+    <string name="disable_all_manga">Turn off all manga stuff</string>
+    <string name="disable_all_manga_desc">Hide manga tabs, search results, carousels, and disable manga settings</string>
 </resources>

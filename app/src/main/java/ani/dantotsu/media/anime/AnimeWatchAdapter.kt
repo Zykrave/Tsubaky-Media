@@ -592,10 +592,44 @@ class AnimeWatchAdapter(
         }
     }
 
+    private fun findDefaultSeason(options: List<String>): String? {
+        if (options.isEmpty()) return null
+        val candidateTitles = listOfNotNull(
+            media.userPreferredName,
+            media.nameRomaji,
+            media.name,
+        ).filter { it.isNotBlank() }
+
+        val mediaSeason = candidateTitles.firstNotNullOfOrNull {
+            MediaNameAdapter.findSeasonNumber(it)
+        }
+        if (mediaSeason != null) {
+            options.firstOrNull { MediaNameAdapter.findSeasonNumber(it) == mediaSeason }
+                ?.let { return it }
+        }
+
+        val normalizedTitles = candidateTitles.map { it.trim().lowercase() }
+        options.firstOrNull { option ->
+            val normalizedOption = option.trim().lowercase()
+            normalizedOption.isNotEmpty() && normalizedTitles.any { title ->
+                title == normalizedOption ||
+                    title.contains(normalizedOption) ||
+                    normalizedOption.contains(title)
+            }
+        }?.let { return it }
+
+        return options.firstOrNull()
+    }
+
     fun updateScanlatorDropdown() {
         val binding = _binding ?: return
-        if (options.size > 1 && media.selected?.scanlators == null && hiddenScanlators.isEmpty()) {
-            options.firstOrNull()?.let { defaultSeason ->
+        val savedScanlators = media.selected?.scanlators
+        val noValidOverlap = savedScanlators != null &&
+            savedScanlators.isNotEmpty() &&
+            savedScanlators.none { it in options }
+        if (options.size > 1 && ((savedScanlators == null && hiddenScanlators.isEmpty()) || noValidOverlap)) {
+            hiddenScanlators.clear()
+            findDefaultSeason(options)?.let { defaultSeason ->
                 hiddenScanlators.addAll(options.filter { it != defaultSeason })
             }
         }
