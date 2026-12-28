@@ -519,37 +519,49 @@ class PlayerGestureManager(
         }
     }
 
+    private val extraDimOverlay: View? by lazy { playerView.findViewById(R.id.extraDimOverlay) }
+    private var lastDimAlphaInt: Int = -1
+
+    private fun updateDimOverlay(dimAlpha: Float, dimVisible: Boolean) {
+        val overlay = extraDimOverlay ?: return
+        val alphaInt = if (dimVisible) (dimAlpha.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255) else 0
+        if (overlay.alpha != 1f) overlay.alpha = 1f
+        if (alphaInt != lastDimAlphaInt) {
+            lastDimAlphaInt = alphaInt
+            overlay.setBackgroundColor(android.graphics.Color.argb(alphaInt, 0, 0, 0))
+        }
+        val targetVis = if (alphaInt > 0) View.VISIBLE else View.GONE
+        if (overlay.visibility != targetVis) overlay.visibility = targetVis
+    }
+
     private fun applyBrightnessLevel(value: Float) {
         val extraDimEnabled = PrefManager.getVal<Boolean>(PrefName.ExtraDimEnabled)
         val result = ExtraDimBrightness.compute(value, extraDimEnabled)
         val lp = activity.window.attributes
-        lp.screenBrightness = result.screenBrightness
-        activity.window.attributes = lp
-        playerView.findViewById<View>(R.id.extraDimOverlay)?.let { overlay ->
-            overlay.alpha = result.dimAlpha
-            overlay.visibility = if (result.dimVisible) View.VISIBLE else View.GONE
+        val next = result.screenBrightness
+        if (kotlin.math.abs(lp.screenBrightness - next) > 0.002f) {
+            lp.screenBrightness = next
+            activity.window.attributes = lp
         }
+        updateDimOverlay(result.dimAlpha, result.dimVisible)
     }
 
     fun syncExtraDimPreference() {
         val extraDimEnabled = PrefManager.getVal<Boolean>(PrefName.ExtraDimEnabled)
         if (!extraDimEnabled) {
-            playerView.findViewById<View>(R.id.extraDimOverlay)?.let { overlay ->
-                overlay.alpha = 0f
-                overlay.visibility = View.GONE
-            }
+            updateDimOverlay(0f, false)
         }
         applyBrightnessLevel(exoBrightness.value)
     }
 
     /** Hides Extra Dim overlay and restores system default window brightness (e.g., PiP / exit). */
     fun clearExtraDim() {
-        playerView.findViewById<View>(R.id.extraDimOverlay)?.let { overlay ->
-            overlay.alpha = 0f
-            overlay.visibility = View.GONE
-        }
+        updateDimOverlay(0f, false)
         val lp = activity.window.attributes
-        lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        activity.window.attributes = lp
+        val defaultBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        if (lp.screenBrightness != defaultBrightness) {
+            lp.screenBrightness = defaultBrightness
+            activity.window.attributes = lp
+        }
     }
 }

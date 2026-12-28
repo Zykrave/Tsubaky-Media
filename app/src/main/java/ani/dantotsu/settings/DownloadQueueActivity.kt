@@ -53,7 +53,15 @@ import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaDetailsActivity
 import ani.dantotsu.media.MediaNameAdapter
 import ani.dantotsu.media.MediaType
+import ani.dantotsu.media.anime.Episode
+import ani.dantotsu.media.anime.PlayerActivity
 import ani.dantotsu.media.anime.player.EpisodeResumeKeys
+import ani.dantotsu.parsers.OfflineVideoExtractor
+import ani.dantotsu.parsers.Subtitle
+import ani.dantotsu.parsers.SubtitleType
+import ani.dantotsu.parsers.Video
+import ani.dantotsu.parsers.VideoServer
+import ani.dantotsu.parsers.VideoType
 import ani.dantotsu.navBarHeight
 import ani.dantotsu.others.sharedAxisDirection
 import ani.dantotsu.others.sharedAxisX
@@ -245,6 +253,7 @@ class DownloadQueueActivity : AppCompatActivity() {
         // Last known sizes and covers stay on screen until the new measurement replaces them.
         updateDeviceStorage()
         measureAllDownloadedMedia()
+        if (browsingAnimeTitle != null) refreshUI()
         startUpdating()
     }
 
@@ -809,6 +818,8 @@ class DownloadQueueActivity : AppCompatActivity() {
             val sizeKey = "${title.findValidName()}|${ep.findValidName()}"
             var progressPercent: Int? = null
             var watched = false
+            val rawEpTitle = media?.anime?.episodes?.get(ep)?.title?.trim()
+                ?.takeIf { it.isNotBlank() && it != "null" && it != ep }
             if (media != null) {
                 val alias = EpisodeResumeKeys.compatibleAlias(ep, episodeKeys)
                 val posMs = PrefManager.getCustomVal("${media.id}_$ep", 0L).let { primary ->
@@ -823,13 +834,16 @@ class DownloadQueueActivity : AppCompatActivity() {
                     progressPercent = ((posMs * 100L) / maxMs).toInt().coerceIn(0, 100)
                 }
                 val epNum = MediaNameAdapter.findEpisodeNumber(ep) ?: ep.toFloatOrNull()
-                if (media.userProgress != null && epNum != null && epNum <= media.userProgress!!.toFloat()) {
+                if ((progressPercent != null && progressPercent >= 90) ||
+                    (media.userProgress != null && epNum != null && epNum <= media.userProgress!!.toFloat())
+                ) {
                     watched = true
                 }
             }
             DownloadsListItem.DownloadedEpisodeItem(
                 title = title,
                 episode = ep,
+                episodeTitle = rawEpTitle,
                 sizeBytes = episodeSizeCache[sizeKey],
                 progressPercent = progressPercent,
                 watched = watched,
@@ -936,27 +950,115 @@ class DownloadQueueActivity : AppCompatActivity() {
         refreshUI()
     }
 
+    private fun resolveLocalVideoFile(directory: DocumentFile?): DocumentFile? {
+        val files = directory?.listFiles().orEmpty()
+        return files.firstOrNull {
+            it.isFile &&
+                !it.name.orEmpty().contains("subtitle", ignoreCase = true) &&
+                !it.name.orEmpty().startsWith(".") &&
+                (it.name?.endsWith(".mp4", ignoreCase = true) == true ||
+                    it.name?.endsWith(".mkv", ignoreCase = true) == true ||
+                    it.name?.endsWith(".webm", ignoreCase = true) == true ||
+                    it.name?.endsWith(".ts", ignoreCase = true) == true ||
+                    it.type?.startsWith("video/") == true)
+        } ?: files.firstOrNull {
+            it.isFile &&
+                !it.name.orEmpty().contains("subtitle", ignoreCase = true) &&
+                !it.name.orEmpty().startsWith(".") &&
+                it.name != "media.json"
+        }
+    }
+
+    private fun resolveLocalSubtitles(directory: DocumentFile?): List<Subtitle> {
+        return directory?.listFiles().orEmpty()
+            .filter { it.isFile && it.name.orEmpty().contains("subtitle", ignoreCase = true) }
+            .map { file ->
+                val lower = file.name.orEmpty().lowercase()
+                val subType = when {
+                    lower.endsWith("ass") -> SubtitleType.ASS
+                    lower.endsWith("vtt") -> SubtitleType.VTT
+                    else -> SubtitleType.SRT
+                }
+                Subtitle("Downloaded Subtitle", file.uri.toString(), subType)
+            }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun playDownloadedEpisode(title: String, episode: String) {
         val downloadsManager = Injekt.get<DownloadsManager>()
-        val entry = downloadsManager.animeDownloadedTypes.firstOrNull {
-            (it.titleName == title || it.titleName.compareName(title)) && it.chapterName == episode
-        }
-        if (entry == null) {
+        val matchingEntries = downloadsManager.animeDownloadedTypes
+            .filter { it.titleName == title || it.titleName.compareName(title) }
+            .sortedBy { MediaNameAdapter.findEpisodeNumber(it.chapterName) ?: Float.MAX_VALUE }
+        val clickedEntry = matchingEntries.firstOrNull { it.chapterName == episode }
+        if (clickedEntry == null) {
             snackString(getString(R.string.error_loading_data, title))
             return
         }
+
         lifecycleScope.launch {
-            val mediaModel = browsingAnimeMedia ?: withContext(Dispatchers.IO) { loadDownloadedMedia(entry) }
-            if (mediaModel == null) {
+            val prepared = withContext(Dispatchers.IO) {
+                val mediaModel = browsingAnimeMedia ?: loadDownloadedMedia(clickedEntry) ?: return@withContext null
+                val existingEpisodes = mediaModel.anime?.episodes.orEmpty()
+                val offlineEpisodes = linkedMapOf<String, Episode>()
+                var clickedHasFile = false
+
+                for (entry in matchingEntries) {
+                    val epName = entry.chapterName
+                    val epDir = DownloadsManager.findSubDirectory(
+                        this@DownloadQueueActivity,
+                        MediaType.ANIME,
+                        entry.titleName,
+                        epName,
+                    )
+                    val videoFile = resolveLocalVideoFile(epDir) ?: continue
+                    if (epName == episode) clickedHasFile = true
+
+                    val serverName = AnimeDownloaderService.AnimeDownloadTask.getTaskName(entry.titleName, epName)
+                    val extractor = OfflineVideoExtractor(
+                        VideoServer(
+                            name = serverName,
+                            offline = true,
+                            extraData = mapOf("title" to entry.titleName, "episode" to epName),
+                        )
+                    ).apply {
+                        videos = listOf(Video(null, VideoType.CONTAINER, videoFile.uri.toString()))
+                        subtitles = resolveLocalSubtitles(epDir)
+                    }
+                    val existing = existingEpisodes[epName]
+                    offlineEpisodes[epName] = Episode(
+                        number = epName,
+                        link = serverName,
+                        title = existing?.title ?: epName,
+                        desc = existing?.desc,
+                        thumb = existing?.thumb,
+                        filler = existing?.filler ?: false,
+                        date = existing?.date,
+                        rating = existing?.rating,
+                        selectedExtractor = serverName,
+                        selectedVideo = 0,
+                        extractors = mutableListOf(extractor),
+                        allStreams = true,
+                        extra = mapOf("title" to entry.titleName, "episode" to epName),
+                        sEpisode = SEpisodeImpl(),
+                    )
+                }
+
+                if (!clickedHasFile || offlineEpisodes.isEmpty()) return@withContext null
+                mediaModel.anime?.episodes = offlineEpisodes
+                mediaModel.anime?.selectedEpisode = episode
+                mediaModel
+            }
+
+            if (isFinishing || isDestroyed) return@launch
+            if (prepared == null) {
                 snackString(getString(R.string.error_loading_data, title))
                 return@launch
             }
-            mediaModel.anime?.selectedEpisode = episode
-            MediaDetailsActivity.mediaSingleton = mediaModel
+            PlayerActivity.media = prepared
+            PlayerActivity.initialized = true
             ContextCompat.startActivity(
                 this@DownloadQueueActivity,
-                Intent(this@DownloadQueueActivity, MediaDetailsActivity::class.java)
-                    .putExtra("download", true),
+                Intent(this@DownloadQueueActivity, PlayerActivity::class.java),
                 null,
             )
         }
@@ -1320,6 +1422,7 @@ sealed class DownloadsListItem {
     data class DownloadedEpisodeItem(
         val title: String,
         val episode: String,
+        val episodeTitle: String?,
         val sizeBytes: Long?,
         val progressPercent: Int?,
         val watched: Boolean,
@@ -1536,7 +1639,12 @@ class DownloadsAdapter(
                     onLongPressEpisode(item.title, item.episode)
                     true
                 }
-                holder.binding.itemDownloadTitle.text = ctx.getString(R.string.downloads_episode_label, item.episode)
+                val baseLabel = ctx.getString(R.string.downloads_episode_label, item.episode)
+                holder.binding.itemDownloadTitle.text = if (!item.episodeTitle.isNullOrBlank()) {
+                    "$baseLabel · ${item.episodeTitle}"
+                } else {
+                    baseLabel
+                }
                 val sizeStr = item.sizeBytes?.let { SizeFormatter.formatBytes(it) }
                 holder.binding.itemDownloadSubtitle.text = listOfNotNull(
                     sizeStr,
