@@ -23,6 +23,8 @@ import ani.dantotsu.databinding.FragmentProfileBinding
 import ani.dantotsu.media.Author
 import ani.dantotsu.media.AuthorAdapter
 import ani.dantotsu.media.Character
+import ani.dantotsu.settings.saving.PrefManager
+import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.media.CharacterAdapter
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaAdaptor
@@ -80,7 +82,8 @@ class ProfileFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         user = arguments?.getSerializableCompat<Query.UserProfile>("user") as Query.UserProfile
         // favourites already in the view model (page rebuilt, activity recreated): no refetch and
         // no entrance animation over rows that were already on screen
-        firstShow = model.getAnimeFav().value == null || model.getMangaFav().value == null
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        firstShow = model.getAnimeFav().value == null || (!mangaDisabled && model.getMangaFav().value == null)
         if (firstShow) viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             model.setData(user.id)
         }
@@ -124,9 +127,14 @@ class ProfileFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         binding.statsEpisodesWatched.text = ChartBuilder.formatInt(user.statistics.anime.episodesWatched)
         binding.statsDaysWatched.text = ChartBuilder.formatDays(user.statistics.anime.minutesWatched)
         binding.statsAnimeMeanScore.text = ChartBuilder.formatScore(user.statistics.anime.meanScore)
-        binding.statsChaptersRead.text = ChartBuilder.formatInt(user.statistics.manga.chaptersRead)
-        binding.statsVolumeRead.text = ChartBuilder.formatInt(user.statistics.manga.volumesRead)
-        binding.statsMangaMeanScore.text = ChartBuilder.formatScore(user.statistics.manga.meanScore)
+        binding.statsChaptersRead.isVisible = !mangaDisabled
+        binding.statsVolumeRead.isVisible = !mangaDisabled
+        binding.statsMangaMeanScore.isVisible = !mangaDisabled
+        if (!mangaDisabled) {
+            binding.statsChaptersRead.text = ChartBuilder.formatInt(user.statistics.manga.chaptersRead)
+            binding.statsVolumeRead.text = ChartBuilder.formatInt(user.statistics.manga.volumesRead)
+            binding.statsMangaMeanScore.text = ChartBuilder.formatScore(user.statistics.manga.meanScore)
+        }
 
         val openStats = View.OnClickListener { activity.openStatsTab() }
         binding.profileStatsCard.setOnClickListener(openStats)
@@ -139,13 +147,16 @@ class ProfileFragment : Fragment(), ani.dantotsu.others.TabScrollable {
             binding.profileFavAnime
         )
 
-        initRecyclerView(
-            model.getMangaFav(),
-            binding.profileFavMangaContainer,
-            binding.profileFavMangaRecyclerView,
-            binding.profileFavMangaProgressBar,
-            binding.profileFavManga
-        )
+        binding.profileFavMangaContainer.isVisible = !mangaDisabled
+        if (!mangaDisabled) {
+            initRecyclerView(
+                model.getMangaFav(),
+                binding.profileFavMangaContainer,
+                binding.profileFavMangaRecyclerView,
+                binding.profileFavMangaProgressBar,
+                binding.profileFavManga
+            )
+        }
 
         favCharacter.clear()
         user.favourites?.characters?.nodes?.forEach { i ->

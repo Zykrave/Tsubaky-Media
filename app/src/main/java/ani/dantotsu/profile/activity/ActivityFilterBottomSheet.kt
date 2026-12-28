@@ -5,9 +5,12 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import ani.dantotsu.BottomSheetDialogFragment
 import ani.dantotsu.R
 import ani.dantotsu.databinding.BottomSheetActivityFilterBinding
+import ani.dantotsu.settings.saving.PrefManager
+import ani.dantotsu.settings.saving.PrefName
 
 class ActivityFilterBottomSheet : BottomSheetDialogFragment() {
 
@@ -29,6 +32,11 @@ class ActivityFilterBottomSheet : BottomSheetDialogFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        binding.filterMangaProgress.isVisible = !mangaDisabled
+        if (mangaDisabled && currentFilter == ActivityFilterType.MANGA_PROGRESS) {
+            currentFilter = ActivityFilterType.ALL
+        }
         binding.filterChipGroup.check(getChipId(currentFilter))
 
         binding.filterChipGroup.setOnCheckedStateChangeListener { _, checkedIds ->

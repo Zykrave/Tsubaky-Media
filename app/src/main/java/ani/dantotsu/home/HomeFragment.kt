@@ -316,7 +316,9 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         model.getListImages().observe(viewLifecycleOwner) {
             if (it.isNotEmpty()) {
                 binding.homeAnimeListImage.loadImage(it.getOrNull(0) ?: "https://bit.ly/31bsIHq")
-                binding.homeMangaListImage.loadImage(it.getOrNull(1) ?: "https://bit.ly/2ZGfcuG")
+                if (!PrefManager.getVal<Boolean>(PrefName.DisableAllManga)) {
+                    binding.homeMangaListImage.loadImage(it.getOrNull(1) ?: "https://bit.ly/2ZGfcuG")
+                }
             }
         }
 

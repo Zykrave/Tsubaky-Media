@@ -42,7 +42,9 @@ object SettingsIndex {
         val words = q.split(' ').filter { it.isNotBlank() }
         val root = context.getString(R.string.settings)
         return entries()
-            .filter { runCatching { it.row.visible() }.getOrDefault(false) }
+            .filter {
+                runCatching { it.row.visible() && it.row.enabled() }.getOrDefault(false)
+            }
             .mapNotNull { entry ->
                 val title = context.getString(entry.row.title)
                 val summary = entry.row.summary?.let(context::getString)

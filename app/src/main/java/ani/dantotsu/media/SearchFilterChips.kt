@@ -48,7 +48,10 @@ class SearchFilterChips(
                 addActiveFilterChips(it)
             }
         } else {
-            TYPES.keys.forEach(::typeChip)
+            val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+            TYPES.keys
+                .filter { !mangaDisabled || it != SearchType.MANGA }
+                .forEach(::typeChip)
         }
         transition.commit(toStart = !rowBuilt)
         rowBuilt = true

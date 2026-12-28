@@ -88,7 +88,12 @@ class StatsFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         activity = requireActivity() as ProfileActivity
         user = arguments?.getSerializableCompat<Query.UserProfile>("user") as Query.UserProfile
 
-        mediaType = MediaType.fromOrdinal(PrefManager.getVal(PrefName.StatsMediaType))
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        mediaType = if (mangaDisabled) {
+            MediaType.ANIME
+        } else {
+            MediaType.fromOrdinal(PrefManager.getVal(PrefName.StatsMediaType))
+        }
         statType = StatType.fromOrdinal(PrefManager.getVal(PrefName.StatsMetric))
 
         adapter = StatsAdapter()
@@ -112,7 +117,9 @@ class StatsFragment : Fragment(), ani.dantotsu.others.TabScrollable {
 
     private fun setupControls() {
         val b = binding
-        val initialSegmentId = if (mediaType == MediaType.ANIME) R.id.segmentAnime else R.id.segmentManga
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        b.segmentManga.isVisible = !mangaDisabled
+        val initialSegmentId = if (mediaType == MediaType.ANIME || mangaDisabled) R.id.segmentAnime else R.id.segmentManga
         b.mediaTypeGroup.check(initialSegmentId)
         listOf(b.segmentAnime, b.segmentManga).forEach { markSegment(it, null) }
 
@@ -306,8 +313,10 @@ class StatsFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         val isAnime = mediaType == MediaType.ANIME
         b.statsEmptyTitle.setText(if (isAnime) R.string.stats_empty_anime_title else R.string.stats_empty_manga_title)
         b.statsEmptyBody.setText(R.string.stats_empty_body)
-        b.statsEmptyAction.isVisible = hasOtherMediaStats
-        if (hasOtherMediaStats) {
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        val canSwitch = hasOtherMediaStats && !mangaDisabled
+        b.statsEmptyAction.isVisible = canSwitch
+        if (canSwitch) {
             b.statsEmptyAction.setText(if (isAnime) R.string.stats_switch_to_manga else R.string.stats_switch_to_anime)
             b.statsEmptyAction.setOnClickListener {
                 b.mediaTypeGroup.check(if (isAnime) R.id.segmentManga else R.id.segmentAnime)

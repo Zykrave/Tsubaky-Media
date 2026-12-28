@@ -21,6 +21,8 @@ import ani.dantotsu.settings.rows.SettingsHost
 import ani.dantotsu.settings.rows.SettingsScreen
 import ani.dantotsu.settings.rows.SettingsScreenActivity
 import ani.dantotsu.settings.rows.actionRow
+import ani.dantotsu.settings.saving.PrefManager
+import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.toast
 import ani.dantotsu.util.customAlertDialog
 import com.google.android.material.textfield.TextInputEditText
@@ -164,8 +166,14 @@ object AnilistScreen : SettingsScreen("anilist", R.string.anilist_settings, R.dr
         kind = Kind.Switch(get = get, set = { host, checked -> saveToAccount(host) { save(it, checked) } }),
     )
 
-    private fun customListsRow(id: String, title: Int, isAnime: Boolean) = actionRow(
+    private fun customListsRow(
+        id: String,
+        title: Int,
+        isAnime: Boolean,
+        visible: () -> Boolean = { true },
+    ) = actionRow(
         id, title, icon = R.drawable.format_list_bulleted_24,
+        visible = visible,
         current = { c ->
             val lists = if (isAnime) Anilist.animeCustomLists else Anilist.mangaCustomLists
             if (lists.isNullOrEmpty()) c.getString(R.string.none) else lists.joinToString(", ")
@@ -223,7 +231,12 @@ object AnilistScreen : SettingsScreen("anilist", R.string.anilist_settings, R.dr
                 Anilist.rowOrder = order
             },
             customListsRow("anilist_custom_anime_lists", R.string.custom_anime_list, isAnime = true),
-            customListsRow("anilist_custom_manga_lists", R.string.custom_manga_list, isAnime = false),
+            customListsRow(
+                "anilist_custom_manga_lists",
+                R.string.custom_manga_list,
+                isAnime = false,
+                visible = { !PrefManager.getVal<Boolean>(PrefName.DisableAllManga) },
+            ),
         )),
         Section(R.string.other, listOf(
             actionRow("anilist_timezone", R.string.selected_time_zone, icon = R.drawable.ic_globe_24,

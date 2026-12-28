@@ -133,7 +133,11 @@ object AppearanceScreen : SettingsScreen("appearance", R.string.settings_appeara
         )),
         Section(R.string.general, listOf(
             segmentedRow(PrefName.DefaultStartUpTab, R.string.startUpTab, R.drawable.ic_round_home_24,
-                listOf(textSegment(R.string.anime), textSegment(R.string.home), textSegment(R.string.manga)),
+                if (PrefManager.getVal<Boolean>(PrefName.DisableAllManga)) {
+                    listOf(textSegment(R.string.anime), textSegment(R.string.home))
+                } else {
+                    listOf(textSegment(R.string.anime), textSegment(R.string.home), textSegment(R.string.manga))
+                },
                 onChange = { host, _ -> initActivity(host.activity) }),
             switchRow(PrefName.ContinueMedia, R.string.always_continue_content, R.string.always_continue_content_desc,
                 R.drawable.ic_round_play_arrow_24),
@@ -225,8 +229,18 @@ object AppearanceScreen : SettingsScreen("appearance", R.string.settings_appeara
             currentVisibility.subList(views.size, currentVisibility.size).clear()
         }
 
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        val hiddenMangaRows = if (mangaDisabled) {
+            setOf(
+                HomeLayoutDefaults.CONTINUE_READING,
+                HomeLayoutDefaults.FAV_MANGA,
+                HomeLayoutDefaults.PLANNED_MANGA,
+            )
+        } else {
+            emptySet()
+        }
         val displayList = mutableListOf(fixedIndex)
-        displayList.addAll(currentOrder.filter { it != fixedIndex && it in views.indices })
+        displayList.addAll(currentOrder.filter { it != fixedIndex && it in views.indices && it !in hiddenMangaRows })
 
         val recyclerView = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@with)

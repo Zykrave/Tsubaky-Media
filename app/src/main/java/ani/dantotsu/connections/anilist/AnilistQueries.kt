@@ -1215,11 +1215,12 @@ class AnilistQueries {
     }
 
     suspend fun getBannerImages(): ArrayList<String?> {
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
         if (PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
             return coroutineScope {
                 val anime = async { rescueBannerImage("ANIME") }
-                val manga = async { rescueBannerImage("MANGA") }
-                arrayListOf(anime.await(), manga.await())
+                val manga = if (mangaDisabled) null else async { rescueBannerImage("MANGA") }
+                arrayListOf(anime.await(), manga?.await())
             }
         }
 
@@ -1232,13 +1233,13 @@ class AnilistQueries {
             PrefManager.getCustomVal("banner_MANGA_time", 0L)
         )
         val needAnime = cachedAnime.url.isNullOrEmpty() || cachedAnime.checkTime()
-        val needManga = cachedManga.url.isNullOrEmpty() || cachedManga.checkTime()
+        val needManga = !mangaDisabled && (cachedManga.url.isNullOrEmpty() || cachedManga.checkTime())
         if (!needAnime && !needManga) {
-            return arrayListOf(cachedAnime.url, cachedManga.url)
+            return arrayListOf(cachedAnime.url, if (mangaDisabled) null else cachedManga.url)
         }
         val uid = Anilist.userid ?: return arrayListOf(
             cachedAnime.url?.takeIf { it.isNotEmpty() },
-            cachedManga.url?.takeIf { it.isNotEmpty() },
+            if (mangaDisabled) null else cachedManga.url?.takeIf { it.isNotEmpty() },
         )
 
         // Fetch whichever banners are missing in ONE aliased GraphQL query.
@@ -1270,7 +1271,11 @@ class AnilistQueries {
         }
 
         val animeUrl = if (needAnime) pickBanner(response?.data?.anime, "ANIME") ?: cachedAnime.url?.takeIf { it.isNotEmpty() } else cachedAnime.url
-        val mangaUrl = if (needManga) pickBanner(response?.data?.manga, "MANGA") ?: cachedManga.url?.takeIf { it.isNotEmpty() } else cachedManga.url
+        val mangaUrl = when {
+            mangaDisabled -> null
+            needManga -> pickBanner(response?.data?.manga, "MANGA") ?: cachedManga.url?.takeIf { it.isNotEmpty() }
+            else -> cachedManga.url
+        }
         return arrayListOf(animeUrl, mangaUrl)
     }
 
@@ -2570,8 +2575,13 @@ Page(page:$page,perPage:50) {
         else if (userId != null) "userId:$userId,"
         else if (global) "isFollowing:false,hasRepliesOrTypeText:true,"
         else "isFollowing:true,"
+        val activityTypes = if (PrefManager.getVal<Boolean>(PrefName.DisableAllManga)) {
+            "[TEXT,ANIME_LIST,MEDIA_LIST]"
+        } else {
+            "[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST]"
+        }
         val typeIn =
-            if (filter == "isFollowing:true,") "type_in:[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST]," else ""
+            if (filter == "isFollowing:true,") "type_in:$activityTypes," else ""
         return executeQuery<FeedResponse>(
             """{Page(page:$page,perPage:$ITEMS_PER_PAGE){pageInfo{hasNextPage}activities(${filter}${typeIn}sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true,htmlVersion:2)siteUrl isLocked isSubscribed likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}replies{id userId activityId text(asHtml:true,htmlVersion:2)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id title{english romaji native userPreferred}bannerImage coverImage{medium large}isAdult}replies{id userId activityId text(asHtml:true,htmlVersion:2)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id recipientId messengerId type replyCount likeCount message(asHtml:true,htmlVersion:2)isLocked isSubscribed isLiked isPrivate siteUrl createdAt recipient{id name bannerImage avatar{medium large}}messenger{id name bannerImage avatar{medium large}}replies{id userId activityId text(asHtml:true,htmlVersion:2)likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}}}}""",
             force = true
@@ -2605,14 +2615,24 @@ Page(page:$page,perPage:50) {
         .sortedByDescending { it.createdAt }
 
     private fun status(page: Int = 1): String {
-        return """Page(page:$page,perPage:50){activities(isFollowing: true,type_in:[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST],sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true,htmlVersion:2)siteUrl isLocked isSubscribed replyCount likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed replyCount likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id isAdult title{english romaji native userPreferred}bannerImage coverImage{extraLarge medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id type createdAt}}}"""
+        val activityTypes = if (PrefManager.getVal<Boolean>(PrefName.DisableAllManga)) {
+            "[TEXT,ANIME_LIST,MEDIA_LIST]"
+        } else {
+            "[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST]"
+        }
+        return """Page(page:$page,perPage:50){activities(isFollowing: true,type_in:$activityTypes,sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true,htmlVersion:2)siteUrl isLocked isSubscribed replyCount likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed replyCount likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id isAdult title{english romaji native userPreferred}bannerImage coverImage{extraLarge medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id type createdAt}}}"""
     }
 
     // Upstream 5ffa682b: own activities (isFollowing:true omits self).
     // Batch 2B: internal for query-shape tests (see UserStatusMergeTest).
     internal fun myStatus(): String {
         val uid = Anilist.userid ?: return ""
-        return """MyActivities:Page(page:1,perPage:25){activities(userId:$uid,type_in:[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST],sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true,htmlVersion:2)siteUrl isLocked isSubscribed replyCount likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed replyCount likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id isAdult title{english romaji native userPreferred}bannerImage coverImage{extraLarge medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id type createdAt}}}"""
+        val activityTypes = if (PrefManager.getVal<Boolean>(PrefName.DisableAllManga)) {
+            "[TEXT,ANIME_LIST,MEDIA_LIST]"
+        } else {
+            "[TEXT,ANIME_LIST,MANGA_LIST,MEDIA_LIST]"
+        }
+        return """MyActivities:Page(page:1,perPage:25){activities(userId:$uid,type_in:$activityTypes,sort:ID_DESC){__typename ... on TextActivity{id userId type replyCount text(asHtml:true,htmlVersion:2)siteUrl isLocked isSubscribed replyCount likeCount isLiked createdAt user{id name bannerImage avatar{medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on ListActivity{id userId type replyCount status progress siteUrl isLocked isSubscribed replyCount likeCount isLiked isPinned createdAt user{id name bannerImage avatar{medium large}}media{id isAdult title{english romaji native userPreferred}bannerImage coverImage{extraLarge medium large}}likes{id name isFollowing isFollower bannerImage avatar{medium large}}}... on MessageActivity{id type createdAt}}}"""
     }
 
     suspend fun getUpcomingAnime(id: String): List<Media> {
