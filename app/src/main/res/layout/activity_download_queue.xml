@@ -46,6 +46,18 @@
             tools:ignore="UnusedAttribute" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/downloadQueueOpenDetails"
+            style="@style/Widget.Editotsu.IconButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/downloads_open_details"
+            android:tooltipText="@string/downloads_open_details"
+            android:visibility="gone"
+            app:icon="@drawable/ic_round_info_24"
+            app:iconTint="?attr/colorOnSurfaceVariant"
+            tools:ignore="UnusedAttribute" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/downloadQueueClear"
             style="@style/Widget.Editotsu.IconButton"
             android:layout_width="48dp"
@@ -116,6 +128,19 @@
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="14sp"
                     tools:text="Downloads 0 B · 7.9 GB free" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/downloadWifiOnlyChip"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:checkable="true"
+                    android:minHeight="32dp"
+                    android:text="@string/downloads_wifi_only_chip"
+                    android:textSize="11sp"
+                    app:chipMinHeight="32dp"
+                    app:ensureMinTouchTargetSize="false" />
             </LinearLayout>
 
             <ani.dantotsu.settings.SegmentedStorageBarView
@@ -289,5 +314,82 @@
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="14sp" />
         </LinearLayout>
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/downloadsSelectionBar"
+            style="@style/Widget.Material3.CardView.Elevated"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginBottom="12dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="6dp"
+            app:strokeColor="?attr/colorOutlineVariant"
+            app:strokeWidth="1dp"
+            tools:visibility="visible">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:id="@+id/downloadsSelectionCount"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="@font/poppins_semi_bold"
+                    android:includeFontPadding="false"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="14sp"
+                    tools:text="2 selected" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/downloadsSelectionSelectAll"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="36dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="@string/select_all"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/downloadsSelectionDelete"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="36dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="@string/delete"
+                    android:textColor="?attr/colorOnErrorContainer"
+                    android:textSize="12sp"
+                    app:backgroundTint="?attr/colorErrorContainer"
+                    app:icon="@drawable/ic_round_delete_24"
+                    app:iconSize="16dp"
+                    app:iconTint="?attr/colorOnErrorContainer" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/downloadsSelectionClose"
+                    style="@style/Widget.Editotsu.IconButton"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@string/cancel"
+                    app:icon="@drawable/ic_round_close_24"
+                    app:iconTint="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
     </FrameLayout>
 </LinearLayout>

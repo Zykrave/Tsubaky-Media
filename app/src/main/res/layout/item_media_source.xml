@@ -413,6 +413,36 @@
                 tools:ignore="ImageContrastCheck,UnusedAttribute" />
 
             <ImageView
+                android:id="@+id/mediaSelectEpisodesIcon"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center_vertical"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/select_episodes"
+                android:padding="12dp"
+                android:tooltipText="@string/select_episodes"
+                android:visibility="gone"
+                app:srcCompat="@drawable/ic_round_check_circle_24"
+                app:tint="?attr/colorOnSurfaceVariant"
+                tools:ignore="ImageContrastCheck,UnusedAttribute"
+                tools:visibility="visible" />
+
+            <ImageView
+                android:id="@+id/mediaDownloadManagerButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center_vertical"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/download_queue"
+                android:padding="12dp"
+                android:tooltipText="@string/download_queue"
+                android:visibility="gone"
+                app:srcCompat="@drawable/ic_download_24"
+                app:tint="?attr/colorOnSurfaceVariant"
+                tools:ignore="ImageContrastCheck,UnusedAttribute"
+                tools:visibility="visible" />
+
+            <ImageView
                 android:id="@+id/mediaNestedButton"
                 android:layout_width="48dp"
                 android:layout_height="48dp"

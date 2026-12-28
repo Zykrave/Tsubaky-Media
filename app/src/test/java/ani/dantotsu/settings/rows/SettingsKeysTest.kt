@@ -79,6 +79,7 @@ class SettingsKeysTest {
         g(PrefName.DualPageModeNovel, Location.NovelReader, Int::class, 1),
         g(PrefName.DualPageModeReader, Location.Reader, Int::class, 1),
         g(PrefName.EnableSocks5Proxy, Location.General, Boolean::class, false),
+        g(PrefName.ExtraDimEnabled, Location.Player, Boolean::class, true),
         g(PrefName.FastForward, Location.Player, Boolean::class, true),
         g(PrefName.FocusPause, Location.Player, Boolean::class, true),
         g(PrefName.Font, Location.Player, Int::class, 0),

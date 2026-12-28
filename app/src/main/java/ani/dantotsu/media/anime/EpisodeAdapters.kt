@@ -12,7 +12,6 @@ import androidx.lifecycle.coroutineScope
 import androidx.media3.common.util.UnstableApi
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.R
-import ani.dantotsu.connections.updateProgress
 import ani.dantotsu.databinding.ItemEpisodeCompactBinding
 import ani.dantotsu.databinding.ItemEpisodeGridBinding
 import ani.dantotsu.databinding.ItemEpisodeListBinding
@@ -23,6 +22,8 @@ import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.util.customAlertDialog
 import ani.dantotsu.util.SizeFormatter
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.DecodeFormat
+import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.model.GlideUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -72,6 +73,131 @@ class EpisodeAdapter(
         const val PAYLOAD_REBIND = "payload_rebind"
         /** Partial bind: update download chrome (icon/state) without full card rebind. */
         private const val PAYLOAD_DOWNLOAD_STATE = "download_state"
+        /** Partial bind: update selection checkbox and highlight without rebinding images. */
+        private const val PAYLOAD_SELECTION = "selection_state"
+    }
+
+    var isSelectionMode: Boolean = false
+        private set
+
+    private val selectedEpisodes = linkedSetOf<String>()
+    private var selectionListener: ((selectedCount: Int, downloadedCount: Int, inSelectionMode: Boolean) -> Unit)? = null
+
+    fun setSelectionListener(listener: (selectedCount: Int, downloadedCount: Int, inSelectionMode: Boolean) -> Unit) {
+        selectionListener = listener
+    }
+
+    private fun notifySelectionChanged() {
+        val downloadedSelected = selectedEpisodes.count { it in downloadedEpisodes }
+        selectionListener?.invoke(selectedEpisodes.size, downloadedSelected, isSelectionMode)
+    }
+
+    fun enterSelectionMode(initialEpisodeNumber: String? = null) {
+        if (media.format == "LOCAL") return
+        val wasInMode = isSelectionMode
+        isSelectionMode = true
+        if (initialEpisodeNumber != null) {
+            selectedEpisodes.add(initialEpisodeNumber)
+        }
+        if (!wasInMode) {
+            notifyItemRangeChanged(0, arr.size, PAYLOAD_SELECTION)
+        } else if (initialEpisodeNumber != null) {
+            val idx = arr.indexOfFirst { it.number == initialEpisodeNumber }
+            if (idx != -1) notifyItemChanged(idx, PAYLOAD_SELECTION)
+        }
+        notifySelectionChanged()
+    }
+
+    fun exitSelectionMode() {
+        if (!isSelectionMode && selectedEpisodes.isEmpty()) return
+        isSelectionMode = false
+        selectedEpisodes.clear()
+        notifyItemRangeChanged(0, arr.size, PAYLOAD_SELECTION)
+        notifySelectionChanged()
+    }
+
+    fun toggleSelection(episodeNumber: String) {
+        if (!selectedEpisodes.add(episodeNumber)) {
+            selectedEpisodes.remove(episodeNumber)
+        }
+        val idx = arr.indexOfFirst { it.number == episodeNumber }
+        if (idx != -1) notifyItemChanged(idx, PAYLOAD_SELECTION)
+        notifySelectionChanged()
+    }
+
+    fun isAllSelected(): Boolean = arr.isNotEmpty() && selectedEpisodes.size >= arr.size
+
+    fun toggleSelectAll() {
+        if (isAllSelected()) {
+            selectedEpisodes.clear()
+        } else {
+            arr.forEach { selectedEpisodes.add(it.number) }
+        }
+        notifyItemRangeChanged(0, arr.size, PAYLOAD_SELECTION)
+        notifySelectionChanged()
+    }
+
+    /** Selects every episode between the first and last currently selected indices inclusive. Returns false if fewer than 2 selected. */
+    fun selectRangeFirstToLast(): Boolean {
+        if (selectedEpisodes.size < 2) return false
+        val indices = arr.indices.filter { arr[it].number in selectedEpisodes }
+        if (indices.size < 2) return false
+        val minIdx = indices.first()
+        val maxIdx = indices.last()
+        for (i in minIdx..maxIdx) {
+            selectedEpisodes.add(arr[i].number)
+        }
+        notifyItemRangeChanged(minIdx, maxIdx - minIdx + 1, PAYLOAD_SELECTION)
+        notifySelectionChanged()
+        return true
+    }
+
+    fun getSelectedEpisodesInOrder(): ArrayList<String> =
+        ArrayList(arr.mapNotNull { ep -> ep.number.takeIf { it in selectedEpisodes } })
+
+    fun getSelectedDownloadedEpisodes(): List<String> =
+        arr.mapNotNull { ep -> ep.number.takeIf { it in selectedEpisodes && it in downloadedEpisodes } }
+
+    private fun bindSelectionChrome(holder: RecyclerView.ViewHolder, epNumber: String) {
+        val selected = isSelectionMode && epNumber in selectedEpisodes
+        when (holder) {
+            is EpisodeListViewHolder -> {
+                holder.binding.itemEpisodeCheckbox.isVisible = isSelectionMode
+                holder.binding.itemEpisodeCheckbox.isChecked = selected
+                if (selected) {
+                    val strokeColor = com.google.android.material.color.MaterialColors.getColor(
+                        holder.binding.root,
+                        androidx.appcompat.R.attr.colorPrimary,
+                    )
+                    holder.binding.itemEpisodeCont.strokeColor = strokeColor
+                    holder.binding.itemEpisodeCont.strokeWidth = (2 * holder.binding.root.resources.displayMetrics.density).toInt()
+                } else {
+                    holder.binding.itemEpisodeCont.strokeWidth = 0
+                }
+            }
+            is EpisodeGridViewHolder -> {
+                holder.binding.itemEpisodeCheckbox.isVisible = isSelectionMode
+                holder.binding.itemEpisodeCheckbox.isChecked = selected
+                holder.binding.itemEpisodeSelectedOverlay.isVisible = selected
+            }
+            is EpisodeCompactViewHolder -> {
+                holder.binding.itemEpisodeCheckbox.isVisible = isSelectionMode
+                holder.binding.itemEpisodeCheckbox.isChecked = selected
+                holder.binding.itemEpisodeSelectedOverlay.isVisible = selected
+            }
+        }
+    }
+
+    private fun handleEpisodeRowLongPress(view: View, position: Int): Boolean {
+        if (media.format == "LOCAL" || position !in arr.indices) return false
+        view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        val epNumber = arr[position].number
+        if (isSelectionMode) {
+            toggleSelection(epNumber)
+        } else {
+            enterSelectionMode(epNumber)
+        }
+        return true
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -119,6 +245,10 @@ class EpisodeAdapter(
         }
         if (position !in arr.indices) return
         val ep = arr[position]
+        if (payloads.contains(PAYLOAD_SELECTION)) {
+            bindSelectionChrome(holder, ep.number)
+            return
+        }
         val listHolder = holder as? EpisodeListViewHolder ?: return
 
         when {
@@ -185,6 +315,7 @@ class EpisodeAdapter(
                     media.id,
                     ep.number
                 )
+                bindSelectionChrome(holder, ep.number)
             }
 
             is EpisodeGridViewHolder -> {
@@ -212,6 +343,7 @@ class EpisodeAdapter(
                     media.id,
                     ep.number
                 )
+                bindSelectionChrome(holder, ep.number)
             }
 
             is EpisodeCompactViewHolder -> {
@@ -233,7 +365,55 @@ class EpisodeAdapter(
                     media.id,
                     ep.number
                 )
+                bindSelectionChrome(holder, ep.number)
             }
+        }
+    }
+
+    private val preloadedThumbKeys = HashSet<String>()
+
+    fun clearPreloadCache() {
+        preloadedThumbKeys.clear()
+    }
+
+    /** Async Glide lookahead preload for the next 10 episode thumbnails matching list cache keys. */
+    fun preloadAhead(lastVisibleEpisodeIndex: Int, count: Int = 10) {
+        if (!fragment.isAdded || fragment.context == null) return
+        val act = fragment.activity ?: return
+        if (act.isFinishing || act.isDestroyed || arr.isEmpty()) return
+        val start = (lastVisibleEpisodeIndex + 1).coerceAtLeast(0)
+        val end = minOf(lastVisibleEpisodeIndex + count, arr.lastIndex)
+        if (start > end) return
+        val hideSpoilers = PrefManager.getVal<Boolean>(PrefName.HideEpisodeSpoilers)
+        val density = act.resources.displayMetrics.density
+        val targetW = (150f * density).toInt()
+        val targetH = (100f * density).toInt()
+        val manager = Glide.with(fragment)
+        for (i in start..end) {
+            val ep = arr[i]
+            val shielded = EpisodeSpoilerShield.shields(
+                hideSpoilers,
+                MediaNameAdapter.findEpisodeNumber(ep.number) ?: ep.number.toFloatOrNull() ?: 9999f,
+                media.userProgress,
+            )
+            val thumbSource = if (shielded) null else ep.thumb
+            val rawUrl = thumbSource?.url?.takeIf { it.isNotBlank() }
+                ?: media.banner?.takeIf { it.isNotBlank() }
+                ?: media.cover?.takeIf { it.isNotBlank() }
+                ?: continue
+            if (!preloadedThumbKeys.add(rawUrl)) continue
+            val model: Any = if (thumbSource != null && thumbSource.url.isNotBlank() &&
+                !thumbSource.url.startsWith("content://") && !thumbSource.url.startsWith("file://")
+            ) {
+                GlideUrl(thumbSource.url) { thumbSource.headers }
+            } else {
+                rawUrl
+            }
+            manager.load(model)
+                .override(targetW, targetH)
+                .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
+                .format(DecodeFormat.PREFER_RGB_565)
+                .preload()
         }
     }
 
@@ -247,7 +427,16 @@ class EpisodeAdapter(
                 }
             } else null
         }
-        Glide.with(imageView).load(thumb ?: media.banner ?: media.cover).override(400, 0).into(imageView)
+        val density = imageView.resources.displayMetrics.density
+        val targetW = (150f * density).toInt()
+        val targetH = (100f * density).toInt()
+        Glide.with(imageView)
+            .load(thumb ?: media.banner ?: media.cover)
+            .override(targetW, targetH)
+            .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
+            .format(DecodeFormat.PREFER_RGB_565)
+            .dontAnimate()
+            .into(imageView)
     }
 
     private fun bindRatingAndDate(
@@ -276,35 +465,16 @@ class EpisodeAdapter(
         epNumber: String,
     ) {
         val epNum = MediaNameAdapter.findEpisodeNumber(epNumber) ?: epNumber.toFloatOrNull() ?: 9999f
-        // a recycled row keeps the previous episode's long-press (and its number): clear it
-        container.setOnLongClickListener(null)
         val userProgress = media.userProgress
-        if (userProgress != null) {
-            if (epNum <= userProgress.toFloat()) {
-                viewedCover.visibility = View.VISIBLE
-                viewedBadge?.visibility = View.VISIBLE
-            } else {
-                viewedCover.visibility = View.GONE
-                viewedBadge?.visibility = View.GONE
-                container.setOnLongClickListener { v ->
-                    confirmProgress(v, epNumber)
-                    true
-                }
-            }
+        if (userProgress != null && epNum <= userProgress.toFloat()) {
+            viewedCover.visibility = View.VISIBLE
+            viewedBadge?.visibility = View.VISIBLE
         } else {
             viewedCover.visibility = View.GONE
             viewedBadge?.visibility = View.GONE
         }
-    }
-
-    /** Long-press on an unwatched episode: buzz, then ask before writing the list (a stray press used to set progress at once). */
-    private fun confirmProgress(view: View, number: String) {
-        view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-        view.context.customAlertDialog().apply {
-            setTitle(view.context.getString(R.string.mark_watched_up_to, number))
-            setPosButton(R.string.mark_watched) { updateProgress(media, number) }
-            setNegButton(R.string.cancel)
-        }.show()
+        // Long-press on any episode row enters multi-episode Select Mode.
+        container.setOnLongClickListener(null)
     }
 
     override fun getItemCount(): Int = arr.size
@@ -397,9 +567,14 @@ class EpisodeAdapter(
         RecyclerView.ViewHolder(binding.root) {
         init {
             itemView.setOnClickListener {
-                if (bindingAdapterPosition < arr.size && bindingAdapterPosition >= 0)
-                    fragment.onEpisodeClick(arr[bindingAdapterPosition].number)
+                val pos = bindingAdapterPosition
+                if (pos in arr.indices) {
+                    val epNumber = arr[pos].number
+                    if (isSelectionMode) toggleSelection(epNumber)
+                    else fragment.onEpisodeClick(epNumber)
+                }
             }
+            itemView.setOnLongClickListener { v -> handleEpisodeRowLongPress(v, bindingAdapterPosition) }
         }
     }
 
@@ -407,9 +582,14 @@ class EpisodeAdapter(
         RecyclerView.ViewHolder(binding.root) {
         init {
             itemView.setOnClickListener {
-                if (bindingAdapterPosition < arr.size && bindingAdapterPosition >= 0)
-                    fragment.onEpisodeClick(arr[bindingAdapterPosition].number)
+                val pos = bindingAdapterPosition
+                if (pos in arr.indices) {
+                    val epNumber = arr[pos].number
+                    if (isSelectionMode) toggleSelection(epNumber)
+                    else fragment.onEpisodeClick(epNumber)
+                }
             }
+            itemView.setOnLongClickListener { v -> handleEpisodeRowLongPress(v, bindingAdapterPosition) }
         }
     }
 
@@ -419,12 +599,21 @@ class EpisodeAdapter(
 
         init {
             itemView.setOnClickListener {
-                if (bindingAdapterPosition < arr.size && bindingAdapterPosition >= 0)
-                    fragment.onEpisodeClick(arr[bindingAdapterPosition].number)
+                val pos = bindingAdapterPosition
+                if (pos in arr.indices) {
+                    val epNumber = arr[pos].number
+                    if (isSelectionMode) toggleSelection(epNumber)
+                    else fragment.onEpisodeClick(epNumber)
+                }
             }
+            itemView.setOnLongClickListener { v -> handleEpisodeRowLongPress(v, bindingAdapterPosition) }
             binding.itemDownload.setOnClickListener {
                 if (0 <= bindingAdapterPosition && bindingAdapterPosition < arr.size) {
                     val episodeNumber = arr[bindingAdapterPosition].number
+                    if (isSelectionMode) {
+                        toggleSelection(episodeNumber)
+                        return@setOnClickListener
+                    }
                     if(AnimeDownloader.isDownloading(media.id, episodeNumber)){
                         fragment.onAnimeEpisodeStopDownloadClick(episodeNumber)
                         return@setOnClickListener

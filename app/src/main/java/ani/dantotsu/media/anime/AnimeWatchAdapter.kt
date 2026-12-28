@@ -40,6 +40,7 @@ import ani.dantotsu.parsers.DynamicAnimeParser
 import ani.dantotsu.parsers.OfflineAnimeParser
 import ani.dantotsu.parsers.WatchSources
 import ani.dantotsu.px
+import ani.dantotsu.settings.DownloadQueueActivity
 import ani.dantotsu.settings.FAQActivity
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
@@ -241,6 +242,26 @@ class AnimeWatchAdapter(
             openSettings(fragment.requireContext(), CHANNEL_SUBSCRIPTION_CHECK)
         }
 
+        val isLocal = media.format == "LOCAL"
+
+        // Top-bar Select Episodes checkbox icon (hidden for local media)
+        binding.mediaSelectEpisodesIcon.isVisible = !isLocal
+        binding.mediaSelectEpisodesIcon.setOnClickListener {
+            fragment.toggleEpisodeSelectionMode()
+        }
+        binding.mediaSelectEpisodesIcon.setOnLongClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            fragment.enterEpisodeSelectionModeAndSelectAll()
+            true
+        }
+
+        // Top-bar Download Manager shortcut (hidden for local media)
+        binding.mediaDownloadManagerButton.isVisible = !isLocal
+        binding.mediaDownloadManagerButton.setOnClickListener {
+            val ctx = fragment.requireContext()
+            startActivity(ctx, Intent(ctx, DownloadQueueActivity::class.java), null)
+        }
+
         // Nested Button
         binding.mediaNestedButton.setOnClickListener {
             val ctx = fragment.requireContext()
@@ -281,6 +302,10 @@ class AnimeWatchAdapter(
                 onApplyLayout = { style, reversed -> fragment.onIconPressed(style, reversed) },
                 onMultiDownload = { count -> fragment.multiDownload(n = count) },
                 onRefresh = { fragment.loadEpisodes(source, true) },
+                onOpenDownloadQueue = {
+                    startActivity(ctx, Intent(ctx, DownloadQueueActivity::class.java), null)
+                },
+                onSelectEpisodes = { fragment.enterEpisodeSelectionMode() },
             )
         }
         // Episode Handling

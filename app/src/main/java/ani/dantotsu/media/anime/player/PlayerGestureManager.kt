@@ -23,7 +23,6 @@ import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.GesturesListener
 import ani.dantotsu.R
-import ani.dantotsu.brightnessConverter
 import ani.dantotsu.circularReveal
 import ani.dantotsu.dp
 import ani.dantotsu.getCurrentBrightnessValue
@@ -366,23 +365,14 @@ class PlayerGestureManager(
                 }
             }
 
-            exoBrightness.valueFrom = -5f
-            exoBrightness.valueTo = 10f
-            exoBrightness.value = (getCurrentBrightnessValue(activity) * 10f)
-                .takeIf { it.isFinite() }?.coerceIn(0f, 10f) ?: 0f
+            exoBrightness.valueFrom = 0f
+            exoBrightness.valueTo = 1f
+            val initialExtraDim = PrefManager.getVal<Boolean>(PrefName.ExtraDimEnabled)
+            val initialNorm = getCurrentBrightnessValue(activity)
+                .takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.5f
+            exoBrightness.value = ExtraDimBrightness.sliderLevelFromBrightness(initialNorm, initialExtraDim)
             exoBrightness.addOnChangeListener { _, value, _ ->
-                val lp = activity.window.attributes
-                val dimmerOverlay = playerView.findViewById<View>(R.id.dimmer_overlay)
-                val v = value.takeIf { !it.isNaN() } ?: 0f
-                if (v >= 0f) {
-                    lp.screenBrightness = brightnessConverter(v / 10f, false)
-                    dimmerOverlay?.alpha = 0f
-                } else {
-                    lp.screenBrightness = brightnessConverter(0f, false)
-                    val dimFraction = (-v / 5f).coerceIn(0f, 1f)
-                    dimmerOverlay?.alpha = dimFraction * 0.8f
-                }
-                activity.window.attributes = lp
+                applyBrightnessLevel(value)
                 brightnessHide()
             }
 
@@ -480,9 +470,10 @@ class PlayerGestureManager(
 
                         override fun onScrollYClick(y: Float) {
                             if (!isLocked && PrefManager.getVal(PrefName.Gestures)) {
-                                val minVal = if (slider === exoBrightness) -5f else 0f
-                                val maxVal = if (slider === exoVolume) syncVolumeSliderBounds() else 10f
-                                slider.value = clamp(slider.value + y / 100, minVal, maxVal)
+                                val minVal = 0f
+                                val maxVal = if (slider === exoVolume) syncVolumeSliderBounds() else 1f
+                                val step = if (slider === exoBrightness) y / 1500f else y / 100f
+                                slider.value = clamp(slider.value + step, minVal, maxVal)
                                 container.alpha = 1f
                                 if (container.visibility != View.VISIBLE) {
                                     container.visibility = View.VISIBLE
@@ -526,5 +517,39 @@ class PlayerGestureManager(
                 hideOverlay = ::volumeHide,
             )
         }
+    }
+
+    private fun applyBrightnessLevel(value: Float) {
+        val extraDimEnabled = PrefManager.getVal<Boolean>(PrefName.ExtraDimEnabled)
+        val result = ExtraDimBrightness.compute(value, extraDimEnabled)
+        val lp = activity.window.attributes
+        lp.screenBrightness = result.screenBrightness
+        activity.window.attributes = lp
+        playerView.findViewById<View>(R.id.extraDimOverlay)?.let { overlay ->
+            overlay.alpha = result.dimAlpha
+            overlay.visibility = if (result.dimVisible) View.VISIBLE else View.GONE
+        }
+    }
+
+    fun syncExtraDimPreference() {
+        val extraDimEnabled = PrefManager.getVal<Boolean>(PrefName.ExtraDimEnabled)
+        if (!extraDimEnabled) {
+            playerView.findViewById<View>(R.id.extraDimOverlay)?.let { overlay ->
+                overlay.alpha = 0f
+                overlay.visibility = View.GONE
+            }
+        }
+        applyBrightnessLevel(exoBrightness.value)
+    }
+
+    /** Hides Extra Dim overlay and restores system default window brightness (e.g., PiP / exit). */
+    fun clearExtraDim() {
+        playerView.findViewById<View>(R.id.extraDimOverlay)?.let { overlay ->
+            overlay.alpha = 0f
+            overlay.visibility = View.GONE
+        }
+        val lp = activity.window.attributes
+        lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        activity.window.attributes = lp
     }
 }

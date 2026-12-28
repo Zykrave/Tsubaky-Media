@@ -26,15 +26,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
 
-            <View
-                android:id="@+id/dimmer_overlay"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="#000000"
-                android:alpha="0"
-                android:clickable="false"
-                android:focusable="false" />
-
             <include
                 android:id="@+id/castScreenView"
                 layout="@layout/layout_cast_screen"

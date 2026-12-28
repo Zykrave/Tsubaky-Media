@@ -406,6 +406,11 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                                 currentAdapter.setLoadingPlayMediaId(oneTapPlay.loadingMediaId)
                             }
                             currentAdapter.dispatchDiffUpdates()
+                            if (recyclerView.id == R.id.homeWatchingRecyclerView) {
+                                val lastVisible = (recyclerView.layoutManager as? LinearLayoutManager)
+                                    ?.findLastVisibleItemPosition() ?: 0
+                                currentAdapter.preloadAhead(lastVisible)
+                            }
                         } else {
                             recyclerView.tag = "loaded"
                             val showPlay = onPlayClick != null &&
@@ -421,11 +426,28 @@ class HomeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                                 adapter.setLoadingPlayMediaId(oneTapPlay.loadingMediaId)
                             }
                             recyclerView.adapter = adapter
-                            recyclerView.layoutManager = LinearLayoutManager(
+                            val lm = LinearLayoutManager(
                                 requireContext(),
                                 LinearLayoutManager.HORIZONTAL,
                                 false
                             )
+                            recyclerView.layoutManager = lm
+                            if (recyclerView.id == R.id.homeWatchingRecyclerView) {
+                                recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                                    override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                                        if (dx == 0) return
+                                        val lastVisible = lm.findLastVisibleItemPosition()
+                                        if (lastVisible >= 0) {
+                                            (rv.adapter as? MediaAdaptor)?.preloadAhead(lastVisible)
+                                        }
+                                    }
+                                })
+                                recyclerView.post {
+                                    if (!isAdded || _binding == null) return@post
+                                    val lastVisible = lm.findLastVisibleItemPosition().coerceAtLeast(0)
+                                    adapter.preloadAhead(lastVisible)
+                                }
+                            }
                             recyclerView.visibility = View.VISIBLE
                             if (playIntro) recyclerView.layoutAnimation =
                                 LayoutAnimationController(setSlideIn(), 0.25f)

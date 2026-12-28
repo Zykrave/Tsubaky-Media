@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.math.MathUtils
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
@@ -98,6 +99,7 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
 
     private lateinit var headerAdapter: AnimeWatchAdapter
     private lateinit var episodeAdapter: EpisodeAdapter
+    private var selectionBackCallback: androidx.activity.OnBackPressedCallback? = null
 
     val downloadManager = Injekt.get<DownloadsManager>()
 
@@ -199,6 +201,13 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
                 } else {
                     binding.ScrollTop.visibility = View.GONE
                 }
+                if (this@AnimeWatchFragment::episodeAdapter.isInitialized) {
+                    val lastVisible = gridLayoutManager.findLastVisibleItemPosition()
+                    if (lastVisible >= 1) {
+                        // Subtract 1 for headerAdapter in ConcatAdapter(headerAdapter, episodeAdapter)
+                        episodeAdapter.preloadAhead(lastVisible - 1)
+                    }
+                }
             }
         })
         model.scrolledToTop.observe(viewLifecycleOwner) {
@@ -248,6 +257,7 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
                             this,
                             offlineMode = offlineMode
                         )
+                    setupEpisodeSelectionBar()
 
                     binding.mediaSourceRecycler.adapter =
                         ConcatAdapter(headerAdapter, episodeAdapter)
@@ -515,6 +525,109 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
 
         for (episode in episodesToDelete) {
             onAnimeEpisodeRemoveDownloadClick(episode.number)
+        }
+    }
+
+    fun enterEpisodeSelectionMode() {
+        if (!this::episodeAdapter.isInitialized || episodeAdapter.arr.isEmpty()) return
+        episodeAdapter.enterSelectionMode()
+    }
+
+    fun toggleEpisodeSelectionMode() {
+        if (!this::episodeAdapter.isInitialized || episodeAdapter.arr.isEmpty()) return
+        if (episodeAdapter.isSelectionMode) {
+            episodeAdapter.exitSelectionMode()
+        } else {
+            episodeAdapter.enterSelectionMode()
+        }
+    }
+
+    fun enterEpisodeSelectionModeAndSelectAll() {
+        if (!this::episodeAdapter.isInitialized || episodeAdapter.arr.isEmpty()) return
+        episodeAdapter.enterSelectionMode()
+        if (!episodeAdapter.isAllSelected()) {
+            episodeAdapter.toggleSelectAll()
+        }
+    }
+
+    private fun setFloatingNavBarVisible(visible: Boolean) {
+        val detailsActivity = activity as? MediaDetailsActivity ?: return
+        if (detailsActivity.binding.mediaBottomBar.visibility != if (visible) View.VISIBLE else View.GONE) {
+            detailsActivity.binding.mediaBottomBar.isVisible = visible
+        }
+    }
+
+    private fun setupEpisodeSelectionBar() {
+        val bar = binding.episodeSelectionBar
+        bar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            bottomMargin = navBarHeight + 12.toPx
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(bar) { view, insets ->
+            val navBottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
+            val effectiveBottom = if (navBottom > 0) navBottom else navBarHeight
+            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                bottomMargin = effectiveBottom + 12.toPx
+            }
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(bar)
+
+        val callback = object : androidx.activity.OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                if (this@AnimeWatchFragment::episodeAdapter.isInitialized && episodeAdapter.isSelectionMode) {
+                    episodeAdapter.exitSelectionMode()
+                }
+            }
+        }
+        selectionBackCallback = callback
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
+
+        episodeAdapter.setSelectionListener { selectedCount, downloadedCount, inSelectionMode ->
+            callback.isEnabled = inSelectionMode
+            setFloatingNavBarVisible(!inSelectionMode)
+            val b = _binding ?: return@setSelectionListener
+            b.episodeSelectionBar.isVisible = inSelectionMode
+            if (inSelectionMode) {
+                b.ScrollTop.isVisible = false
+                b.selectionCountText.text = getString(R.string.selection_count, selectedCount)
+                b.selectionSelectAllBtn.setText(
+                    if (episodeAdapter.isAllSelected()) R.string.deselect_all else R.string.select_all
+                )
+                b.selectionDownloadBtn.isEnabled = selectedCount > 0
+                b.selectionRangeBtn.isEnabled = selectedCount >= 2
+                b.selectionDeleteBtn.isVisible = downloadedCount > 0
+                if (downloadedCount > 0) {
+                    b.selectionDeleteBtn.text = getString(R.string.delete_count, downloadedCount)
+                }
+            }
+        }
+
+        binding.selectionCloseBtn.setOnClickListener { episodeAdapter.exitSelectionMode() }
+        binding.selectionSelectAllBtn.setOnClickListener { episodeAdapter.toggleSelectAll() }
+        binding.selectionRangeBtn.setOnClickListener {
+            if (!episodeAdapter.selectRangeFirstToLast()) {
+                toast(R.string.selection_range_hint)
+            }
+        }
+        binding.selectionDownloadBtn.setOnClickListener {
+            val selected = episodeAdapter.getSelectedEpisodesInOrder()
+            if (selected.isEmpty()) return@setOnClickListener
+            episodeAdapter.exitSelectionMode()
+            onAnimeEpisodesDownload(selected)
+        }
+        binding.selectionDeleteBtn.setOnClickListener {
+            val downloaded = episodeAdapter.getSelectedDownloadedEpisodes()
+            if (downloaded.isEmpty()) return@setOnClickListener
+            requireContext().customAlertDialog().apply {
+                setTitle(R.string.delete_selected_episodes_title)
+                setMessage(getString(R.string.delete_selected_episodes_message, downloaded.size))
+                setPosButton(R.string.yes) {
+                    episodeAdapter.exitSelectionMode()
+                    downloaded.forEach { epNum -> onAnimeEpisodeRemoveDownloadClick(epNum) }
+                }
+                setNegButton(R.string.no)
+                show()
+            }
         }
     }
 
@@ -900,11 +1013,14 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
             episodeAdapter.arr = arr
             episodeAdapter.notifyItemRangeChanged(0, arr.size, EpisodeAdapter.PAYLOAD_REBIND) // a payload: no change crossfade
         } else {
+            episodeAdapter.exitSelectionMode()
+            episodeAdapter.clearPreloadCache()
             episodeAdapter.arr = arrayListOf()
             episodeAdapter.notifyItemRangeRemoved(0, oldCount)
             episodeAdapter.arr = arr
             episodeAdapter.updateType(newType)
             episodeAdapter.notifyItemRangeInserted(0, arr.size)
+            episodeAdapter.preloadAhead(0)
         }
         episodeAdapter.clearAllDownloaded()
         for (download in downloadManager.animeDownloadedTypes) {
@@ -912,6 +1028,14 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
                 episodeAdapter.addToDownloadedEpisodes(download.chapterName, downloadManager.getSize(download))
             }
         }
+    }
+
+    override fun onDestroyView() {
+        setFloatingNavBarVisible(true)
+        if (this::episodeAdapter.isInitialized && episodeAdapter.isSelectionMode) {
+            episodeAdapter.exitSelectionMode()
+        }
+        super.onDestroyView()
     }
 
     override fun onDestroy() {

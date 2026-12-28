@@ -67,4 +67,25 @@
         android:alpha="0.33"
         android:background="?android:colorBackground"
         android:visibility="gone" />
+
+    <View
+        android:id="@+id/itemEpisodeSelectedOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.24"
+        android:background="?attr/colorPrimary"
+        android:visibility="gone" />
+
+    <com.google.android.material.checkbox.MaterialCheckBox
+        android:id="@+id/itemEpisodeCheckbox"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:clickable="false"
+        android:focusable="false"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:scaleX="0.8"
+        android:scaleY="0.8"
+        android:visibility="gone" />
 </androidx.cardview.widget.CardView>

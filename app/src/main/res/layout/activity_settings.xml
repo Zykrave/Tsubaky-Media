@@ -197,6 +197,7 @@
                 android:orientation="vertical">
 
             <TextView
+                android:id="@+id/settingDonateDesc"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="32dp"
@@ -208,6 +209,7 @@
                 tools:ignore="TextContrastCheck" />
 
             <LinearLayout
+                android:id="@+id/settingSponsoredContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:clipToPadding="false"
@@ -225,6 +227,18 @@
                     android:focusable="true"
                     app:srcCompat="@drawable/ic_github_sponsor_button" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/settingFeedback"
+                style="@style/Widget.Material3.Button.TextButton.Icon"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginBottom="8dp"
+                android:text="@string/feedback"
+                app:icon="@drawable/ic_round_comment_24"
+                app:iconPadding="8dp"
+                app:iconSize="18dp" />
 
             <LinearLayout
                 android:layout_width="wrap_content"

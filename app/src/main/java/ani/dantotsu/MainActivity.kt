@@ -17,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AnticipateInterpolator
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.activity.viewModels
 import androidx.annotation.OptIn
@@ -39,6 +40,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.anilist.AnilistHomeViewModel
+import ani.dantotsu.connections.anilist.SpecialUsers
 import ani.dantotsu.databinding.ActivityMainBinding
 import ani.dantotsu.databinding.DialogUserAgentBinding
 import ani.dantotsu.databinding.SplashScreenBinding
@@ -136,6 +138,7 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
+        maybeShowDevToast()
         lifecycleScope.launch(Dispatchers.IO) {
             TaskScheduler.scheduleSingleWork(applicationContext)
         }
@@ -353,6 +356,7 @@ class MainActivity : AppCompatActivity() {
                     model.loadMain(this@MainActivity)
                     withContext(Dispatchers.Main) {
                         if (::binding.isInitialized) binding.includedNavbar.navbar.refreshAccount()
+                        maybeShowDevToast()
                     }
                     if (!fresh) return@launch
                     launchMediaFromExtras(intent)
@@ -375,8 +379,10 @@ class MainActivity : AppCompatActivity() {
                 load = true
             }
 
+            var otherStartupDialogShown = false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (!(PrefManager.getVal(PrefName.AllowOpeningLinks) as Boolean)) {
+                    otherStartupDialogShown = true
                     CustomBottomDialog.newInstance().apply {
                         title = this@MainActivity.getString(R.string.allow_opening_links_title)
                         val md = this@MainActivity.getString(R.string.allow_opening_links_steps)
@@ -403,6 +409,16 @@ class MainActivity : AppCompatActivity() {
                             dismiss()
                         }
                     }.show(supportFragmentManager, "dialog")
+                }
+            }
+
+            if (fresh) {
+                lifecycleScope.launch {
+                    delay(1_500L)
+                    ani.dantotsu.settings.FeedbackHelper.maybeShowStartupPrompt(
+                        this@MainActivity,
+                        otherStartupDialogShown,
+                    )
                 }
             }
         }
@@ -616,9 +632,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun currentAnilistUserId(): Int? =
+        Anilist.userid ?: PrefManager.getNullableVal<String>(PrefName.AnilistUserId, null)?.toIntOrNull()
+
+    private fun maybeShowDevToast() {
+        if (hasShownDevToast) return
+        if (SpecialUsers.isDeveloper(currentAnilistUserId())) {
+            hasShownDevToast = true
+            Toast.makeText(applicationContext, "Q4 goals met, Lord Dev.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     companion object {
         private const val STATE_TAB = "tab"
         private const val STATE_ACCOUNT = "account"
+
+        @Volatile
+        private var hasShownDevToast = false
 
         /** Back to the online app; the offline task is replaced, so toggling doesn't stack pages. */
         fun switchTo(activity: Activity, page: Class<out Fragment>) = activity.startActivity(
