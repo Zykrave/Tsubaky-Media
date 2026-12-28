@@ -252,7 +252,7 @@ class MainActivity : AppCompatActivity() {
             mainViewPager.setPageTransformer(null)
             if (seenAccountVersion != accountVersion) whenShown(::reloadTabs)
             val offlineNow: Boolean = PrefManager.getVal(PrefName.OfflineMode)
-            val showMangaTab: Boolean = PrefManager.getVal(PrefName.ShowMangaTab)
+            val showMangaTab: Boolean = isMangaTabVisible()
             selectedOption = ani.dantotsu.others.ExpressiveNavPill.resolveVisiblePagerIndex(
                 selectedOption, showMangaTab, offlineNow
             )
@@ -287,13 +287,19 @@ class MainActivity : AppCompatActivity() {
             PrefManager.getLiveVal(PrefName.Incognito, false).observe(this) {
                 navbar.setIncognito(it == true)
             }
-            PrefManager.getLiveVal(PrefName.ShowMangaTab, true).observe(this) { show ->
-                val visible = show != false
+            val updateMangaTabVisibility = {
+                val visible = isMangaTabVisible()
                 navbar.setShowMangaTab(visible)
                 if (!visible && selectedOption == 2) {
                     switchToTab(1)
                     navbar.setSelectedPagerIndex(1, animate = false)
                 }
+            }
+            PrefManager.getLiveVal(PrefName.ShowMangaTab, true).observe(this) {
+                updateMangaTabVisibility()
+            }
+            PrefManager.getLiveVal(PrefName.DisableAllManga, false).observe(this) {
+                updateMangaTabVisibility()
             }
             if (mainViewPager.currentItem != selectedOption) {
                 mainViewPager.post {
@@ -434,7 +440,7 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         if (::binding.isInitialized) {
             val offline = PrefManager.getVal<Boolean>(PrefName.OfflineMode)
-            val showManga = PrefManager.getVal<Boolean>(PrefName.ShowMangaTab)
+            val showManga = isMangaTabVisible()
             binding.includedNavbar.navbar.setOffline(offline)
             binding.includedNavbar.navbar.setShowMangaTab(showManga)
             binding.includedNavbar.navbar.setIncognito(PrefManager.getVal(PrefName.Incognito))
@@ -447,11 +453,15 @@ class MainActivity : AppCompatActivity() {
         if (seenAccountVersion != accountVersion) reloadTabs()
     }
 
+    private fun isMangaTabVisible(): Boolean =
+        PrefManager.getVal<Boolean>(PrefName.ShowMangaTab) &&
+            !PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+
     private fun switchToTab(newIndex: Int) {
         val navbar = binding.includedNavbar.navbar
         val mainViewPager = binding.viewpager
         val offline = PrefManager.getVal<Boolean>(PrefName.OfflineMode)
-        val showManga = PrefManager.getVal<Boolean>(PrefName.ShowMangaTab)
+        val showManga = isMangaTabVisible()
         val target = ani.dantotsu.others.ExpressiveNavPill.resolveVisiblePagerIndex(
             newIndex, showManga, offline
         )
@@ -609,7 +619,7 @@ class MainActivity : AppCompatActivity() {
         // The tabs keep their lists in activity-scoped models; drop them so the new tabs load again.
         viewModelStore.clear()
         val offline = PrefManager.getVal<Boolean>(PrefName.OfflineMode)
-        val showManga = PrefManager.getVal<Boolean>(PrefName.ShowMangaTab)
+        val showManga = isMangaTabVisible()
         val target = ani.dantotsu.others.ExpressiveNavPill.resolveVisiblePagerIndex(
             current, showManga, offline
         )

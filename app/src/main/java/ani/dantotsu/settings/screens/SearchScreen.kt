@@ -18,7 +18,6 @@ object SearchScreen : SettingsScreen("search", R.string.search, R.drawable.ic_ro
 
     val categoryKeys = listOf(
         PrefName.SearchIncludeAnime,
-        PrefName.SearchIncludeManga,
         PrefName.SearchIncludeCharacters,
         PrefName.SearchIncludeStaff,
         PrefName.SearchIncludeStudios,
@@ -45,7 +44,6 @@ object SearchScreen : SettingsScreen("search", R.string.search, R.drawable.ic_ro
     override fun sections() = listOf(
         Section(R.string.settings_search_categories, listOf(
             categoryRow(PrefName.SearchIncludeAnime, R.string.anime),
-            categoryRow(PrefName.SearchIncludeManga, R.string.manga),
             categoryRow(PrefName.SearchIncludeCharacters, R.string.characters),
             categoryRow(PrefName.SearchIncludeStaff, R.string.staff),
             categoryRow(PrefName.SearchIncludeStudios, R.string.studios),

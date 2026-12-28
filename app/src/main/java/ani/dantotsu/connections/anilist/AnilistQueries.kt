@@ -808,8 +808,9 @@ class AnilistQueries {
         val showContinueAnime = toShow.getOrNull(HomeLayoutDefaults.CONTINUE_WATCHING) == true
         val showWatchNext = toShow.getOrNull(HomeLayoutDefaults.WATCH_NEXT) == true
         val showPlannedAnime = toShow.getOrNull(HomeLayoutDefaults.PLANNED_ANIME) == true
-        val showContinueManga = toShow.getOrNull(HomeLayoutDefaults.CONTINUE_READING) == true
-        val showPlannedManga = toShow.getOrNull(HomeLayoutDefaults.PLANNED_MANGA) == true
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        val showContinueManga = !mangaDisabled && toShow.getOrNull(HomeLayoutDefaults.CONTINUE_READING) == true
+        val showPlannedManga = !mangaDisabled && toShow.getOrNull(HomeLayoutDefaults.PLANNED_MANGA) == true
 
         val queries = mutableListOf<String>()
         val collapseAnime = showWatchNext || (showContinueAnime && showPlannedAnime)
@@ -836,7 +837,7 @@ class AnilistQueries {
                 queries.add("""plannedManga: ${continueMediaQuery("MANGA", "PLANNING", userId)}""")
             }
         }
-        if (toShow.getOrNull(HomeLayoutDefaults.FAV_MANGA) == true) {
+        if (!mangaDisabled && toShow.getOrNull(HomeLayoutDefaults.FAV_MANGA) == true) {
             queries.add("""favoriteManga: ${favMediaQuery(false, 1)}""")
         }
         if (toShow.getOrNull(HomeLayoutDefaults.RECOMMENDED) == true) {
@@ -950,7 +951,8 @@ class AnilistQueries {
                 source.entriesWithStatus(MediaListStatus.REPEATING)
             )
         }
-        if (toShow.getOrNull(HomeLayoutDefaults.CONTINUE_READING) == true) {
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        if (!mangaDisabled && toShow.getOrNull(HomeLayoutDefaults.CONTINUE_READING) == true) {
             val source = mangaSource ?: response.data?.currentManga
             processMedia(
                 "Manga",
@@ -963,7 +965,7 @@ class AnilistQueries {
                 ?: response.data?.plannedAnimeList?.lists?.flatMap { it.entries ?: emptyList() }?.reversed()
             processMedia("AnimePlanned", plannedEntries, null)
         }
-        if (toShow.getOrNull(HomeLayoutDefaults.PLANNED_MANGA) == true) {
+        if (!mangaDisabled && toShow.getOrNull(HomeLayoutDefaults.PLANNED_MANGA) == true) {
             val plannedEntries = mangaSource?.entriesWithStatus(MediaListStatus.PLANNING)
                 ?: response.data?.plannedManga?.lists?.flatMap { it.entries ?: emptyList() }?.reversed()
             processMedia("MangaPlanned", plannedEntries, null)
@@ -988,7 +990,7 @@ class AnilistQueries {
             "Anime",
             response?.data?.favoriteAnime?.favourites?.anime?.edges
         )
-        if (toShow.getOrNull(HomeLayoutDefaults.FAV_MANGA) == true) processFavorites(
+        if (!mangaDisabled && toShow.getOrNull(HomeLayoutDefaults.FAV_MANGA) == true) processFavorites(
             "Manga",
             response?.data?.favoriteManga?.favourites?.manga?.edges
         )

@@ -113,20 +113,10 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
                 R.string.auto_select_resolution_priority_desc, R.drawable.ic_round_high_quality_24),
             switchRow(PrefName.SmartDownloadAnime, R.string.smart_download_anime, R.string.smart_download_anime_desc,
                 R.drawable.ic_download_24),
-            switchRow(PrefName.SmartDownloadManga, R.string.smart_download_manga, R.string.smart_download_manga_desc,
-                R.drawable.ic_download_24),
             purgeRow("purge_anime", R.string.purge_anime_downloads, R.string.anime) { host ->
                 ContextCompat.startForegroundService(host.activity,
                     Intent(host.activity, AnimeDownloaderService::class.java).apply {
                         action = AnimeDownloaderService.ACTION_PURGE_ALL_ANIME
-                    })
-            },
-            purgeRow("purge_manga", R.string.purge_manga_downloads, R.string.manga) { host ->
-                // Purge-all goes through the service scope barrier: every live manga owner is
-                // cancelled and joined before deletion. The service reports the outcome.
-                ContextCompat.startForegroundService(host.activity,
-                    Intent(host.activity, MangaDownloaderService::class.java).apply {
-                        action = MangaDownloaderService.ACTION_PURGE_MANGA
                     })
             },
             purgeRow("purge_novel", R.string.purge_novel_downloads, R.string.novels) { host ->
@@ -217,8 +207,14 @@ object DataScreen : SettingsScreen("data", R.string.label_data_storage, R.drawab
         )),
     )
 
-    private fun purgeRow(id: String, title: Int, type: Int, purge: (SettingsHost) -> Unit) =
-        actionRow(id, title, icon = R.drawable.ic_round_delete_24, advanced = true, onClick = { host, _ ->
+    internal fun purgeRow(
+        id: String,
+        title: Int,
+        type: Int,
+        enabled: () -> Boolean = { true },
+        purge: (SettingsHost) -> Unit,
+    ) =
+        actionRow(id, title, icon = R.drawable.ic_round_delete_24, enabled = enabled, advanced = true, onClick = { host, _ ->
             host.activity.customAlertDialog().apply {
                 setTitle(title)
                 setMessage(R.string.purge_confirm, host.activity.getString(type))

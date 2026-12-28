@@ -88,9 +88,14 @@ class ExtensionsActivity : AppCompatActivity() {
             if (!hasPrefFragment) showSourcePreferences(false, null)
         }
 
-        val startPage = savedInstanceState?.getInt(KEY_PAGE) ?: 0
-        currentType = ExtensionPages.typeOf(startPage)
-        val startInstalled = ExtensionPages.isInstalled(startPage)
+        val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+        val rawStartPage = savedInstanceState?.getInt(KEY_PAGE) ?: 0
+        val initialType = ExtensionPages.typeOf(rawStartPage).let {
+            if (mangaDisabled && it == MediaType.MANGA) MediaType.ANIME else it
+        }
+        val startInstalled = ExtensionPages.isInstalled(rawStartPage)
+        val startPage = ExtensionPages.pageOf(initialType, startInstalled)
+        currentType = initialType
         val startStatus = ExtensionPages.statusIndexOf(startInstalled)
 
         // Single 2-page pager scoped to the active MediaType (Installed / Available) using
@@ -110,7 +115,11 @@ class ExtensionsActivity : AppCompatActivity() {
         // Primary tabs: Anime / Manga / Novel
         val tabs = binding.extensionsTypeTabs
         ExtensionPages.TYPES.forEach { type ->
-            tabs.addTab(tabs.newTab().setText(typeLabel(type)), false)
+            val tab = tabs.newTab().setText(typeLabel(type))
+            tabs.addTab(tab, false)
+            if (mangaDisabled && type == MediaType.MANGA) {
+                tab.view.isVisible = false
+            }
         }
 
         tabs.getTabAt(ExtensionPages.tabIndexOf(currentType))?.select()

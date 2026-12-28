@@ -148,6 +148,7 @@ enum class PrefName(val data: Pref) {
     CarouselClearLogo(Pref(Location.UI, Boolean::class, true)),
     DefaultStartUpTab(Pref(Location.UI, Int::class, 1)),
     ShowMangaTab(Pref(Location.UI, Boolean::class, true)),
+    DisableAllManga(Pref(Location.UI, Boolean::class, false)),
     HomeLayout(
         Pref(
             Location.UI,

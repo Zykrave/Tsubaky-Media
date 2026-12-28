@@ -374,14 +374,14 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
                     // the picker may have loaded streams into the cached episodes
                     ani.dantotsu.media.anime.selector.EpisodeStreamCarryOver.carryAll(media.anime?.episodes, episodes)
                     media.anime?.episodes = episodes
-                    headerAdapter.options = getScanlators(episodes)
-                    if (headerAdapter.options.size > 1) {
-                        if (media.selected!!.scanlators != null) {
-                            headerAdapter.hiddenScanlators = media.selected!!.scanlators!!.toMutableList()
-                        }
+                    val scanlatorOptions = getScanlators(episodes)
+                    if (scanlatorOptions.size > 1) {
+                        headerAdapter.hiddenScanlators =
+                            media.selected!!.scanlators?.toMutableList() ?: mutableListOf()
                     } else {
                         headerAdapter.hiddenScanlators.clear()
                     }
+                    headerAdapter.options = scanlatorOptions
                     updateEpisodes()
                 }
             }
@@ -418,8 +418,9 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
             val episodes = loadedEpisodes[media.selected!!.sourceIndex]
             if (episodes != null) {
                 val filteredEpisodes = if (headerAdapter.options.size > 1 && headerAdapter.hiddenScanlators.isNotEmpty()) {
-                    episodes.filterNot { (_, episode) ->
-                        (episode.sEpisode?.scanlator ?: "Unknown") in headerAdapter.hiddenScanlators
+                    val visibleOptions = headerAdapter.options.filterNot { it in headerAdapter.hiddenScanlators }.toSet()
+                    episodes.filter { (_, episode) ->
+                        episode.sEpisode?.scanlator?.trim() in visibleOptions
                     }
                 } else {
                     episodes

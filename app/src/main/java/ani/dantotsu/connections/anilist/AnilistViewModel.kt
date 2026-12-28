@@ -1085,7 +1085,7 @@ class AnilistSearch : ViewModel() {
             return
         }
         val includeAnime = PrefManager.getVal<Boolean>(PrefName.SearchIncludeAnime)
-        val includeManga = PrefManager.getVal<Boolean>(PrefName.SearchIncludeManga)
+        val includeManga = PrefManager.getVal<Boolean>(PrefName.SearchIncludeManga) && !PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
         val includeCharacters = PrefManager.getVal<Boolean>(PrefName.SearchIncludeCharacters)
         val includeStaff = PrefManager.getVal<Boolean>(PrefName.SearchIncludeStaff)
         val includeStudios = PrefManager.getVal<Boolean>(PrefName.SearchIncludeStudios)

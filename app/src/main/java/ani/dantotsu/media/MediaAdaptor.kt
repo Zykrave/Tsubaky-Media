@@ -954,11 +954,16 @@ class MediaAdaptor(
             val media = mediaList?.get(position) ?: return
             if (media.id < 0) return
             if (bitmap != null) MediaSingleton.bitmap = bitmap
+            val launchMedia = if (media.anime != null && media.cameFromContinue) {
+                media.copy(cameFromContinue = false)
+            } else {
+                media
+            }
             ContextCompat.startActivity(
                 activity,
                 Intent(activity, MediaDetailsActivity::class.java).putExtra(
                     "media",
-                    media as Serializable
+                    launchMedia as Serializable
                 ),
                 if (itemCompactImage != null) {
                     ActivityOptionsCompat.makeSceneTransitionAnimation(
