@@ -25,6 +25,18 @@
         android:paddingEnd="4dp"
         android:paddingBottom="12dp">
 
+        <com.google.android.material.checkbox.MaterialCheckBox
+            android:id="@+id/itemDownloadCheckbox"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:clickable="false"
+            android:focusable="false"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
         <!-- 56x80dp Cover (DESIGN.md cover-row) with tonal placeholder -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/itemDownloadImageCard"
@@ -135,7 +147,18 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 48dp Trailing Action (Cancel queue item or Delete downloaded title) -->
+        <!-- 48dp Secondary Action (Pause / Resume / Retry / Play) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/itemDownloadAction"
+            style="@style/Widget.Editotsu.IconButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:visibility="gone"
+            app:icon="@drawable/ic_round_pause_24"
+            app:iconTint="?attr/colorPrimary"
+            tools:visibility="visible" />
+
+        <!-- 48dp Trailing Action (Cancel queue item or Delete downloaded title/episode) -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/itemDownloadCancel"
             style="@style/Widget.Editotsu.IconButton"

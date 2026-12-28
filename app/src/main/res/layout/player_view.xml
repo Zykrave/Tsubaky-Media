@@ -63,6 +63,17 @@
         android:adjustViewBounds="true"
         android:visibility="gone"/>
 
+    <View
+        android:id="@+id/extraDimOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:background="#000000"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/exo_full_area"
         android:layout_width="match_parent"

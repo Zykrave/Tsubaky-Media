@@ -20,6 +20,7 @@ import ani.dantotsu.BuildConfig
 import ani.dantotsu.MainActivity
 import ani.dantotsu.R
 import ani.dantotsu.connections.anilist.Anilist
+import ani.dantotsu.connections.anilist.SpecialUsers
 import ani.dantotsu.copyToClipboard
 import ani.dantotsu.databinding.ActivitySettingsBinding
 import ani.dantotsu.initActivity
@@ -210,14 +211,27 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
                 }
             }
 
-            settingBuyMeCoffee.setOnClickListener {
-                lifecycleScope.launch {
-                    it.pop()
+            val currentUserId =
+                Anilist.userid ?: PrefManager.getNullableVal<String>(PrefName.AnilistUserId, null)?.toIntOrNull()
+            val isDeveloper = SpecialUsers.isDeveloper(currentUserId)
+
+            if (isDeveloper) {
+                settingDonateDesc.visibility = View.GONE
+                settingSponsoredContainer.visibility = View.GONE
+                settingBuyMeCoffee.visibility = View.GONE
+            } else {
+                settingBuyMeCoffee.setOnClickListener {
+                    lifecycleScope.launch {
+                        it.pop()
+                    }
+                    openLinkInBrowser(getString(R.string.coffee))
                 }
-                openLinkInBrowser(getString(R.string.coffee))
+                lifecycleScope.launch {
+                    settingBuyMeCoffee.pop()
+                }
             }
-            lifecycleScope.launch {
-                settingBuyMeCoffee.pop()
+            settingFeedback.setOnClickListener {
+                FeedbackHelper.openFeedback(this@SettingsActivity)
             }
 
             settingsDiscord.setOnClickListener {
@@ -243,30 +257,32 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
             // Main scope: cancelled with the activity, and show() never runs after it stopped.
             val recreated = savedInstanceState != null
-            lifecycleScope.launch {
-                delay(2000)
-                if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@launch
-                run {
-                    val now = System.currentTimeMillis()
-                    val last = PrefManager.getVal<Long>(PrefName.DonatePromptShownAt)
-                    if (DonatePrompt.shouldShow(now, last, Random.nextInt(0, 100), recreated)) {
-                        PrefManager.setVal(PrefName.DonatePromptShownAt, now)
-                        CustomBottomDialog.newInstance().apply {
-                            title = this@SettingsActivity.getString(R.string.enjoying_app)
-                            addView(TextView(this@SettingsActivity).apply {
-                                text = context.getString(R.string.consider_donating)
-                            })
+            if (!isDeveloper) {
+                lifecycleScope.launch {
+                    delay(2000)
+                    if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@launch
+                    run {
+                        val now = System.currentTimeMillis()
+                        val last = PrefManager.getVal<Long>(PrefName.DonatePromptShownAt)
+                        if (DonatePrompt.shouldShow(now, last, Random.nextInt(0, 100), recreated)) {
+                            PrefManager.setVal(PrefName.DonatePromptShownAt, now)
+                            CustomBottomDialog.newInstance().apply {
+                                title = this@SettingsActivity.getString(R.string.enjoying_app)
+                                addView(TextView(this@SettingsActivity).apply {
+                                    text = context.getString(R.string.consider_donating)
+                                })
 
-                            setNegativeButton(this@SettingsActivity.getString(R.string.no_moners)) {
-                                snackString(R.string.you_be_rich)
-                                dismiss()
-                            }
+                                setNegativeButton(this@SettingsActivity.getString(R.string.no_moners)) {
+                                    snackString(R.string.you_be_rich)
+                                    dismiss()
+                                }
 
-                            setPositiveButton(this@SettingsActivity.getString(R.string.donate)) {
-                                settingBuyMeCoffee.performClick()
-                                dismiss()
+                                setPositiveButton(this@SettingsActivity.getString(R.string.donate)) {
+                                    settingBuyMeCoffee.performClick()
+                                    dismiss()
+                                }
+                                show(supportFragmentManager, "dialog")
                             }
-                            show(supportFragmentManager, "dialog")
                         }
                     }
                 }
@@ -306,7 +322,18 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private fun homeSections() = listOf(
         Section(R.string.settings_section_account, listOf(TrackingScreen, NotificationsScreen).map(::screenRow)),
         Section(R.string.settings_section_media_sources, listOf(PlayerScreen, ReaderScreen, SourcesScreen, SearchScreen).map(::screenRow)),
-        Section(R.string.app, listOf(AppearanceScreen, DataScreen, AboutScreen).map(::screenRow)),
+        Section(
+            R.string.app,
+            listOf(AppearanceScreen, DataScreen, AboutScreen).map(::screenRow) +
+                actionRow(
+                    id = "feedback",
+                    title = R.string.feedback_and_ideas,
+                    summary = R.string.feedback_and_ideas_desc,
+                    icon = R.drawable.ic_round_comment_24,
+                    opensScreen = true,
+                    onClick = { host, _ -> FeedbackHelper.openFeedback(host.activity) },
+                ),
+        ),
     )
 
     override fun onResume() {

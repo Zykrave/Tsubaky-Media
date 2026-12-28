@@ -399,6 +399,8 @@ object PlayerScreen : SettingsScreen("player", R.string.settings_player, R.drawa
             switchRow(PrefName.FocusPause, R.string.pause_video_focus, icon = R.drawable.ic_round_pause_24),
             // Swipe gestures, double tap to seek, and the seek / skip button lengths.
             switchRow(PrefName.Gestures, R.string.gestures, icon = R.drawable.ic_round_swipe_vertical_24),
+            switchRow(PrefName.ExtraDimEnabled, R.string.extra_dim, R.string.extra_dim_desc,
+                R.drawable.ic_round_brightness_medium_24),
             switchRow(PrefName.FastForward, R.string.fast_forward, icon = R.drawable.ic_round_fast_forward_24),
             switchRow(PrefName.DoubleTap, R.string.double_tap, R.string.double_tap_info, R.drawable.ic_round_touch_app_24),
             sliderRow(PrefName.SeekTime, R.string.seek_time, R.string.seek_time_info, R.drawable.ic_round_fast_forward_24,

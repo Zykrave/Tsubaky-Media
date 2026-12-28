@@ -41,6 +41,9 @@ import ani.dantotsu.setAnimation
 import ani.dantotsu.setSafeOnClickListener
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
+import com.bumptech.glide.Glide
+import com.bumptech.glide.load.DecodeFormat
+import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.flaviofaria.kenburnsview.RandomTransitionGenerator
 import java.io.Serializable
 
@@ -58,10 +61,48 @@ class MediaAdaptor(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var showPlayButton: Boolean = showPlayButton && onPlayClick != null
+
+    private fun loadCompactCover(imageView: ImageView, url: String?, sizePx: Int) {
+        if (url.isNullOrEmpty()) {
+            Glide.with(imageView).clear(imageView)
+            imageView.setImageResource(R.drawable.skeleton_cover_placeholder)
+            return
+        }
+        Glide.with(imageView)
+            .load(url)
+            .override(sizePx)
+            .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
+            .format(DecodeFormat.PREFER_RGB_565)
+            .placeholder(R.drawable.skeleton_cover_placeholder)
+            .dontAnimate()
+            .into(imageView)
+    }
     private var loadingPlayMediaId: Int? = null
 
     // enter animation plays once per item; notifyDataSetChanged / rebinds must not replay it
     private val animatedKeys = HashSet<Int>()
+
+    private val preloadedCoverUrls = HashSet<String>()
+
+    /** Async Glide lookahead preload for upcoming compact covers matching type 0 cache keys exactly. */
+    fun preloadAhead(lastVisiblePosition: Int, count: Int = 10) {
+        if (type != 0 || activity.isFinishing || activity.isDestroyed) return
+        val list = mediaList ?: return
+        if (list.isEmpty()) return
+        val start = (lastVisiblePosition + 1).coerceAtLeast(0)
+        val end = minOf(lastVisiblePosition + count, list.lastIndex)
+        if (start > end) return
+        val manager = Glide.with(activity)
+        for (i in start..end) {
+            val url = list[i].cover?.takeIf { it.isNotBlank() } ?: continue
+            if (!preloadedCoverUrls.add(url)) continue
+            manager.load(url)
+                .override(compactCoverPx)
+                .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
+                .format(DecodeFormat.PREFER_RGB_565)
+                .preload()
+        }
+    }
 
     private val density by lazy { activity.resources.displayMetrics.density }
     private val compactCoverPx by lazy { (120 * density).toInt() }
@@ -274,7 +315,7 @@ class MediaAdaptor(
                         b.itemCompactProgressContainer.background = null
                         // nothing to show for an unscored title (unaired, too new): no "0.0" badge
                         b.itemCompactScoreBG.isVisible = media.userScore != 0 || (media.meanScore ?: 0) > 0
-                        b.itemCompactImage.loadImage(media.cover, compactCoverPx, crossFade = false)
+                        loadCompactCover(b.itemCompactImage, media.cover, compactCoverPx)
                         bindPlayButton(b, media)
                         b.itemCompactTitle.text = media.userPreferredName
                         val watchNextReason = media.watchNextReason?.takeIf { it.isNotBlank() }

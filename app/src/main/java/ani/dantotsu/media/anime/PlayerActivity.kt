@@ -380,6 +380,9 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         if (this::subtitleManager.isInitialized) {
             subtitleManager.applySubtitlePreferences()
         }
+        if (this::gestureManager.isInitialized) {
+            gestureManager.syncExtraDimPreference()
+        }
         if (playingBeforeSettings && this::playerManager.isInitialized && playerManager.isInitialized) {
             playerManager.playbackCoordinator?.play() ?: playerManager.playbackEngine?.play()
         }
@@ -2373,6 +2376,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 sidePanel.close()
+                if (this::gestureManager.isInitialized) gestureManager.clearExtraDim()
                 playerView.hideController()
                 val clampedRatio = getClampedAspectRatio(aspectRatio)
                 val builder = android.app.PictureInPictureParams.Builder()
@@ -3112,6 +3116,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         sentPipState = null
         if (isInPictureInPictureMode) {
             if (this::sidePanel.isInitialized) sidePanel.close()
+            if (this::gestureManager.isInitialized) gestureManager.clearExtraDim()
             if (this::playerManager.isInitialized && playerManager.isInitialized) {
                 playerManager.playbackCoordinator?.setLifecycleSuppressed(false)
             }
@@ -3302,6 +3307,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
     override fun onDestroy() {
         if (hiddenPlayerTaskId == taskId) hiddenPlayerTaskId = null
+        if (this::gestureManager.isInitialized) gestureManager.clearExtraDim()
         if (isFinishing) {
             ani.dantotsu.animethemes.ThemeRadioSession.stop()
         }

@@ -160,6 +160,7 @@ class AnimeDownloaderService : Service() {
                 setOnlyAlertOnce(true)
                 setProgress(100, 0, false)
             }
+        setPauseNotificationAction(null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -172,17 +173,24 @@ class AnimeDownloaderService : Service() {
         ContextCompat.registerReceiver(
             this,
             cancelReceiver,
-            IntentFilter(ACTION_CANCEL_DOWNLOAD),
-            // Only this app may cancel downloads.
+            IntentFilter().apply {
+                addAction(ACTION_CANCEL_DOWNLOAD)
+                addAction(ACTION_PAUSE_DOWNLOAD)
+                addAction(ACTION_RESUME_DOWNLOAD)
+                addAction(ACTION_RETRY_DOWNLOAD)
+                addAction(ACTION_PAUSE_ALL_DOWNLOADS)
+            },
+            // Only this app may control downloads.
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        AnimeQueueStore.loadIfNeeded()
         ensureWifiMonitor()
     }
 
     /**
      * MAX MERGE M3 HOLD (Blocker 6): Wi-Fi → cellular mid-transfer guard.
-     * Edge-triggered exactly once per loss; stops active work through the
-     * existing safe path. Manual retry only — never auto-resume.
+     * Edge-triggered exactly once per loss; pauses active work and preserves
+     * partial temp files. Manual resume only — never auto-resume.
      */
     private var wifiLossMonitor: WifiLossMonitor? = null
 
@@ -190,7 +198,7 @@ class AnimeDownloaderService : Service() {
         val monitor = wifiLossMonitor ?: WifiLossMonitor(
             this,
             onBlocked = {
-                cancelAllDownloads()
+                pauseAllDownloads(wifiLost = true)
                 snackString(getString(R.string.download_wifi_only_warning))
             }
         ).also { wifiLossMonitor = it }
@@ -225,6 +233,22 @@ class AnimeDownloaderService : Service() {
             cancelAllDownloads()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_PAUSE_ALL_DOWNLOADS) {
+            pauseAllDownloads(wifiLost = intent.getBooleanExtra(EXTRA_WIFI_LOST, false))
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_PAUSE_DOWNLOAD) {
+            intent.getStringExtra(EXTRA_TASK_NAME)?.let { pauseDownload(it) }
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RESUME_DOWNLOAD) {
+            intent.getStringExtra(EXTRA_TASK_NAME)?.let { resumeDownload(it) }
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RETRY_DOWNLOAD) {
+            intent.getStringExtra(EXTRA_TASK_NAME)?.let { retryDownload(it) }
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_PURGE_ALL_ANIME) {
             // MAX MERGE M3 HOLD (Blocker 2): ownership-safe purge
             // transaction — snapshot real jobs, cancel, JOIN, settle,
@@ -239,6 +263,9 @@ class AnimeDownloaderService : Service() {
             toast(getString(R.string.download_addon_not_found))
             failQueueNoAddon()
             return START_NOT_STICKY
+        }
+        AnimeServiceDataSingleton.downloadQueue.forEach { queuedTask ->
+            AnimeQueueStore.upsert(queuedTask, AnimeTaskStatus.QUEUED)
         }
         snackString("Download started")
         ensureProcessor()
@@ -279,12 +306,14 @@ class AnimeDownloaderService : Service() {
         // Dropped task is failure-broadcast (user-visible retry),
         // never silently kept; ownership untouched (no job launched).
         if (PrefManager.getVal<Boolean>(PrefName.DownloadWifiOnly) && !ani.dantotsu.isWifiConnected(this@AnimeDownloaderService)) {
+            AnimeQueueStore.upsert(task, AnimeTaskStatus.PAUSED, AnimeServiceDataSingleton.progress[task.getTaskName()] ?: 0)
             broadcastDownloadFailed(task.episode, task.sourceMedia?.id)
             withContext(Dispatchers.Main) {
                 snackString(getString(R.string.download_wifi_only_warning))
             }
             return null
         }
+        AnimeQueueStore.upsert(task, AnimeTaskStatus.ACTIVE, AnimeServiceDataSingleton.progress[task.getTaskName()] ?: 0)
         val permits = semaphore
         // The record holder breaks the LAZY self-reference: the
         // outer finally must retire by Job identity (see below).
@@ -502,7 +531,159 @@ class AnimeDownloaderService : Service() {
     }
 
     @UnstableApi
+    fun pauseDownload(taskName: String) {
+        val queued = AnimeServiceDataSingleton.downloadQueue.filter { it.getTaskName() == taskName }
+        queued.forEach { task ->
+            task.paused = true
+            task.cancelled = true
+            AnimeQueueStore.upsert(task, AnimeTaskStatus.PAUSED, AnimeServiceDataSingleton.progress[taskName] ?: 0)
+        }
+        AnimeServiceDataSingleton.downloadQueue.removeAll { it.getTaskName() == taskName }
+
+        val live = currentTasks.filter { it.getTaskName() == taskName }
+        live.forEach { task ->
+            task.paused = true
+            task.cancelled = true
+            val dl = if (task.sessionId != -1L) ffExtension?.getDownloadedBytes(task.sessionId)?.takeIf { it >= 0L } else null
+            val tot = if (task.sessionId != -1L) ffExtension?.getEstimatedTotalBytes(task.sessionId)?.takeIf { it > 0L } else null
+            val pct = AnimeServiceDataSingleton.progress[taskName]
+            AnimeQueueStore.upsert(task, AnimeTaskStatus.PAUSED, pct ?: 0)
+            AnimeQueueStore.updateStatus(taskName, AnimeTaskStatus.PAUSED, dl, tot, pct)
+            if (task.sessionId != -1L) {
+                runCatching { ffExtension?.pauseDownload(task.sessionId) }
+            }
+            task.sourceMedia?.id?.let { mediaId ->
+                AnimeDownloader.stopDownload(mediaId, task.episode)
+            }
+            broadcastDownloadFailed(task.episode, task.sourceMedia?.id)
+        }
+        AnimeServiceDataSingleton.progress.remove(taskName)
+
+        CoroutineScope(Dispatchers.Default).launch {
+            val victim = mutex.withLock {
+                downloadJobs[taskName]?.also { it.cancel() }
+            }
+            withTimeoutOrNull(30_000) { victim?.join() }
+            val stillBusy = currentTasks.isNotEmpty() ||
+                AnimeServiceDataSingleton.downloadQueue.isNotEmpty() ||
+                downloadJobs.isNotEmpty()
+            if (!stillBusy && !purgeActive) {
+                postPausedNotification(wifiLost = false)
+                withContext(Dispatchers.Main) {
+                    if (AnimeServiceDataSingleton.downloadQueue.isEmpty()) stopSelfResult(lastStartId)
+                }
+            } else {
+                updateNotification()
+            }
+        }
+    }
+
+    @UnstableApi
+    fun pauseAllDownloads(wifiLost: Boolean = false) {
+        val queued = AnimeServiceDataSingleton.downloadQueue.toList()
+        AnimeServiceDataSingleton.downloadQueue.clear()
+        queued.forEach { task ->
+            task.paused = true
+            task.cancelled = true
+            AnimeQueueStore.upsert(task, AnimeTaskStatus.PAUSED, AnimeServiceDataSingleton.progress[task.getTaskName()] ?: 0)
+        }
+        val live = currentTasks.toList()
+        live.forEach { task ->
+            val key = task.getTaskName()
+            task.paused = true
+            task.cancelled = true
+            val dl = if (task.sessionId != -1L) ffExtension?.getDownloadedBytes(task.sessionId)?.takeIf { it >= 0L } else null
+            val tot = if (task.sessionId != -1L) ffExtension?.getEstimatedTotalBytes(task.sessionId)?.takeIf { it > 0L } else null
+            val pct = AnimeServiceDataSingleton.progress[key]
+            AnimeQueueStore.upsert(task, AnimeTaskStatus.PAUSED, pct ?: 0)
+            AnimeQueueStore.updateStatus(key, AnimeTaskStatus.PAUSED, dl, tot, pct)
+            if (task.sessionId != -1L) {
+                runCatching { ffExtension?.pauseDownload(task.sessionId) }
+            }
+            task.sourceMedia?.id?.let { mediaId ->
+                AnimeDownloader.stopDownload(mediaId, task.episode)
+            }
+            broadcastDownloadFailed(task.episode, task.sourceMedia?.id)
+        }
+        AnimeServiceDataSingleton.progress.clear()
+        purgeScope.launch {
+            mutex.withLock {
+                downloadJobs.values.forEach { it.cancel() }
+            }
+            postPausedNotification(wifiLost)
+            if (isPurgeSettled() && !purgeActive) {
+                withContext(Dispatchers.Main) { stopSelfResult(lastStartId) }
+            }
+        }
+    }
+
+    private fun buildServicePendingIntent(action: String, taskName: String?, requestCode: Int): android.app.PendingIntent {
+        val intent = Intent(this, AnimeDownloaderService::class.java).apply {
+            this.action = action
+            if (taskName != null) putExtra(EXTRA_TASK_NAME, taskName)
+        }
+        val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        return android.app.PendingIntent.getForegroundService(this, requestCode, intent, flags)
+    }
+
+    private fun setPauseNotificationAction(taskName: String?) {
+        val action = if (taskName != null) ACTION_PAUSE_DOWNLOAD else ACTION_PAUSE_ALL_DOWNLOADS
+        builder.clearActions()
+        builder.addAction(
+            R.drawable.ic_round_pause_24,
+            getString(R.string.downloads_pause),
+            buildServicePendingIntent(action, taskName, REQUEST_CODE_PAUSE),
+        )
+    }
+
+    private fun setResumeNotificationAction(taskName: String?) {
+        builder.clearActions()
+        if (taskName != null) {
+            builder.addAction(
+                R.drawable.ic_round_play_arrow_24,
+                getString(R.string.downloads_resume),
+                buildServicePendingIntent(ACTION_RESUME_DOWNLOAD, taskName, REQUEST_CODE_RESUME),
+            )
+        }
+    }
+
+    private fun postPausedNotification(wifiLost: Boolean) {
+        val text = getString(
+            if (wifiLost) R.string.downloads_paused_wifi_notification
+            else R.string.downloads_paused_notification
+        )
+        val resumeTaskName = AnimeQueueStore.pausedAndFailed().firstOrNull()?.taskName
+        setResumeNotificationAction(resumeTaskName)
+        builder.setContentText(text).setProgress(0, 0, false).setOngoing(false)
+        try {
+            notificationManager.notify(NOTIFICATION_ID, builder.build())
+        } catch (_: SecurityException) {
+        }
+    }
+
+    @UnstableApi
+    fun resumeDownload(taskName: String) {
+        val persisted = AnimeQueueStore.get(taskName) ?: return
+        if (PrefManager.getVal<Boolean>(PrefName.DownloadWifiOnly) && !ani.dantotsu.isWifiConnected(this)) {
+            AnimeQueueStore.updateStatus(taskName, AnimeTaskStatus.PAUSED)
+            snackString(getString(R.string.download_wifi_only_warning))
+            return
+        }
+        if (AnimeServiceDataSingleton.downloadQueue.any { it.getTaskName() == taskName } ||
+            currentTasks.any { it.getTaskName() == taskName }) {
+            return
+        }
+        AnimeQueueStore.updateStatus(taskName, AnimeTaskStatus.QUEUED)
+        AnimeServiceDataSingleton.downloadQueue.offer(persisted.toAnimeDownloadTask())
+        ensureProcessor()
+    }
+
+    @UnstableApi
+    fun retryDownload(taskName: String) = resumeDownload(taskName)
+
+    @UnstableApi
     fun cancelDownload(taskName: String) {
+        AnimeQueueStore.remove(taskName)
         // Queued tasks never launched: drop directly through the safe path.
         val queued =
             AnimeServiceDataSingleton.downloadQueue.filter { it.getTaskName() == taskName }
@@ -562,6 +743,13 @@ class AnimeDownloaderService : Service() {
         } else {
             "All downloads completed"
         }
+        val activeTaskName = if (pendingDownloads == 1) {
+            currentTasks.firstOrNull()?.getTaskName()
+                ?: AnimeServiceDataSingleton.downloadQueue.peek()?.getTaskName()
+        } else {
+            null
+        }
+        setPauseNotificationAction(activeTaskName)
         builder.setContentText(text)
         if (ActivityCompat.checkSelfPermission(
                 this,
@@ -627,7 +815,7 @@ class AnimeDownloaderService : Service() {
                     task.episode
                 ) ?: throw Exception("Failed to create output directory")
 
-                val extension = ffExtension!!.getFileExtension()
+                val extension = ffExtension.getFileExtension()
                 outputDir.findFile("${task.getTaskName().findValidName()}.${extension.first}")
                     ?.delete()
 
@@ -739,14 +927,15 @@ class AnimeDownloaderService : Service() {
                         }
                         toast("${getTaskName(task.title, task.episode)} Download failed")
                         Logger.log("Download failed: ${ffExtension.getStackTrace(ffTask)}")
-                        downloadsManager.removeDownload(
-                            DownloadedType(
-                                task.title,
-                                task.episode,
-                                MediaType.ANIME,
-                            ),
-                            false
-                        ) {}
+                        val dl = ffExtension.getDownloadedBytes(ffTask).takeIf { it >= 0L }
+                        val tot = ffExtension.getEstimatedTotalBytes(ffTask).takeIf { it > 0L }
+                        AnimeQueueStore.updateStatus(
+                            task.getTaskName(),
+                            if (task.paused) AnimeTaskStatus.PAUSED else AnimeTaskStatus.FAILED,
+                            dl,
+                            tot,
+                            percent.get(),
+                        )
                         Injekt.get<CrashlyticsInterface>().logException(
                             Exception(
                                 "Anime Download failed:" +
@@ -763,7 +952,8 @@ class AnimeDownloaderService : Service() {
                     kotlinx.coroutines.delay(300.milliseconds)
                 }
                 if (task.cancelled) {
-                    ffExtension.cancelDownload(ffTask)
+                    if (task.paused) ffExtension.pauseDownload(ffTask)
+                    else ffExtension.cancelDownload(ffTask)
                     return@withContext
                 }
                 publishProgress(force = true)
@@ -833,6 +1023,7 @@ class AnimeDownloaderService : Service() {
                         MediaType.ANIME,
                     )
                     if (task.cancelled) return@withContext
+                    AnimeQueueStore.remove(task.getTaskName())
                     downloadsManager.addDownload(downloadType)
                     val size = downloadsManager.getSize(downloadType)
                     currentTasks.removeAll { it.getTaskName() == task.getTaskName() }
@@ -852,14 +1043,21 @@ class AnimeDownloaderService : Service() {
                     snackString("Exception while downloading file: ${e.message}")
                     e.printStackTrace()
                     Injekt.get<CrashlyticsInterface>().logException(e)
+                    AnimeQueueStore.updateStatus(
+                        task.getTaskName(),
+                        if (task.paused) AnimeTaskStatus.PAUSED else AnimeTaskStatus.FAILED,
+                    )
                     if (!task.cancelled) {
                         broadcastDownloadFailed(task.episode, task.sourceMedia?.id)
                     }
                 }
             } finally {
-                // Stop orphan engine work after user cancel
+                // Stop orphan engine work after user cancel or pause
                 if (task.cancelled && task.sessionId != -1L) {
-                    runCatching { ffExtension?.cancelDownload(task.sessionId) }
+                    runCatching {
+                        if (task.paused) ffExtension.pauseDownload(task.sessionId)
+                        else ffExtension.cancelDownload(task.sessionId)
+                    }
                 }
                 task.sourceMedia?.id?.let { mediaId ->
                     AnimeDownloader.stopDownload(mediaId, task.episode)
@@ -1028,11 +1226,15 @@ class AnimeDownloaderService : Service() {
     private val cancelReceiver = object : BroadcastReceiver() {
         @androidx.annotation.OptIn(UnstableApi::class)
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == ACTION_CANCEL_DOWNLOAD) {
-                val taskName = intent.getStringExtra(EXTRA_TASK_NAME)
-                taskName?.let {
-                    cancelDownload(it)
-                }
+            val taskName = intent.getStringExtra(EXTRA_TASK_NAME)
+            when (intent.action) {
+                ACTION_CANCEL_DOWNLOAD -> taskName?.let { cancelDownload(it) }
+                ACTION_PAUSE_DOWNLOAD -> taskName?.let { pauseDownload(it) }
+                ACTION_RESUME_DOWNLOAD -> taskName?.let { resumeDownload(it) }
+                ACTION_RETRY_DOWNLOAD -> taskName?.let { retryDownload(it) }
+                ACTION_PAUSE_ALL_DOWNLOADS -> pauseAllDownloads(
+                    wifiLost = intent.getBooleanExtra(EXTRA_WIFI_LOST, false),
+                )
             }
         }
     }
@@ -1049,7 +1251,8 @@ class AnimeDownloaderService : Service() {
         val retries: Int = 2,
         val simultaneousDownloads: Int = 2,
         var sessionId: Long = -1,
-        @Volatile var cancelled: Boolean = false
+        @Volatile var cancelled: Boolean = false,
+        @Volatile var paused: Boolean = false,
     ) {
         fun getTaskName(): String {
             return "${title.replace("/", "")}/${episode.replace("/", "")}"
@@ -1064,7 +1267,14 @@ class AnimeDownloaderService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 1103
+        private const val REQUEST_CODE_PAUSE = 1104
+        private const val REQUEST_CODE_RESUME = 1105
         const val ACTION_CANCEL_DOWNLOAD = "action_cancel_download"
+        const val ACTION_PAUSE_DOWNLOAD = "action_pause_download"
+        const val ACTION_RESUME_DOWNLOAD = "action_resume_download"
+        const val ACTION_RETRY_DOWNLOAD = "action_retry_download"
+        const val ACTION_PAUSE_ALL_DOWNLOADS = "action_pause_all_downloads"
+        const val EXTRA_WIFI_LOST = "extra_wifi_lost"
         const val EXTRA_TASK_NAME = "extra_task_name"
         /** MAX MERGE M3 (Blocker 5): delete-all / Wi-Fi-loss entry point. */
         const val ACTION_CANCEL_ALL_DOWNLOADS = "action_cancel_all_downloads"

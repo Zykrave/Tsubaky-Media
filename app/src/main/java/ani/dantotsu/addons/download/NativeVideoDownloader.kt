@@ -45,7 +45,18 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
     private val nextSessionId = AtomicLong(1000)
     private val activeSessions = ConcurrentHashMap<Long, DownloadSession>()
     private val cancelledSessions = ConcurrentHashMap.newKeySet<Long>()
+    private val pausedSessions = ConcurrentHashMap.newKeySet<Long>()
     private val uriMap = ConcurrentHashMap<String, Uri>()
+
+    private fun deterministicTempKey(videoUrl: String, downloadPath: String): String {
+        val bytes = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$videoUrl|$downloadPath".toByteArray(Charsets.UTF_8))
+        return bytes.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Preserve partial temp files on pause or network/timeout failure; delete only on explicit cancel or completion. */
+    private fun shouldDeleteTempFiles(sessionId: Long, completed: Boolean): Boolean =
+        completed || (sessionId in cancelledSessions && sessionId !in pausedSessions)
 
     // aria2 process variables
     private var aria2Process: Process? = null
@@ -199,6 +210,7 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
     }
 
     override fun cancelDownload(sessionId: Long) {
+        pausedSessions.remove(sessionId)
         cancelledSessions.add(sessionId)
         val session = activeSessions[sessionId]
         session?.cancel()
@@ -208,8 +220,18 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
         }
     }
 
+    override fun pauseDownload(sessionId: Long) {
+        pausedSessions.add(sessionId)
+        cancelledSessions.add(sessionId)
+        val session = activeSessions[sessionId]
+        session?.cancel()
+        if (session is DownloadSession.FFMpegSession || session == null) {
+            runCatching { FFmpegKit.cancel(sessionId) }
+        }
+    }
+
     private fun isSessionCancelled(sessionId: Long): Boolean {
-        if (cancelledSessions.contains(sessionId)) return true
+        if (cancelledSessions.contains(sessionId) || pausedSessions.contains(sessionId)) return true
         val session = activeSessions[sessionId] ?: return false
         return session.getStatus() == "FAILED" ||
             (session !is DownloadSession.FFMpegSession && session.hadError())
@@ -288,9 +310,10 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
         val isHls = videoUrl.contains(".m3u8", ignoreCase = true) || videoUrl.contains("m3u8", ignoreCase = true)
         val isDash = videoUrl.contains(".mpd", ignoreCase = true) || videoUrl.contains("mpd", ignoreCase = true)
 
+        val tempKey = deterministicTempKey(videoUrl, downloadPath)
         if (isHls && subtitleUrls.isEmpty() && audioUrls.isEmpty()) {
             // HLS → parallel segments → remux once straight to destination MKV
-            val tempFile = File(context.cacheDir, "hls_dl_${sessionId}.ts")
+            val tempFile = File(context.cacheDir, "hls_dl_${tempKey}.ts")
             val session = DownloadSession.HlsSession(sessionId, downloadPath, context)
             activeSessions[sessionId] = session
 
@@ -298,7 +321,7 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
                 try {
                     session.currentStatus = "RUNNING"
                     val hlsResult = runParallelHlsDownload(
-                        videoUrl, headers, tempFile, sessionId
+                        videoUrl, headers, tempFile, sessionId, tempKey
                     ) { progressPercent, durationSec ->
                         session.durationSeconds = durationSec
                         // Service maps stat/1000 → percent
@@ -330,14 +353,22 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
                     Logger.log("Built-in: Parallel HLS download failed: ${e.message}")
                     e.printStackTrace()
                 } finally {
-                    if (tempFile.exists()) tempFile.delete()
+                    val completed = session.currentStatus == "COMPLETED"
+                    if (shouldDeleteTempFiles(sessionId, completed) && tempFile.exists()) {
+                        tempFile.delete()
+                    }
+                    if (completed && sessionId !in pausedSessions) {
+                        File(context.cacheDir, "hls_parts_${tempKey}").deleteRecursively()
+                    } else if (sessionId in cancelledSessions && sessionId !in pausedSessions) {
+                        File(context.cacheDir, "hls_parts_${tempKey}").deleteRecursively()
+                    }
                 }
             }
             return sessionId
 
         } else if (!isHls && !isDash && subtitleUrls.isEmpty() && audioUrls.isEmpty()) {
             // Progressive HTTP/HTTPS URL -> Download using multi-connection aria2 subprocess (with OkHttp fallback)
-            val tempFile = File(context.cacheDir, "aria_dl_${sessionId}.bin")
+            val tempFile = File(context.cacheDir, "aria_dl_${tempKey}.bin")
             val targetUri = uriMap[downloadPath]
             val session = DownloadSession.Aria2Session(sessionId, downloadPath, context)
             activeSessions[sessionId] = session
@@ -392,28 +423,41 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
                             delay(500.milliseconds)
                         }
                     } else {
-                        // Fallback to OkHttp progressive downloader
+                        // Fallback to OkHttp progressive downloader with Range resume support
                         val session = activeSessions[sessionId] as? DownloadSession.Aria2Session
                         session?.currentStatus = "RUNNING"
 
                         val client = Injekt.get<NetworkHelper>().downloadClient
                         val okHeaders = headers.toHeaders()
-                        val req = Request.Builder().url(videoUrl).headers(okHeaders).build()
+                        val existingSize = if (tempFile.exists()) tempFile.length() else 0L
+                        val req = ani.dantotsu.download.DownloadsManager.buildResumableRequest(
+                            url = videoUrl,
+                            headers = okHeaders,
+                            existingSize = existingSize,
+                        )
 
                         client.newCall(req).execute().use { res ->
                             if (!res.isSuccessful) throw IOException("HTTP error code: ${res.code}")
+                            val isPartial = res.code == 206 && existingSize > 0L
                             val body = res.body
-                            val contentLength = body.contentLength()
+                            val reportedLength = body.contentLength()
+                            val contentLength = when {
+                                isPartial && reportedLength > 0L -> existingSize + reportedLength
+                                else -> reportedLength
+                            }
 
                             if (session != null && contentLength > 0L) {
                                 session.totalBytes = contentLength
                             }
+                            if (session != null && isPartial) {
+                                session.downloadedBytes = existingSize
+                            }
 
                             body.byteStream().use { input ->
-                                FileOutputStream(tempFile).use { output ->
+                                FileOutputStream(tempFile, isPartial).use { output ->
                                     val buffer = ByteArray(65536)
                                     var bytesRead: Int
-                                    var totalBytesRead = 0L
+                                    var totalBytesRead = if (isPartial) existingSize else 0L
                                     while (isActive) {
                                         bytesRead = input.read(buffer)
                                         if (bytesRead == -1) break
@@ -468,14 +512,18 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
                     Logger.log("Built-in: aria2/okhttp download failed: ${e.message}")
                     e.printStackTrace()
                 } finally {
-                    if (tempFile.exists()) tempFile.delete()
+                    val completed = (activeSessions[sessionId] as? DownloadSession.Aria2Session)
+                        ?.currentStatus == "COMPLETED"
+                    if (shouldDeleteTempFiles(sessionId, completed) && tempFile.exists()) {
+                        tempFile.delete()
+                    }
                 }
             }
             return sessionId
 
         } else if (isHls) {
             // Complex HLS: parallel video + subs + audio, then single mux to destination
-            val tempVideoFile = File(context.cacheDir, "hls_dl_${sessionId}_video.ts")
+            val tempVideoFile = File(context.cacheDir, "hls_dl_${tempKey}_video.ts")
             val session = DownloadSession.ComplexHlsSession(sessionId, downloadPath, context)
             activeSessions[sessionId] = session
 
@@ -490,7 +538,7 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
                     coroutineScope {
                         val videoDeferred = async {
                             runParallelHlsDownload(
-                                videoUrl, headers, tempVideoFile, sessionId
+                                videoUrl, headers, tempVideoFile, sessionId, tempKey
                             ) { progressPercent, durationSec ->
                                 session.durationSeconds = durationSec
                                 // Keep segment-based byte totals from updateHlsSessionBytes
@@ -565,8 +613,12 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
                     Logger.log("Built-in: Complex HLS download failed: ${e.message}")
                     e.printStackTrace()
                 } finally {
-                    localTempFiles.forEach { file ->
-                        if (file.exists()) file.delete()
+                    val completed = session.currentStatus == "COMPLETED"
+                    if (shouldDeleteTempFiles(sessionId, completed)) {
+                        localTempFiles.forEach { file ->
+                            if (file.exists()) file.delete()
+                        }
+                        File(context.cacheDir, "hls_parts_${tempKey}").deleteRecursively()
                     }
                 }
             }
@@ -700,6 +752,7 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
         headers: Map<String, String>,
         tempFile: File,
         sessionId: Long,
+        tempKey: String = deterministicTempKey(playlistUrl, tempFile.absolutePath),
         progressCallback: (progressPercent: Int, durationSeconds: Double) -> Unit
     ): HlsDownloadResult = withContext(Dispatchers.IO) {
         val client = Injekt.get<NetworkHelper>().downloadClient
@@ -724,9 +777,10 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
 
         val host = playlistUrl.toUri().host ?: ""
         val threadCount = calculateDynamicConcurrency(host)
-        val segmentFolder = File(context.cacheDir, "hls_parts_${sessionId}_${System.nanoTime()}")
+        val segmentFolder = File(context.cacheDir, "hls_parts_${tempKey}")
         segmentFolder.mkdirs()
 
+        var completedSegments = false
         try {
             coroutineScope {
                 repeat(threadCount) {
@@ -736,6 +790,25 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
                                 if (segmentQueue.isNotEmpty()) segmentQueue.removeAt(0) else null
                             } ?: break
                             val partFile = File(segmentFolder, "seg_${seg.first}.part")
+
+                            // Skip already-downloaded segment files when resuming
+                            if (partFile.exists() && partFile.length() > 0L) {
+                                val dataSize = partFile.length()
+                                downloadedCount.increment()
+                                downloadedBytes.addAndGet(dataSize)
+                                updateHlsSessionBytes(
+                                    sessionId,
+                                    downloadedBytes.get(),
+                                    downloadedCount.sum(),
+                                    parsed.segments.size
+                                )
+                                val percent =
+                                    (downloadedCount.sum().toDouble() * 100 / parsed.segments.size)
+                                        .toInt()
+                                        .coerceIn(0, 100)
+                                progressCallback(percent, parsed.durationSeconds)
+                                continue
+                            }
 
                             var success = false
                             var attempts = 0
@@ -788,13 +861,16 @@ class NativeVideoDownloader(private val context: Context) : DownloadAddonApiV2 {
             if (tempFile.length() == 0L) {
                 throw IOException("HLS download produced empty file")
             }
+            completedSegments = true
 
             HlsDownloadResult(
                 durationSeconds = parsed.durationSeconds,
                 totalBytes = tempFile.length()
             )
         } finally {
-            segmentFolder.deleteRecursively()
+            if (shouldDeleteTempFiles(sessionId, completedSegments)) {
+                segmentFolder.deleteRecursively()
+            }
         }
     }
 

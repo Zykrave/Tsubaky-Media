@@ -6,6 +6,9 @@ interface DownloadAddonApiV2 {
 
     fun cancelDownload(sessionId: Long)
 
+    /** Stop the active transfer without deleting partial temp files so it can resume later. */
+    fun pauseDownload(sessionId: Long) = cancelDownload(sessionId)
+
     fun setDownloadPath(context: Context, uri: Uri): String
 
     fun getReadPath(context: Context, uri: Uri): String

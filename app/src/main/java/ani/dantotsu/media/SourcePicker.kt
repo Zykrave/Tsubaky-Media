@@ -287,12 +287,15 @@ internal object SourcePicker {
         onApplyLayout: (style: Int, reversed: Boolean) -> Unit,
         onMultiDownload: (count: Int) -> Unit,
         onRefresh: () -> Unit,
+        onOpenDownloadQueue: (() -> Unit)? = null,
+        onSelectEpisodes: (() -> Unit)? = null,
     ) {
         val dialogBinding = DialogLayoutBinding.inflate(inflater)
         var refresh = false
         var run = false
         var reversed = initialReversed
         var style = initialStyle
+        var optionsDialog: androidx.appcompat.app.AlertDialog? = null
 
         dialogBinding.apply {
             mediaSourceTop.rotation = if (reversed) -90f else 90f
@@ -398,27 +401,44 @@ internal object SourcePicker {
                         downloadNo.setText(picked.toString(), TextView.BufferType.EDITABLE)
                     }
                 }
+                val hasActions = onSelectEpisodes != null || onOpenDownloadQueue != null
+                mediaDownloadActionsRow.visibility = if (hasActions) View.VISIBLE else View.GONE
+                if (onSelectEpisodes != null) {
+                    mediaSelectEpisodesButton.visibility = View.VISIBLE
+                    mediaSelectEpisodesButton.setOnClickListener {
+                        optionsDialog?.dismiss()
+                        onSelectEpisodes()
+                    }
+                }
+                if (onOpenDownloadQueue != null) {
+                    mediaOpenQueueButton.visibility = View.VISIBLE
+                    mediaOpenQueueButton.setOnClickListener {
+                        optionsDialog?.dismiss()
+                        onOpenDownloadQueue()
+                    }
+                }
             }
 
             resetProgress.setOnClickListener { onResetProgress() }
             resetProgressDef.text = resetProgressLabel
 
-            context.customAlertDialog().apply {
-                setTitle("Options")
-                setCustomView(dialogBinding.root)
-                setPosButton("OK") {
+            optionsDialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                .setTitle("Options")
+                .setView(dialogBinding.root)
+                .setPositiveButton("OK") { dialog, _ ->
                     if (run) onApplyLayout(style, reversed)
                     val count = downloadNo.text.toString().toIntOrNull()
                     if (count != null && count > 0) {
                         onMultiDownload(count)
                     }
                     if (refresh) onRefresh()
+                    dialog.dismiss()
                 }
-                setNegButton("Cancel") {
+                .setNegativeButton("Cancel") { dialog, _ ->
                     if (refresh) onRefresh()
+                    dialog.dismiss()
                 }
-                show()
-            }
+                .show()
         }
     }
 }

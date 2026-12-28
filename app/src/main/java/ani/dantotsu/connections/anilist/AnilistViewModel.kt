@@ -205,6 +205,10 @@ class AnilistHomeViewModel : ViewModel() {
             val cachedWithAge = Anilist.query.loadHomePageCacheWithAge()
             if (cachedWithAge != null) {
                 val (cachedRes, ageMs) = cachedWithAge
+                // Post Continue Watching immediately on cold start before banner seeding or refresh.
+                if (animeContinue.value == null) {
+                    cachedRes["currentAnime"]?.let { animeContinue.postValue(it) }
+                }
                 Anilist.query.seedBannerImagesFromHome(cachedRes)
                 postHomePageData(cachedRes)
                 if (ageMs >= HOME_FRESH_TTL_MS) {
@@ -228,6 +232,9 @@ class AnilistHomeViewModel : ViewModel() {
             // Show any older disk snapshot quietly while fresh data loads or waits on 429.
             val staleRes = Anilist.query.loadHomePageCacheStale()
             if (staleRes != null && staleRes.isNotEmpty()) {
+                if (animeContinue.value == null) {
+                    staleRes["currentAnime"]?.let { animeContinue.postValue(it) }
+                }
                 Anilist.query.seedBannerImagesFromHome(staleRes)
                 postHomePageData(staleRes)
             }

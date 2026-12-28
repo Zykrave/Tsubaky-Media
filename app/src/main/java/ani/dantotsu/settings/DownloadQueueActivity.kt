@@ -38,17 +38,22 @@ import ani.dantotsu.download.DownloadedType
 import ani.dantotsu.download.DownloadsManager
 import ani.dantotsu.download.DownloadsManager.Companion.compareName
 import ani.dantotsu.download.anime.AnimeDownloaderService
+import ani.dantotsu.download.anime.AnimeQueueStore
 import ani.dantotsu.download.anime.AnimeServiceDataSingleton
+import ani.dantotsu.download.anime.AnimeTaskStatus
+import ani.dantotsu.download.anime.PersistedAnimeTask
+import ani.dantotsu.download.findValidName
 import ani.dantotsu.download.manga.MangaDownloaderService
 import ani.dantotsu.download.manga.MangaQueueCancel
 import ani.dantotsu.download.manga.MangaServiceDataSingleton
 import ani.dantotsu.download.novel.NovelDownloaderService
 import ani.dantotsu.download.novel.NovelServiceDataSingleton
 import ani.dantotsu.initActivity
-import ani.dantotsu.loadImage
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaDetailsActivity
+import ani.dantotsu.media.MediaNameAdapter
 import ani.dantotsu.media.MediaType
+import ani.dantotsu.media.anime.player.EpisodeResumeKeys
 import ani.dantotsu.navBarHeight
 import ani.dantotsu.others.sharedAxisDirection
 import ani.dantotsu.others.sharedAxisX
@@ -56,6 +61,8 @@ import ani.dantotsu.settings.data.SettingsDataActivity
 import ani.dantotsu.settings.rows.SettingsCards
 import ani.dantotsu.settings.rows.markSegment
 import ani.dantotsu.settings.saving.PrefManager
+import ani.dantotsu.settings.saving.PrefName
+import ani.dantotsu.isWifiConnected
 import ani.dantotsu.snackString
 import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
@@ -91,7 +98,14 @@ class DownloadQueueActivity : AppCompatActivity() {
     private var measureJob: Job? = null
     private var selectedType: MediaType = MediaType.ANIME
     private val folderSizeCache = mutableMapOf<String, Long>()
+    private val episodeSizeCache = mutableMapOf<String, Long>()
     private val coverPathCache = mutableMapOf<String, String?>()
+    private var browsingAnimeTitle: String? = null
+    private var browsingAnimeMedia: Media? = null
+    private var folderBackCallback: androidx.activity.OnBackPressedCallback? = null
+    private var isSelectionMode: Boolean = false
+    private val selectedKeys = linkedSetOf<String>()
+    private var selectionBackCallback: androidx.activity.OnBackPressedCallback? = null
     private var deviceTotalBytes: Long = 0L
     private var deviceAvailableBytes: Long = 0L
     private var lastDownloadedBytes: Long = 0L
@@ -139,8 +153,26 @@ class DownloadQueueActivity : AppCompatActivity() {
             insets
         }
 
+        AnimeQueueStore.loadIfNeeded()
+
+        val backCallback = object : androidx.activity.OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                if (browsingAnimeTitle != null) {
+                    exitAnimeFolder()
+                }
+            }
+        }
+        folderBackCallback = backCallback
+        onBackPressedDispatcher.addCallback(this, backCallback)
+
         binding.downloadQueueBack.setOnClickListener {
-            onBackPressedDispatcher.onBackPressed()
+            if (browsingAnimeTitle != null) exitAnimeFolder()
+            else onBackPressedDispatcher.onBackPressed()
+        }
+
+        binding.downloadQueueOpenDetails.setOnClickListener {
+            val title = browsingAnimeTitle ?: return@setOnClickListener
+            openMediaDetails(title, MediaType.ANIME)
         }
 
         binding.downloadQueueClear.setOnClickListener {
@@ -153,9 +185,33 @@ class DownloadQueueActivity : AppCompatActivity() {
 
         adapter = DownloadsAdapter(
             onCancelQueueClick = { item -> cancelTask(item) },
+            onPauseQueueClick = { item -> pauseTask(item) },
+            onResumePersistedClick = { task -> resumeOrRetryTask(task) },
+            onCancelPersistedClick = { task -> cancelPersistedTask(task) },
             onDeleteMediaClick = { title, type -> showDeleteMediaDialog(title, type) },
-            onOpenMediaClick = { title, type -> openDownloadedMedia(title, type) },
+            onOpenMediaClick = { title, type ->
+                if (isSelectionMode) {
+                    toggleSelectionKey(titleKey(title, type))
+                } else if (type == MediaType.ANIME) {
+                    openAnimeFolder(title)
+                } else {
+                    openMediaDetails(title, type)
+                }
+            },
+            onLongPressMedia = { title, type -> enterSelectionMode(titleKey(title, type)) },
+            onPlayEpisodeClick = { title, ep ->
+                if (isSelectionMode) {
+                    toggleSelectionKey(ep)
+                } else {
+                    playDownloadedEpisode(title, ep)
+                }
+            },
+            onLongPressEpisode = { _, ep -> enterSelectionMode(ep) },
+            onDeleteEpisodeClick = { title, ep -> showDeleteEpisodeDialog(title, ep) },
         )
+
+        setupWifiOnlyChip()
+        setupSelectionBar()
 
         binding.downloadQueueRecyclerView.layoutManager = LinearLayoutManager(this)
         (binding.downloadQueueRecyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
@@ -185,6 +241,7 @@ class DownloadQueueActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        syncWifiOnlyChip()
         // Last known sizes and covers stay on screen until the new measurement replaces them.
         updateDeviceStorage()
         measureAllDownloadedMedia()
@@ -200,6 +257,191 @@ class DownloadQueueActivity : AppCompatActivity() {
         measureJob?.cancel()
         runCatching { unregisterReceiver(mangaScopeDeleteReceiver) }
         super.onDestroy()
+    }
+
+    private fun titleKey(title: String, type: MediaType): String = "${type.name}|$title"
+
+    private fun syncWifiOnlyChip() {
+        val enabled = PrefManager.getVal<Boolean>(PrefName.DownloadWifiOnly)
+        if (binding.downloadWifiOnlyChip.isChecked != enabled) {
+            binding.downloadWifiOnlyChip.isChecked = enabled
+        }
+    }
+
+    private fun setupWifiOnlyChip() {
+        syncWifiOnlyChip()
+        binding.downloadWifiOnlyChip.setOnClickListener {
+            val enabled = binding.downloadWifiOnlyChip.isChecked
+            PrefManager.setVal(PrefName.DownloadWifiOnly, enabled)
+            if (enabled && !isWifiConnected(this)) {
+                val hasActiveAnime = AnimeServiceDataSingleton.currentTasks.isNotEmpty() ||
+                    AnimeServiceDataSingleton.downloadQueue.isNotEmpty()
+                if (hasActiveAnime) {
+                    val intent = Intent(this, AnimeDownloaderService::class.java).apply {
+                        action = AnimeDownloaderService.ACTION_PAUSE_ALL_DOWNLOADS
+                        putExtra(AnimeDownloaderService.EXTRA_WIFI_LOST, true)
+                    }
+                    sendBroadcast(
+                        Intent(AnimeDownloaderService.ACTION_PAUSE_ALL_DOWNLOADS).apply {
+                            putExtra(AnimeDownloaderService.EXTRA_WIFI_LOST, true)
+                            setPackage(packageName)
+                        },
+                    )
+                    if (!AnimeServiceDataSingleton.isServiceRunning) {
+                        ContextCompat.startForegroundService(this, intent)
+                    }
+                    snackString(getString(R.string.download_wifi_only_warning))
+                    startUpdating()
+                }
+            }
+        }
+    }
+
+    private fun setupSelectionBar() {
+        val callback = object : androidx.activity.OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                if (isSelectionMode) exitSelectionMode()
+            }
+        }
+        selectionBackCallback = callback
+        onBackPressedDispatcher.addCallback(this, callback)
+
+        binding.downloadsSelectionClose.setOnClickListener { exitSelectionMode() }
+        binding.downloadsSelectionSelectAll.setOnClickListener { toggleSelectAll() }
+        binding.downloadsSelectionDelete.setOnClickListener { confirmBatchDelete() }
+    }
+
+    private fun selectableKeys(): List<String> =
+        adapter.currentList.mapNotNull { item ->
+            when {
+                browsingAnimeTitle != null && item is DownloadsListItem.DownloadedEpisodeItem -> item.episode
+                browsingAnimeTitle == null && item is DownloadsListItem.DownloadedMediaItem -> titleKey(item.title, item.type)
+                else -> null
+            }
+        }
+
+    private fun enterSelectionMode(initialKey: String) {
+        if (isSelectionMode) {
+            toggleSelectionKey(initialKey)
+            return
+        }
+        isSelectionMode = true
+        selectedKeys.clear()
+        selectedKeys.add(initialKey)
+        updateSelectionUi()
+        refreshUI()
+    }
+
+    private fun exitSelectionMode() {
+        if (!isSelectionMode && selectedKeys.isEmpty()) return
+        isSelectionMode = false
+        selectedKeys.clear()
+        updateSelectionUi()
+        refreshUI()
+    }
+
+    private fun toggleSelectionKey(key: String) {
+        if (!selectedKeys.add(key)) selectedKeys.remove(key)
+        updateSelectionUi()
+        refreshUI()
+    }
+
+    private fun toggleSelectAll() {
+        val all = selectableKeys()
+        if (all.isNotEmpty() && selectedKeys.size >= all.size) {
+            selectedKeys.clear()
+        } else {
+            selectedKeys.clear()
+            selectedKeys.addAll(all)
+        }
+        updateSelectionUi()
+        refreshUI()
+    }
+
+    private fun updateSelectionUi() {
+        selectionBackCallback?.isEnabled = isSelectionMode
+        adapter.selectionMode = isSelectionMode
+        adapter.selectedKeys = selectedKeys.toSet()
+        binding.downloadsSelectionBar.isVisible = isSelectionMode
+        if (isSelectionMode) {
+            val allCount = selectableKeys().size
+            binding.downloadsSelectionCount.text = getString(R.string.selection_count, selectedKeys.size)
+            binding.downloadsSelectionSelectAll.setText(
+                if (allCount > 0 && selectedKeys.size >= allCount) R.string.deselect_all else R.string.select_all,
+            )
+            binding.downloadsSelectionDelete.isEnabled = selectedKeys.isNotEmpty()
+            binding.downloadsSelectionDelete.text = getString(R.string.delete_count, selectedKeys.size)
+        }
+        if (adapter.itemCount > 0) {
+            adapter.notifyItemRangeChanged(0, adapter.itemCount, DownloadsDiffCallback.SAME_COVER)
+        }
+    }
+
+    private fun confirmBatchDelete() {
+        if (selectedKeys.isEmpty()) return
+        val browsing = browsingAnimeTitle
+        val keys = selectedKeys.toList()
+        val message = if (browsing != null) {
+            getString(R.string.downloads_batch_delete_episodes_message, keys.size, browsing)
+        } else {
+            getString(R.string.downloads_batch_delete_titles_message, keys.size)
+        }
+        customAlertDialog().apply {
+            setTitle(R.string.downloads_delete_title)
+            setMessage(message)
+            setPosButton(R.string.yes) {
+                exitSelectionMode()
+                val downloadsManager = Injekt.get<DownloadsManager>()
+                if (browsing != null) {
+                    keys.forEach { ep ->
+                        downloadsManager.removeDownload(
+                            DownloadedType(browsing, ep, MediaType.ANIME),
+                            toast = false,
+                        ) {
+                            val sizeKey = "${browsing.findValidName()}|${ep.findValidName()}"
+                            episodeSizeCache.remove(sizeKey)
+                            folderSizeCache.remove(DownloadsSummary.mediaCacheKey(MediaType.ANIME, browsing))
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    updateDeviceStorage()
+                                    measureAllDownloadedMedia()
+                                    refreshUI()
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        keys.forEach { raw ->
+                            val sep = raw.indexOf('|')
+                            if (sep <= 0) return@forEach
+                            val type = runCatching { MediaType.valueOf(raw.substring(0, sep)) }.getOrNull() ?: return@forEach
+                            val title = raw.substring(sep + 1)
+                            if (type == MediaType.MANGA) {
+                                withContext(Dispatchers.Main) {
+                                    val intent = Intent(this@DownloadQueueActivity, MangaDownloaderService::class.java).apply {
+                                        action = MangaDownloaderService.ACTION_DELETE_TITLE
+                                        putExtra(MangaDownloaderService.EXTRA_TITLE, title)
+                                    }
+                                    ContextCompat.startForegroundService(this@DownloadQueueActivity, intent)
+                                }
+                            } else {
+                                downloadsManager.removeMedia(title, type)
+                            }
+                            folderSizeCache.remove(DownloadsSummary.mediaCacheKey(type, title))
+                        }
+                        withContext(Dispatchers.Main) {
+                            if (isFinishing || isDestroyed) return@withContext
+                            updateDeviceStorage()
+                            measureAllDownloadedMedia()
+                            startUpdating()
+                        }
+                    }
+                }
+            }
+            setNegButton(R.string.no)
+            show()
+        }
     }
 
     private fun setupTypeToggle() {
@@ -228,6 +470,7 @@ class DownloadQueueActivity : AppCompatActivity() {
                     mediaTypeOrder(selectedType),
                     mediaTypeOrder(nextType),
                 )
+                exitSelectionMode()
                 selectedType = nextType
                 refreshUI()
                 val target = if (binding.downloadQueueEmptyState.isVisible) {
@@ -289,7 +532,9 @@ class DownloadQueueActivity : AppCompatActivity() {
         stopUpdating()
         updateJob = lifecycleScope.launch {
             while (isActive) {
-                refreshUI()
+                if (browsingAnimeTitle == null) {
+                    refreshUI()
+                }
                 delay(1000)
             }
         }
@@ -301,11 +546,36 @@ class DownloadQueueActivity : AppCompatActivity() {
     }
 
     private fun refreshUI() {
+        val browsing = browsingAnimeTitle
+        folderBackCallback?.isEnabled = browsing != null
+        binding.downloadQueueOpenDetails.isVisible = browsing != null
+        binding.downloadsSummaryCard.isVisible = browsing == null
+        binding.downloadsTypeToggle.isVisible = browsing == null
+
+        if (browsing != null) {
+            binding.downloadQueueTitle.text = browsing
+            binding.downloadQueueClear.isVisible = false
+            val episodeItems = buildAnimeFolderItems(browsing)
+            adapter.submitList(episodeItems)
+            val empty = episodeItems.isEmpty()
+            binding.downloadQueueEmptyState.isVisible = empty
+            binding.downloadQueueRecyclerView.isVisible = !empty
+            if (empty) {
+                binding.downloadQueueEmptyBody.setText(R.string.downloads_folder_empty)
+            }
+            return
+        }
+
+        binding.downloadQueueTitle.setText(R.string.download_queue)
+
         val animeQueue = getActiveQueueTasks(MediaType.ANIME)
         val mangaQueue = getActiveQueueTasks(MediaType.MANGA)
         val novelQueue = getActiveQueueTasks(MediaType.NOVEL)
+        val activeAnimeKeys = animeQueue.map { it.uniqueId }.toSet()
+        val persistedAnime = AnimeQueueStore.pausedAndFailed()
+            .filter { it.taskName !in activeAnimeKeys }
 
-        updateSegmentLabel(binding.downloadsTypeAnime, getString(R.string.anime), animeQueue.size)
+        updateSegmentLabel(binding.downloadsTypeAnime, getString(R.string.anime), animeQueue.size + persistedAnime.size)
         updateSegmentLabel(binding.downloadsTypeManga, getString(R.string.manga), mangaQueue.size)
         updateSegmentLabel(binding.downloadsTypeNovel, getString(R.string.extensions_type_novel), novelQueue.size)
 
@@ -325,7 +595,7 @@ class DownloadQueueActivity : AppCompatActivity() {
             MediaType.MANGA -> mangaQueue
             MediaType.NOVEL -> novelQueue
         }
-        val newItems = buildListItems(selectedType, currentQueue)
+        val newItems = buildListItems(selectedType, currentQueue, if (selectedType == MediaType.ANIME) persistedAnime else emptyList())
         adapter.submitList(newItems)
 
         val empty = newItems.isEmpty()
@@ -432,10 +702,14 @@ class DownloadQueueActivity : AppCompatActivity() {
         return queueItems
     }
 
-    private fun buildListItems(type: MediaType, queueItems: List<QueueItem>): List<DownloadsListItem> {
+    private fun buildListItems(
+        type: MediaType,
+        queueItems: List<QueueItem>,
+        persistedItems: List<PersistedAnimeTask> = emptyList(),
+    ): List<DownloadsListItem> {
         val listItems = mutableListOf<DownloadsListItem>()
 
-        // 1. In progress
+        // 1. Active / Queued
         if (queueItems.isNotEmpty()) {
             val active = queueItems.count { it.isActive }
             val queued = queueItems.size - active
@@ -459,7 +733,24 @@ class DownloadQueueActivity : AppCompatActivity() {
             )
         }
 
-        // 2. Downloaded titles
+        // 2. Paused / Failed (persisted anime tasks)
+        if (persistedItems.isNotEmpty()) {
+            listItems.add(
+                DownloadsListItem.Header(
+                    id = "paused_failed_${type.name}",
+                    title = getString(R.string.downloads_section_paused_failed),
+                    meta = persistedItems.size.toString(),
+                ),
+            )
+            listItems.addAll(
+                persistedItems.map { task ->
+                    val key = DownloadsSummary.mediaCacheKey(MediaType.ANIME, task.title)
+                    DownloadsListItem.PersistedTaskItem(task, coverPathCache[key])
+                },
+            )
+        }
+
+        // 3. Downloaded titles
         val downloadsManager = Injekt.get<DownloadsManager>()
         val downloadedTypes = when (type) {
             MediaType.ANIME -> downloadsManager.animeDownloadedTypes
@@ -501,6 +792,50 @@ class DownloadQueueActivity : AppCompatActivity() {
         }
 
         return listItems
+    }
+
+    private fun buildAnimeFolderItems(title: String): List<DownloadsListItem> {
+        val downloadsManager = Injekt.get<DownloadsManager>()
+        val episodes = downloadsManager.animeDownloadedTypes
+            .filter { it.titleName == title || it.titleName.compareName(title) }
+            .sortedBy { MediaNameAdapter.findEpisodeNumber(it.chapterName) ?: Float.MAX_VALUE }
+        val episodeKeys = episodes.map { it.chapterName }.toSet()
+        val media = browsingAnimeMedia
+        val mediaKey = DownloadsSummary.mediaCacheKey(MediaType.ANIME, title)
+        val coverPath = coverPathCache[mediaKey]
+
+        return episodes.map { entry ->
+            val ep = entry.chapterName
+            val sizeKey = "${title.findValidName()}|${ep.findValidName()}"
+            var progressPercent: Int? = null
+            var watched = false
+            if (media != null) {
+                val alias = EpisodeResumeKeys.compatibleAlias(ep, episodeKeys)
+                val posMs = PrefManager.getCustomVal("${media.id}_$ep", 0L).let { primary ->
+                    if (primary > 0L || alias == null) primary
+                    else PrefManager.getCustomVal("${media.id}_$alias", 0L)
+                }
+                val maxMs = PrefManager.getCustomVal("${media.id}_${ep}_max", 0L).let { primary ->
+                    if (primary > 0L || alias == null) primary
+                    else PrefManager.getCustomVal("${media.id}_${alias}_max", 0L)
+                }
+                if (maxMs > 0L && posMs > 0L) {
+                    progressPercent = ((posMs * 100L) / maxMs).toInt().coerceIn(0, 100)
+                }
+                val epNum = MediaNameAdapter.findEpisodeNumber(ep) ?: ep.toFloatOrNull()
+                if (media.userProgress != null && epNum != null && epNum <= media.userProgress!!.toFloat()) {
+                    watched = true
+                }
+            }
+            DownloadsListItem.DownloadedEpisodeItem(
+                title = title,
+                episode = ep,
+                sizeBytes = episodeSizeCache[sizeKey],
+                progressPercent = progressPercent,
+                watched = watched,
+                coverPath = coverPath,
+            )
+        }
     }
 
     private fun measureAllDownloadedMedia() {
@@ -567,7 +902,93 @@ class DownloadQueueActivity : AppCompatActivity() {
         return size
     }
 
-    private fun openDownloadedMedia(title: String, type: MediaType) {
+    private fun openAnimeFolder(title: String) {
+        browsingAnimeTitle = title
+        browsingAnimeMedia = null
+        refreshUI()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val downloadsManager = Injekt.get<DownloadsManager>()
+            val entries = downloadsManager.animeDownloadedTypes
+                .filter { it.titleName == title || it.titleName.compareName(title) }
+            val loadedMedia = entries.firstOrNull()?.let { loadDownloadedMedia(it) }
+            entries.forEach { entry ->
+                val epDir = DownloadsManager.findSubDirectory(
+                    this@DownloadQueueActivity,
+                    MediaType.ANIME,
+                    entry.titleName,
+                    entry.chapterName,
+                )
+                val sizeKey = "${title.findValidName()}|${entry.chapterName.findValidName()}"
+                episodeSizeCache[sizeKey] = getFolderSize(epDir)
+            }
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed || browsingAnimeTitle != title) return@withContext
+                browsingAnimeMedia = loadedMedia
+                refreshUI()
+            }
+        }
+    }
+
+    private fun exitAnimeFolder() {
+        exitSelectionMode()
+        browsingAnimeTitle = null
+        browsingAnimeMedia = null
+        refreshUI()
+    }
+
+    private fun playDownloadedEpisode(title: String, episode: String) {
+        val downloadsManager = Injekt.get<DownloadsManager>()
+        val entry = downloadsManager.animeDownloadedTypes.firstOrNull {
+            (it.titleName == title || it.titleName.compareName(title)) && it.chapterName == episode
+        }
+        if (entry == null) {
+            snackString(getString(R.string.error_loading_data, title))
+            return
+        }
+        lifecycleScope.launch {
+            val mediaModel = browsingAnimeMedia ?: withContext(Dispatchers.IO) { loadDownloadedMedia(entry) }
+            if (mediaModel == null) {
+                snackString(getString(R.string.error_loading_data, title))
+                return@launch
+            }
+            mediaModel.anime?.selectedEpisode = episode
+            MediaDetailsActivity.mediaSingleton = mediaModel
+            ContextCompat.startActivity(
+                this@DownloadQueueActivity,
+                Intent(this@DownloadQueueActivity, MediaDetailsActivity::class.java)
+                    .putExtra("download", true),
+                null,
+            )
+        }
+    }
+
+    private fun showDeleteEpisodeDialog(title: String, episode: String) {
+        customAlertDialog().apply {
+            setTitle(R.string.downloads_delete_title)
+            setMessage(getString(R.string.downloads_delete_episode_message, episode, title))
+            setPosButton(R.string.yes) {
+                val downloadsManager = Injekt.get<DownloadsManager>()
+                downloadsManager.removeDownload(
+                    DownloadedType(title, episode, MediaType.ANIME),
+                    toast = false,
+                ) {
+                    val sizeKey = "${title.findValidName()}|${episode.findValidName()}"
+                    episodeSizeCache.remove(sizeKey)
+                    folderSizeCache.remove(DownloadsSummary.mediaCacheKey(MediaType.ANIME, title))
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        updateDeviceStorage()
+                        measureAllDownloadedMedia()
+                        refreshUI()
+                    }
+                }
+            }
+            setNegButton(R.string.no)
+            show()
+        }
+    }
+
+    private fun openMediaDetails(title: String, type: MediaType) {
         val downloadsManager = Injekt.get<DownloadsManager>()
         val list = when (type) {
             MediaType.ANIME -> downloadsManager.animeDownloadedTypes
@@ -693,6 +1114,46 @@ class DownloadQueueActivity : AppCompatActivity() {
             setNegButton(R.string.no)
             show()
         }
+    }
+
+    private fun pauseTask(item: QueueItem) {
+        if (item !is QueueItem.Anime) return
+        val intent = Intent(this, AnimeDownloaderService::class.java).apply {
+            action = AnimeDownloaderService.ACTION_PAUSE_DOWNLOAD
+            putExtra(AnimeDownloaderService.EXTRA_TASK_NAME, item.uniqueId)
+        }
+        sendBroadcast(Intent(AnimeDownloaderService.ACTION_PAUSE_DOWNLOAD).apply {
+            putExtra(AnimeDownloaderService.EXTRA_TASK_NAME, item.uniqueId)
+            setPackage(packageName)
+        })
+        if (!AnimeServiceDataSingleton.isServiceRunning) {
+            ContextCompat.startForegroundService(this, intent)
+        }
+        startUpdating()
+    }
+
+    private fun resumeOrRetryTask(task: PersistedAnimeTask) {
+        val action = if (task.status == AnimeTaskStatus.FAILED) {
+            AnimeDownloaderService.ACTION_RETRY_DOWNLOAD
+        } else {
+            AnimeDownloaderService.ACTION_RESUME_DOWNLOAD
+        }
+        val intent = Intent(this, AnimeDownloaderService::class.java).apply {
+            this.action = action
+            putExtra(AnimeDownloaderService.EXTRA_TASK_NAME, task.taskName)
+        }
+        ContextCompat.startForegroundService(this, intent)
+        startUpdating()
+    }
+
+    private fun cancelPersistedTask(task: PersistedAnimeTask) {
+        AnimeQueueStore.remove(task.taskName)
+        val downloadsManager = Injekt.get<DownloadsManager>()
+        downloadsManager.removeDownload(
+            DownloadedType(task.title, task.episode, MediaType.ANIME),
+            toast = false,
+        ) {}
+        refreshUI()
     }
 
     private fun cancelTask(item: QueueItem) {
@@ -845,11 +1306,23 @@ sealed class DownloadsListItem {
         val progress: Int?,
         val coverPath: String?,
     ) : DownloadsListItem()
+    data class PersistedTaskItem(
+        val task: PersistedAnimeTask,
+        val coverPath: String?,
+    ) : DownloadsListItem()
     data class DownloadedMediaItem(
         val title: String,
         val type: MediaType,
         val count: Int,
         val sizeBytes: Long?,
+        val coverPath: String?,
+    ) : DownloadsListItem()
+    data class DownloadedEpisodeItem(
+        val title: String,
+        val episode: String,
+        val sizeBytes: Long?,
+        val progressPercent: Int?,
+        val watched: Boolean,
         val coverPath: String?,
     ) : DownloadsListItem()
 }
@@ -862,8 +1335,12 @@ class DownloadsDiffCallback : DiffUtil.ItemCallback<DownloadsListItem>() {
             oldItem is DownloadsListItem.QueueItemWrapper && newItem is DownloadsListItem.QueueItemWrapper ->
                 oldItem.queueItem.mediaType == newItem.queueItem.mediaType &&
                     oldItem.queueItem.uniqueId == newItem.queueItem.uniqueId
+            oldItem is DownloadsListItem.PersistedTaskItem && newItem is DownloadsListItem.PersistedTaskItem ->
+                oldItem.task.taskName == newItem.task.taskName
             oldItem is DownloadsListItem.DownloadedMediaItem && newItem is DownloadsListItem.DownloadedMediaItem ->
                 oldItem.title == newItem.title && oldItem.type == newItem.type
+            oldItem is DownloadsListItem.DownloadedEpisodeItem && newItem is DownloadsListItem.DownloadedEpisodeItem ->
+                oldItem.title == newItem.title && oldItem.episode == newItem.episode
             else -> false
         }
     }
@@ -877,7 +1354,11 @@ class DownloadsDiffCallback : DiffUtil.ItemCallback<DownloadsListItem>() {
         val sameCover = when {
             oldItem is DownloadsListItem.QueueItemWrapper && newItem is DownloadsListItem.QueueItemWrapper ->
                 oldItem.coverPath == newItem.coverPath
+            oldItem is DownloadsListItem.PersistedTaskItem && newItem is DownloadsListItem.PersistedTaskItem ->
+                oldItem.coverPath == newItem.coverPath
             oldItem is DownloadsListItem.DownloadedMediaItem && newItem is DownloadsListItem.DownloadedMediaItem ->
+                oldItem.coverPath == newItem.coverPath
+            oldItem is DownloadsListItem.DownloadedEpisodeItem && newItem is DownloadsListItem.DownloadedEpisodeItem ->
                 oldItem.coverPath == newItem.coverPath
             else -> false
         }
@@ -891,20 +1372,34 @@ class DownloadsDiffCallback : DiffUtil.ItemCallback<DownloadsListItem>() {
 
 class DownloadsAdapter(
     private val onCancelQueueClick: (QueueItem) -> Unit,
+    private val onPauseQueueClick: (QueueItem) -> Unit,
+    private val onResumePersistedClick: (PersistedAnimeTask) -> Unit,
+    private val onCancelPersistedClick: (PersistedAnimeTask) -> Unit,
     private val onDeleteMediaClick: (String, MediaType) -> Unit,
     private val onOpenMediaClick: (String, MediaType) -> Unit,
+    private val onLongPressMedia: (String, MediaType) -> Unit,
+    private val onPlayEpisodeClick: (String, String) -> Unit,
+    private val onLongPressEpisode: (String, String) -> Unit,
+    private val onDeleteEpisodeClick: (String, String) -> Unit,
 ) : ListAdapter<DownloadsListItem, RecyclerView.ViewHolder>(DownloadsDiffCallback()) {
+
+    var selectionMode: Boolean = false
+    var selectedKeys: Set<String> = emptySet()
 
     companion object {
         private const val TYPE_HEADER = 0
         private const val TYPE_QUEUE = 1
         private const val TYPE_MEDIA = 2
+        private const val TYPE_PERSISTED = 3
+        private const val TYPE_EPISODE = 4
     }
 
     override fun getItemViewType(position: Int): Int {
         return when (getItem(position)) {
             is DownloadsListItem.Header -> TYPE_HEADER
             is DownloadsListItem.QueueItemWrapper -> TYPE_QUEUE
+            is DownloadsListItem.PersistedTaskItem -> TYPE_PERSISTED
+            is DownloadsListItem.DownloadedEpisodeItem -> TYPE_EPISODE
             is DownloadsListItem.DownloadedMediaItem -> TYPE_MEDIA
         }
     }
@@ -926,23 +1421,30 @@ class DownloadsAdapter(
 
     private fun bind(holder: RecyclerView.ViewHolder, position: Int, withCover: Boolean) {
         val item = getItem(position)
-        when (holder) {
-            is HeaderViewHolder -> {
-                val header = item as DownloadsListItem.Header
-                holder.binding.headerTitle.text = header.title
-                holder.binding.headerMeta.text = header.meta
-                holder.binding.headerMeta.isVisible = header.meta.isNotEmpty()
+        when {
+            holder is HeaderViewHolder && item is DownloadsListItem.Header -> {
+                holder.binding.headerTitle.text = item.title
+                holder.binding.headerMeta.text = item.meta
+                holder.binding.headerMeta.isVisible = item.meta.isNotEmpty()
             }
-            is QueueViewHolder -> {
-                val wrapper = item as DownloadsListItem.QueueItemWrapper
-                val queueItem = wrapper.queueItem
+            holder is QueueViewHolder && item is DownloadsListItem.QueueItemWrapper -> {
+                val queueItem = item.queueItem
                 val ctx = holder.binding.root.context
                 holder.binding.itemDownloadCard.isClickable = false
                 holder.binding.itemDownloadCard.setOnClickListener(null)
                 holder.binding.itemDownloadTitle.text = queueItem.title
                 holder.binding.itemDownloadSubtitle.text = queueItem.subTitle
 
-                if (withCover) bindCover(holder.binding, queueItem.mediaType, wrapper.coverPath)
+                if (withCover) bindCover(holder.binding, queueItem.mediaType, item.coverPath)
+
+                // Pause button for anime queue tasks
+                val canPause = queueItem is QueueItem.Anime
+                holder.binding.itemDownloadAction.isVisible = canPause
+                if (canPause) {
+                    holder.binding.itemDownloadAction.setIconResource(R.drawable.ic_round_pause_24)
+                    holder.binding.itemDownloadAction.contentDescription = ctx.getString(R.string.downloads_pause)
+                    holder.binding.itemDownloadAction.setOnClickListener { onPauseQueueClick(queueItem) }
+                }
 
                 holder.binding.itemDownloadCancel.setIconResource(R.drawable.ic_round_close_24)
                 holder.binding.itemDownloadCancel.contentDescription =
@@ -954,9 +1456,10 @@ class DownloadsAdapter(
                 if (queueItem.isActive) {
                     holder.binding.itemDownloadProgressLayout.isVisible = true
                     holder.binding.itemDownloadQueuedLabel.isVisible = false
-                    val progress = wrapper.progress
+                    val progress = item.progress
                     val bar = holder.binding.itemDownloadProgressBar
                     if (progress != null) {
+                        bar.isIndeterminate = false
                         bar.setProgressCompat(progress, true)
                         holder.binding.itemDownloadProgressText.text = "$progress%"
                     } else {
@@ -970,49 +1473,149 @@ class DownloadsAdapter(
                 } else {
                     holder.binding.itemDownloadProgressLayout.isVisible = false
                     holder.binding.itemDownloadQueuedLabel.isVisible = true
+                    holder.binding.itemDownloadQueuedLabel.setText(R.string.downloads_queued)
                 }
 
                 holder.binding.itemDownloadCancel.setOnClickListener {
                     onCancelQueueClick(queueItem)
                 }
             }
-            is MediaViewHolder -> {
-                val media = item as DownloadsListItem.DownloadedMediaItem
+            holder is MediaViewHolder && item is DownloadsListItem.PersistedTaskItem -> {
+                val task = item.task
                 val ctx = holder.binding.root.context
+                holder.binding.itemDownloadCard.isClickable = false
+                holder.binding.itemDownloadCard.setOnClickListener(null)
+                holder.binding.itemDownloadTitle.text = task.title
+                holder.binding.itemDownloadSubtitle.text = ctx.getString(R.string.downloads_episode_label, task.episode)
+
+                if (withCover) bindCover(holder.binding, MediaType.ANIME, item.coverPath)
+
+                val isFailed = task.status == AnimeTaskStatus.FAILED
+                holder.binding.itemDownloadQueuedLabel.isVisible = true
+                holder.binding.itemDownloadQueuedLabel.setText(
+                    if (isFailed) R.string.downloads_failed else R.string.downloads_paused,
+                )
+
+                val showProgress = task.progress > 0 || task.downloadedBytes > 0L
+                holder.binding.itemDownloadProgressLayout.isVisible = showProgress
+                if (showProgress) {
+                    holder.binding.itemDownloadProgressBar.isIndeterminate = false
+                    holder.binding.itemDownloadProgressBar.setProgressCompat(task.progress, false)
+                    holder.binding.itemDownloadProgressText.text = if (task.downloadedBytes > 0L && task.totalBytes > 0L) {
+                        "${task.progress}% · ${SizeFormatter.formatBytes(task.downloadedBytes)}"
+                    } else {
+                        "${task.progress}%"
+                    }
+                }
+
+                holder.binding.itemDownloadAction.isVisible = true
+                holder.binding.itemDownloadAction.setIconResource(
+                    if (isFailed) R.drawable.ic_round_refresh_24 else R.drawable.ic_round_play_arrow_24,
+                )
+                holder.binding.itemDownloadAction.contentDescription = ctx.getString(
+                    if (isFailed) R.string.downloads_retry else R.string.downloads_resume,
+                )
+                holder.binding.itemDownloadAction.setOnClickListener { onResumePersistedClick(task) }
+
+                holder.binding.itemDownloadCancel.setIconResource(R.drawable.ic_round_close_24)
+                holder.binding.itemDownloadCancel.contentDescription =
+                    ctx.getString(R.string.downloads_cancel_cd, task.title)
+                holder.binding.itemDownloadCancel.setOnClickListener { onCancelPersistedClick(task) }
+            }
+            holder is MediaViewHolder && item is DownloadsListItem.DownloadedEpisodeItem -> {
+                val ctx = holder.binding.root.context
+                val isSelected = selectionMode && item.episode in selectedKeys
+                holder.binding.itemDownloadCheckbox.isVisible = selectionMode
+                holder.binding.itemDownloadCheckbox.isChecked = isSelected
                 holder.binding.itemDownloadCard.isClickable = true
                 holder.binding.itemDownloadCard.setOnClickListener {
-                    onOpenMediaClick(media.title, media.type)
+                    onPlayEpisodeClick(item.title, item.episode)
                 }
-                holder.binding.itemDownloadTitle.text = media.title
+                holder.binding.itemDownloadCard.setOnLongClickListener { v ->
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    onLongPressEpisode(item.title, item.episode)
+                    true
+                }
+                holder.binding.itemDownloadTitle.text = ctx.getString(R.string.downloads_episode_label, item.episode)
+                val sizeStr = item.sizeBytes?.let { SizeFormatter.formatBytes(it) }
+                holder.binding.itemDownloadSubtitle.text = listOfNotNull(
+                    sizeStr,
+                    if (item.watched) ctx.getString(R.string.downloads_watched) else null,
+                ).joinToString(" · ").ifEmpty { item.title }
 
-                val countText = when (media.type) {
+                if (withCover) bindCover(holder.binding, MediaType.ANIME, item.coverPath)
+
+                holder.binding.itemDownloadQueuedLabel.isVisible = false
+                val progress = item.progressPercent
+                holder.binding.itemDownloadProgressLayout.isVisible = progress != null
+                if (progress != null) {
+                    holder.binding.itemDownloadProgressBar.isIndeterminate = false
+                    holder.binding.itemDownloadProgressBar.setProgressCompat(progress, false)
+                    holder.binding.itemDownloadProgressText.text = "$progress%"
+                }
+
+                holder.binding.itemDownloadAction.isVisible = !selectionMode
+                holder.binding.itemDownloadAction.setIconResource(R.drawable.ic_round_play_arrow_24)
+                holder.binding.itemDownloadAction.contentDescription = ctx.getString(R.string.downloads_play)
+                holder.binding.itemDownloadAction.setOnClickListener {
+                    onPlayEpisodeClick(item.title, item.episode)
+                }
+
+                holder.binding.itemDownloadCancel.isVisible = !selectionMode
+                holder.binding.itemDownloadCancel.setIconResource(R.drawable.ic_round_delete_24)
+                holder.binding.itemDownloadCancel.contentDescription =
+                    ctx.getString(R.string.downloads_delete_cd, item.episode)
+                holder.binding.itemDownloadCancel.setOnClickListener {
+                    onDeleteEpisodeClick(item.title, item.episode)
+                }
+            }
+            holder is MediaViewHolder && item is DownloadsListItem.DownloadedMediaItem -> {
+                val ctx = holder.binding.root.context
+                val key = "${item.type.name}|${item.title}"
+                val isSelected = selectionMode && key in selectedKeys
+                holder.binding.itemDownloadCheckbox.isVisible = selectionMode
+                holder.binding.itemDownloadCheckbox.isChecked = isSelected
+                holder.binding.itemDownloadCard.isClickable = true
+                holder.binding.itemDownloadCard.setOnClickListener {
+                    onOpenMediaClick(item.title, item.type)
+                }
+                holder.binding.itemDownloadCard.setOnLongClickListener { v ->
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    onLongPressMedia(item.title, item.type)
+                    true
+                }
+                holder.binding.itemDownloadTitle.text = item.title
+
+                val countText = when (item.type) {
                     MediaType.ANIME -> ctx.resources.getQuantityString(
                         R.plurals.downloads_episode_count,
-                        media.count,
-                        media.count,
+                        item.count,
+                        item.count,
                     )
                     else -> ctx.resources.getQuantityString(
                         R.plurals.downloads_chapter_count,
-                        media.count,
-                        media.count,
+                        item.count,
+                        item.count,
                     )
                 }
-                holder.binding.itemDownloadSubtitle.text = if (media.sizeBytes != null) {
-                    "$countText · ${SizeFormatter.formatBytes(media.sizeBytes)}"
+                holder.binding.itemDownloadSubtitle.text = if (item.sizeBytes != null) {
+                    "$countText · ${SizeFormatter.formatBytes(item.sizeBytes)}"
                 } else {
                     countText
                 }
 
-                if (withCover) bindCover(holder.binding, media.type, media.coverPath)
+                if (withCover) bindCover(holder.binding, item.type, item.coverPath)
 
+                holder.binding.itemDownloadAction.isVisible = false
+                holder.binding.itemDownloadCancel.isVisible = !selectionMode
                 holder.binding.itemDownloadCancel.setIconResource(R.drawable.ic_round_delete_24)
                 holder.binding.itemDownloadCancel.contentDescription =
-                    ctx.getString(R.string.downloads_delete_cd, media.title)
+                    ctx.getString(R.string.downloads_delete_cd, item.title)
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                     holder.binding.itemDownloadCancel.tooltipText = ctx.getString(R.string.delete)
                 }
                 holder.binding.itemDownloadCancel.setOnClickListener {
-                    onDeleteMediaClick(media.title, media.type)
+                    onDeleteMediaClick(item.title, item.type)
                 }
 
                 holder.binding.itemDownloadProgressLayout.isVisible = false
@@ -1030,7 +1633,16 @@ class DownloadsAdapter(
         b.itemDownloadPlaceholder.setImageResource(placeholderIcon)
         if (coverPath != null) {
             b.itemDownloadImage.isVisible = true
-            b.itemDownloadImage.loadImage(coverPath)
+            val density = b.itemDownloadImage.resources.displayMetrics.density
+            val targetW = (56f * density).toInt()
+            val targetH = (80f * density).toInt()
+            com.bumptech.glide.Glide.with(b.itemDownloadImage)
+                .load(coverPath)
+                .override(targetW, targetH)
+                .diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.RESOURCE)
+                .format(com.bumptech.glide.load.DecodeFormat.PREFER_RGB_565)
+                .dontAnimate()
+                .into(b.itemDownloadImage)
         } else {
             b.itemDownloadImage.setImageDrawable(null)
             b.itemDownloadImage.isVisible = false
