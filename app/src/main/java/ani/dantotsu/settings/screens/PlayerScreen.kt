@@ -206,6 +206,12 @@ object PlayerScreen : SettingsScreen("player", R.string.settings_player, R.drawa
 
     override fun sections() = listOf(
         Section(R.string.video, listOf(
+            switchRow(
+                PrefName.PlayButtonStartLandscape,
+                R.string.play_button_start_landscape,
+                R.string.play_button_start_landscape_desc,
+                R.drawable.ic_round_screen_rotation_24,
+            ),
             preferredAudioLanguageRow(),
             pickRow(
                 id = PrefName.PreferredQuality.name,

@@ -71,7 +71,13 @@ class CloudstreamExtensionsFragment : Fragment(), SearchQueryHandler {
             it.plugin.name.lowercase(Locale.ROOT).contains(text) ||
                 it.repositoryName.lowercase(Locale.ROOT).contains(text)
         }
-        adapter.submitList(filtered)
+        val lm = binding.allExtensionsRecyclerView.layoutManager
+        val scrollState = lm?.onSaveInstanceState()
+        adapter.submitList(filtered) {
+            if (scrollState != null && _binding != null) {
+                _binding?.allExtensionsRecyclerView?.layoutManager?.onRestoreInstanceState(scrollState)
+            }
+        }
         val empty = filtered.isEmpty()
         binding.extensionsEmpty.isVisible = empty
         if (empty) {
@@ -87,7 +93,6 @@ class CloudstreamExtensionsFragment : Fragment(), SearchQueryHandler {
             runCatching { CloudstreamExtensionManager.install(entry) }
                 .onSuccess {
                     snackString(context.getString(R.string.cloudstream_installed_success, it.name))
-                    adapter.notifyDataSetChanged()
                     CloudstreamExtensionManager.requestRefresh()
                 }
                 .onFailure {
@@ -188,7 +193,13 @@ class CloudstreamInstalledFragment : Fragment(), SearchQueryHandler {
         val filtered = if (text.isEmpty()) installed else installed.filter {
             it.name.lowercase(Locale.ROOT).contains(text)
         }
-        adapter.submitList(filtered)
+        val lm = binding.allExtensionsRecyclerView.layoutManager
+        val scrollState = lm?.onSaveInstanceState()
+        adapter.submitList(filtered) {
+            if (scrollState != null && _binding != null) {
+                _binding?.allExtensionsRecyclerView?.layoutManager?.onRestoreInstanceState(scrollState)
+            }
+        }
         val empty = filtered.isEmpty()
         binding.extensionsEmpty.isVisible = empty
         if (empty) {

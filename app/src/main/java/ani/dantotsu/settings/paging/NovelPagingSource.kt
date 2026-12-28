@@ -139,15 +139,16 @@ class NovelExtensionPagingSource(
         } else {
             filteredExtensions
         }
+        val safePosition = position.coerceIn(0, langFilter.size)
         return try {
             val sublist = langFilter.subList(
-                fromIndex = position,
-                toIndex = (position + params.loadSize).coerceAtMost(langFilter.size)
+                fromIndex = safePosition,
+                toIndex = (safePosition + params.loadSize).coerceAtMost(langFilter.size)
             )
             LoadResult.Page(
                 data = sublist,
-                prevKey = if (position == 0) null else position - params.loadSize,
-                nextKey = if (position + params.loadSize >= langFilter.size) null else position + params.loadSize
+                prevKey = if (safePosition == 0) null else (safePosition - params.loadSize).coerceAtLeast(0),
+                nextKey = if (safePosition + params.loadSize >= langFilter.size) null else safePosition + params.loadSize
             )
         } catch (e: Exception) {
             LoadResult.Error(e)
@@ -155,7 +156,11 @@ class NovelExtensionPagingSource(
     }
 
     override fun getRefreshKey(state: PagingState<Int, NovelExtension.Available>): Int? {
-        return null
+        val anchorPosition = state.anchorPosition ?: return null
+        val page = state.closestPageToPosition(anchorPosition) ?: return null
+        return page.prevKey?.plus(state.config.pageSize)?.coerceAtLeast(0)
+            ?: page.nextKey?.minus(state.config.pageSize)?.coerceAtLeast(0)
+            ?: anchorPosition.coerceAtLeast(0)
     }
 }
 

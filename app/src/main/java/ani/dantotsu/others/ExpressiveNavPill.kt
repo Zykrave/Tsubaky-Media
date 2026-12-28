@@ -459,11 +459,13 @@ class ExpressiveNavPill @JvmOverloads constructor(
     private fun applyAvatarAppearance() {
         val d = resources.displayMetrics.density
         if (hasAvatarPhoto) {
-            avatarView.setPadding((1f * d).toInt(), (1f * d).toInt(), (1f * d).toInt(), (1f * d).toInt())
-            avatarView.strokeWidth = (if (incognitoOn) 1.5f else 1f) * d
-            val ringAttr = if (incognitoOn) com.google.android.material.R.attr.colorTertiary
-            else com.google.android.material.R.attr.colorOutlineVariant
-            avatarView.strokeColor = ColorStateList.valueOf(MaterialColors.getColor(this, ringAttr))
+            avatarView.setPadding((2f * d).toInt(), (2f * d).toInt(), (2f * d).toInt(), (2f * d).toInt())
+            avatarView.strokeWidth = (if (incognitoOn) 1.5f else 2f) * d
+            avatarView.strokeColor = if (incognitoOn) {
+                ColorStateList.valueOf(MaterialColors.getColor(this, com.google.android.material.R.attr.colorTertiary))
+            } else {
+                ColorStateList.valueOf(android.graphics.Color.parseColor("#FFD700"))
+            }
             incognitoBadge.isVisible = incognitoOn
         } else {
             avatarView.setPadding((2f * d).toInt(), (2f * d).toInt(), (2f * d).toInt(), (2f * d).toInt())

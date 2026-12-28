@@ -376,4 +376,6 @@ enum class PrefName(val data: Pref) {
     CoverEpisodeCount(Pref(Location.UI, Int::class, 0)),
     /** Show a one-tap play button on anime continue-watching cards on Home. */
     ContinueWatchingPlayButton(Pref(Location.UI, Boolean::class, true)),
+    /** Launch Continue Watching Play button in landscape mode. */
+    PlayButtonStartLandscape(Pref(Location.Player, Boolean::class, true)),
 }

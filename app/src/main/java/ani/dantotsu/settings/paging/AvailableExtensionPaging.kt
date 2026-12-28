@@ -55,22 +55,29 @@ internal open class AvailableExtensionPagingSource<T : Any, I>(
         }
         val lang: String = PrefManager.getVal(PrefName.LangSort)
         val finalList = if (lang != "all") filtered.filter { meta.lang(it) == lang } else filtered
+        val safePosition = position.coerceIn(0, finalList.size)
         return try {
             val sublist = finalList.subList(
-                fromIndex = position,
-                toIndex = (position + params.loadSize).coerceAtMost(finalList.size),
+                fromIndex = safePosition,
+                toIndex = (safePosition + params.loadSize).coerceAtMost(finalList.size),
             )
             LoadResult.Page(
                 data = sublist,
-                prevKey = if (position == 0) null else position - params.loadSize,
-                nextKey = if (position + params.loadSize >= finalList.size) null else position + params.loadSize,
+                prevKey = if (safePosition == 0) null else (safePosition - params.loadSize).coerceAtLeast(0),
+                nextKey = if (safePosition + params.loadSize >= finalList.size) null else safePosition + params.loadSize,
             )
         } catch (e: Exception) {
             LoadResult.Error(e)
         }
     }
 
-    override fun getRefreshKey(state: PagingState<Int, T>): Int? = null
+    override fun getRefreshKey(state: PagingState<Int, T>): Int? {
+        val anchorPosition = state.anchorPosition ?: return null
+        val page = state.closestPageToPosition(anchorPosition) ?: return null
+        return page.prevKey?.plus(state.config.pageSize)?.coerceAtLeast(0)
+            ?: page.nextKey?.minus(state.config.pageSize)?.coerceAtLeast(0)
+            ?: anchorPosition.coerceAtLeast(0)
+    }
 }
 
 /**
