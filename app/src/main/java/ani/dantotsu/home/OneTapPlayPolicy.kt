@@ -143,8 +143,10 @@ object OneTapPlayPolicy {
             entry.scanlator?.trim()?.takeIf { it.isNotBlank() && !NON_SEASON_SCANLATOR.matches(it) }
         }.distinct()
         if (options.size <= 1) return episodes
-        val hidden = hiddenScanlators.toSet()
-        return episodes.filterNot { entry -> (entry.scanlator ?: "Unknown") in hidden }
+        val hiddenNormalized = hiddenScanlators.map { it.trim().lowercase() }.toSet()
+        val visibleOptions = options.filterNot { it.trim().lowercase() in hiddenNormalized }.toSet()
+        if (visibleOptions.isEmpty()) return episodes
+        return episodes.filter { entry -> entry.scanlator?.trim() in visibleOptions }
     }
 
     /** True when the episode has a saved resume point and has not passed [watchPercentage]. */

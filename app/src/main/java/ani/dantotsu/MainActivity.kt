@@ -220,9 +220,10 @@ class MainActivity : AppCompatActivity() {
         binding.root.doOnAttach {
             initActivity(this)
             val preferences: SourcePreferences = Injekt.get()
+            val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
             val pendingExtUpdates =
                 preferences.animeExtensionUpdatesCount().get() +
-                    preferences.mangaExtensionUpdatesCount().get()
+                    if (mangaDisabled) 0 else preferences.mangaExtensionUpdatesCount().get()
             if (fresh && pendingExtUpdates > 0) {
                 showExtensionUpdateBanner(pendingExtUpdates)
             }
@@ -780,13 +781,26 @@ class MainActivity : AppCompatActivity() {
                 (uri.host == "add-repo" || uri.host == "extension-store")
             ) {
                 val url = uri.getQueryParameter("url") ?: throw Exception("No url for repo import")
+                val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
                 val (prefName, name) = when (uri.scheme) {
-                    "tachiyomi" -> PrefName.MangaExtensionRepos to "Manga"
+                    "tachiyomi" -> {
+                        if (mangaDisabled) {
+                            toast(getString(R.string.disable_all_manga))
+                            return
+                        }
+                        PrefName.MangaExtensionRepos to "Manga"
+                    }
                     "aniyomi" -> PrefName.AnimeExtensionRepos to "Anime"
                     "novelyomi" -> PrefName.NovelExtensionRepos to "Novel"
                     "editotsu", "dantotsu" -> when (uri.getQueryParameter("type")?.lowercase()) {
                         "anime" -> PrefName.AnimeExtensionRepos to "Anime"
-                        "manga" -> PrefName.MangaExtensionRepos to "Manga"
+                        "manga" -> {
+                            if (mangaDisabled) {
+                                toast(getString(R.string.disable_all_manga))
+                                return
+                            }
+                            PrefName.MangaExtensionRepos to "Manga"
+                        }
                         "novel" -> PrefName.NovelExtensionRepos to "Novel"
                         else -> throw Exception("Repo import needs type=anime|manga|novel")
                     }

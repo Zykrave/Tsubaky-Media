@@ -399,32 +399,18 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
         media.selected = selected
     }
 
-    private fun getScanlators(epMap: Map<String, Episode>?): List<String> {
-        if (epMap == null) return emptyList()
-        val nonSeasonRegex = Regex("^(sub|dub|raw|unknown|default|subbed|dubbed|s-sub|softsub)$", RegexOption.IGNORE_CASE)
-        val scanlators = mutableListOf<String>()
-        for (episode in epMap.values) {
-            val scan = episode.sEpisode?.scanlator?.trim()
-            if (!scan.isNullOrBlank() && !nonSeasonRegex.matches(scan)) {
-                scanlators.add(scan)
-            }
-        }
-        return scanlators.distinct()
-    }
+    private fun getScanlators(epMap: Map<String, Episode>?): List<String> =
+        SeasonFilter.extractOptions(epMap)
 
     private fun updateEpisodes() {
         val loadedEpisodes = model.getEpisodes().value
         if (loadedEpisodes != null) {
             val episodes = loadedEpisodes[media.selected!!.sourceIndex]
             if (episodes != null) {
-                val filteredEpisodes = if (headerAdapter.options.size > 1 && headerAdapter.hiddenScanlators.isNotEmpty()) {
-                    val visibleOptions = headerAdapter.options.filterNot { it in headerAdapter.hiddenScanlators }.toSet()
-                    episodes.filter { (_, episode) ->
-                        episode.sEpisode?.scanlator?.trim() in visibleOptions
-                    }
-                } else {
-                    episodes
-                }
+                val filteredEpisodes = SeasonFilter.filterEpisodes(
+                    episodes,
+                    headerAdapter.hiddenScanlators,
+                )
                 media.anime?.episodes = filteredEpisodes.toMutableMap()
 
                 val total = filteredEpisodes.size

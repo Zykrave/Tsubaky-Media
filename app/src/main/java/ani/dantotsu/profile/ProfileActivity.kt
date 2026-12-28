@@ -392,16 +392,21 @@ class ProfileActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedListene
                         )
                     }
 
-                    profileMangaCount.text = ChartBuilder.formatInt(user.statistics.manga.count)
-                    profileMangaCountContainer.setOnClickListener {
-                        ContextCompat.startActivity(
-                            context,
-                            Intent(context, ListActivity::class.java)
-                                .putExtra("anime", false)
-                                .putExtra("userId", user.id)
-                                .putExtra("username", user.name),
-                            null
-                        )
+                    val mangaDisabled = PrefManager.getVal<Boolean>(PrefName.DisableAllManga)
+                    profileMangaCountContainer.isVisible = !mangaDisabled
+                    profileMangaCount.isVisible = !mangaDisabled
+                    if (!mangaDisabled) {
+                        profileMangaCount.text = ChartBuilder.formatInt(user.statistics.manga.count)
+                        profileMangaCountContainer.setOnClickListener {
+                            ContextCompat.startActivity(
+                                context,
+                                Intent(context, ListActivity::class.java)
+                                    .putExtra("anime", false)
+                                    .putExtra("userId", user.id)
+                                    .putExtra("username", user.name),
+                                null
+                            )
+                        }
                     }
 
                     profileCloseButton.setOnClickListener {

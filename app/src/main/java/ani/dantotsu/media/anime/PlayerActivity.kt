@@ -425,6 +425,7 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         const val ACTION_PIP_NEXT_EP = "ani.dantotsu.PIP_NEXT_EP"
 
         private const val EXTRA_THEME_MODE = "themeMode"
+        const val EXTRA_START_LANDSCAPE = "startLandscape"
         private const val EXTRA_THEMES = "themes"
         private const val EXTRA_THEME_START = "themeStart"
         private const val EXTRA_THEME_ANIME = "themeAnime"
@@ -476,6 +477,9 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
         super.onCreate(savedInstanceState)
         ani.dantotsu.animethemes.ThemeAudioSession.stop(this)
         themeMode = intent.getBooleanExtra(EXTRA_THEME_MODE, false)
+        if (!themeMode && intent.getBooleanExtra(EXTRA_START_LANDSCAPE, false)) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
 
         if (!initialized && !themeMode) {
             startMainActivity(this)
@@ -877,7 +881,30 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
             finish()
             return
         }
-        episodes = eps.toMutableMap()
+        val rawEps = eps.toMutableMap()
+        val seasonOptions = ani.dantotsu.media.anime.SeasonFilter.extractOptions(rawEps)
+        val hiddenScanlators = if (seasonOptions.size > 1) {
+            val saved = media.selected?.scanlators
+            val autoHidden = ani.dantotsu.media.anime.SeasonFilter.autoHiddenScanlatorsIfNeeded(
+                options = seasonOptions,
+                savedScanlators = saved,
+                media = media,
+            )
+            if (autoHidden != null) {
+                media.selected?.let { sel ->
+                    sel.scanlators = autoHidden
+                    PrefManager.setCustomVal("Selected-${media.id}", sel)
+                }
+                autoHidden
+            } else {
+                saved
+            }
+        } else {
+            null
+        }
+        val filteredEps = ani.dantotsu.media.anime.SeasonFilter.filterEpisodes(rawEps, hiddenScanlators)
+        episodes = filteredEps.ifEmpty { rawEps }
+        media.anime?.episodes = episodes
         videoInfo = playerView.findViewById(R.id.exo_video_info)
         model.watchSources = if (media.isAdult) HAnimeSources else AnimeSources
 

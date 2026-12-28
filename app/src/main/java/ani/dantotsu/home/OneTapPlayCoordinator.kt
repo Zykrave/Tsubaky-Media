@@ -100,7 +100,10 @@ class OneTapPlayCoordinator(
                     is ResolveOutcome.Ready -> {
                         PlayerActivity.media = outcome.media
                         PlayerActivity.initialized = true
-                        activity.startActivity(Intent(activity, PlayerActivity::class.java))
+                        activity.startActivity(
+                            Intent(activity, PlayerActivity::class.java)
+                                .putExtra(PlayerActivity.EXTRA_START_LANDSCAPE, true)
+                        )
                     }
                     is ResolveOutcome.Fallback -> {
                         outcome.message?.let { snackString(it) }
@@ -128,6 +131,25 @@ class OneTapPlayCoordinator(
             }
         }
         activeJob = job
+    }
+
+    private fun resolveScanlatorsForEpisodes(
+        episodes: Map<String, Episode>,
+        selected: Selected,
+        media: Media,
+    ): List<String> {
+        val options = ani.dantotsu.media.anime.SeasonFilter.extractOptions(episodes)
+        val autoHidden = ani.dantotsu.media.anime.SeasonFilter.autoHiddenScanlatorsIfNeeded(
+            options = options,
+            savedScanlators = selected.scanlators,
+            media = media,
+        )
+        if (autoHidden != null) {
+            selected.scanlators = autoHidden
+            PrefManager.setCustomVal("Selected-${media.id}", selected)
+            return autoHidden
+        }
+        return selected.scanlators.orEmpty()
     }
 
     private sealed interface ResolveOutcome {
@@ -219,7 +241,8 @@ class OneTapPlayCoordinator(
         } else null
 
         if (!cachedEpisodes.isNullOrEmpty()) {
-            val cachedFiltered = filterEpisodes(cachedEpisodes, selectedCopy.scanlators.orEmpty())
+            val cachedHidden = resolveScanlatorsForEpisodes(cachedEpisodes, selectedCopy, playMedia)
+            val cachedFiltered = filterEpisodes(cachedEpisodes, cachedHidden)
             val cachedTarget = pickTarget(cachedFiltered, media.id, media.userProgress, currentEpKey, watchPercentage)
             val isReleasingLastEp = media.status == "RELEASING" &&
                 cachedTarget != null &&
@@ -248,7 +271,8 @@ class OneTapPlayCoordinator(
         if (freshEpisodes.isEmpty()) {
             return ResolveOutcome.Fallback(episodeKey = null, forcePicker = true)
         }
-        val filteredEpisodes = filterEpisodes(freshEpisodes, selectedCopy.scanlators.orEmpty())
+        val freshHidden = resolveScanlatorsForEpisodes(freshEpisodes, selectedCopy, playMedia)
+        val filteredEpisodes = filterEpisodes(freshEpisodes, freshHidden)
         val target = pickTarget(filteredEpisodes, media.id, media.userProgress, currentEpKey, watchPercentage)
             ?: return ResolveOutcome.Fallback(episodeKey = null, forcePicker = true)
 
@@ -456,19 +480,8 @@ class OneTapPlayCoordinator(
         internal fun filterEpisodes(
             episodes: MutableMap<String, Episode>,
             hiddenScanlators: List<String>,
-        ): MutableMap<String, Episode> {
-            val entries = episodes.map { (key, ep) ->
-                OneTapPlayPolicy.EpisodeEntry(key, ep.number, ep.sEpisode?.scanlator)
-            }
-            val keptKeys = OneTapPlayPolicy.filterByScanlators(entries, hiddenScanlators)
-                .mapTo(mutableSetOf()) { it.key }
-            if (keptKeys.size == episodes.size) return episodes
-            val out = LinkedHashMap<String, Episode>(keptKeys.size)
-            for ((k, v) in episodes) {
-                if (k in keptKeys) out[k] = v
-            }
-            return out
-        }
+        ): MutableMap<String, Episode> =
+            ani.dantotsu.media.anime.SeasonFilter.filterEpisodes(episodes, hiddenScanlators)
 
         internal fun pickTarget(
             episodes: Map<String, Episode>,
