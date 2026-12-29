@@ -68,6 +68,7 @@ class ExpressiveNavPill @JvmOverloads constructor(
     private var hasAvatarPhoto: Boolean = false
     private var indicatorSpring: SpringAnimation? = null
     private var widthAnimator: android.animation.ValueAnimator? = null
+    private var avatarRingDrawable: GradientRingDrawable? = null
 
     private var downX = 0f
     private var downY = 0f
@@ -456,19 +457,54 @@ class ExpressiveNavPill @JvmOverloads constructor(
         applyAvatarAppearance()
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateAvatarRingAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        avatarRingDrawable?.stop()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        updateAvatarRingAnimation()
+    }
+
+    private fun updateAvatarRingAnimation() {
+        val ring = avatarRingDrawable ?: return
+        if (isAttachedToWindow && isShown && hasAvatarPhoto && !incognitoOn) {
+            ring.start(animate = animatorsEnabled(context))
+        } else {
+            ring.stop()
+        }
+    }
+
     private fun applyAvatarAppearance() {
         val d = resources.displayMetrics.density
+        val pad = (2f * d).toInt()
+        avatarView.setPadding(pad, pad, pad, pad)
         if (hasAvatarPhoto) {
-            avatarView.setPadding((2f * d).toInt(), (2f * d).toInt(), (2f * d).toInt(), (2f * d).toInt())
-            avatarView.strokeWidth = (if (incognitoOn) 1.5f else 2f) * d
-            avatarView.strokeColor = if (incognitoOn) {
-                ColorStateList.valueOf(MaterialColors.getColor(this, com.google.android.material.R.attr.colorTertiary))
+            if (incognitoOn) {
+                avatarRingDrawable?.stop()
+                avatarView.background = null
+                avatarView.strokeWidth = 1.5f * d
+                avatarView.strokeColor = ColorStateList.valueOf(
+                    MaterialColors.getColor(this, com.google.android.material.R.attr.colorTertiary)
+                )
             } else {
-                ColorStateList.valueOf(android.graphics.Color.parseColor("#FFD700"))
+                avatarView.strokeWidth = 0f
+                val ring = avatarRingDrawable ?: GradientRingDrawable(2f * d).also {
+                    avatarRingDrawable = it
+                }
+                avatarView.background = ring
+                updateAvatarRingAnimation()
             }
             incognitoBadge.isVisible = incognitoOn
         } else {
-            avatarView.setPadding((2f * d).toInt(), (2f * d).toInt(), (2f * d).toInt(), (2f * d).toInt())
+            avatarRingDrawable?.stop()
+            avatarView.background = null
             avatarView.strokeWidth = 0f
             avatarView.setImageResource(
                 if (incognitoOn) R.drawable.ic_incognito_24 else R.drawable.ic_round_person_24

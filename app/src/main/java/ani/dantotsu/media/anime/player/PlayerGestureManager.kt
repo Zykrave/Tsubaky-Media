@@ -473,7 +473,18 @@ class PlayerGestureManager(
                                 val minVal = 0f
                                 val maxVal = if (slider === exoVolume) syncVolumeSliderBounds() else 1f
                                 val step = if (slider === exoBrightness) y / 1500f else y / 100f
-                                slider.value = clamp(slider.value + step, minVal, maxVal)
+                                val baseValue = if (
+                                    slider === exoBrightness &&
+                                    activity.window.attributes.screenBrightness < 0f
+                                ) {
+                                    val extraDimEnabled = PrefManager.getVal<Boolean>(PrefName.ExtraDimEnabled)
+                                    val currentNorm = getCurrentBrightnessValue(activity)
+                                        .takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.5f
+                                    ExtraDimBrightness.sliderLevelFromBrightness(currentNorm, extraDimEnabled)
+                                } else {
+                                    slider.value
+                                }
+                                slider.value = clamp(baseValue + step, minVal, maxVal)
                                 container.alpha = 1f
                                 if (container.visibility != View.VISIBLE) {
                                     container.visibility = View.VISIBLE
