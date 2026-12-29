@@ -702,7 +702,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
         private val windows = MediaTabs.windows(
             anime = mediaType == SupportedMedia.ANIME,
             comments = !PrefManager.getVal<Boolean>(PrefName.RescueMode),
-            themes = false,
+            themes = mediaType == SupportedMedia.ANIME && !media.isAdult,
         )
 
         override fun getItemCount(): Int = windows.size

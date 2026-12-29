@@ -23,6 +23,7 @@ import ani.dantotsu.media.anime.getEpisode
 import ani.dantotsu.media.anime.Anime
 import ani.dantotsu.media.manga.Manga
 import ani.dantotsu.media.manga.MangaChapter
+import ani.dantotsu.media.mangaupdates.MangaAnimeUtil
 import ani.dantotsu.others.AniSkip
 import ani.dantotsu.others.Anify
 import ani.dantotsu.others.AniskipCsvFallback
@@ -1408,6 +1409,40 @@ class MediaDetailsViewModel : ViewModel() {
 
     fun clearLocalSubtitles(id: String) {
         localSubtitlesMap.remove(id)
+    }
+
+    val adaptation = MutableLiveData<MangaAnimeUtil.AnimeAdaptation?>()
+    val nextRelease = MutableLiveData<MangaAnimeUtil.NextRelease?>()
+    private var extrasFor: Int? = null
+
+    fun loadMangaExtras(media: Media) {
+        if (media.id != 0 && extrasFor == media.id) return
+        extrasFor = media.id
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val seriesDeferred = async {
+                    MangaAnimeUtil.getSeriesFromMedia(media)
+                }
+
+                val adaptationDeferred = async {
+                    MangaAnimeUtil.getAnimeAdaptation(seriesDeferred.await())
+                }
+
+                val nextReleaseDeferred = async {
+                    MangaAnimeUtil.getNextChapterPrediction(
+                        media,
+                        seriesDeferred.await()
+                    )
+                }
+
+                adaptation.postValue(adaptationDeferred.await())
+                nextRelease.postValue(nextReleaseDeferred.await())
+
+            } catch (e: Exception) {
+                extrasFor = null
+                Logger.log("MangaExtras error: $e")
+            }
+        }
     }
 
     // Watch Order and News integration
