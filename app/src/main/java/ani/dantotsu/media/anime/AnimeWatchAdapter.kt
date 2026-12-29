@@ -379,7 +379,8 @@ class AnimeWatchAdapter(
             if (media.anime?.episodes != null && media.anime.episodes!!.isNotEmpty()) {
                 val episodes = media.anime.episodes!!.keys.toTypedArray()
 
-                val anilistEp = (media.userProgress ?: 0).plus(1)
+                val offset = MediaNameAdapter.computeEpisodeOffset(media.anime.episodes, media.anime.totalEpisodes)
+                val anilistEp = (media.userProgress ?: 0).plus(1) + offset
                 val appEp = PrefManager.getCustomVal<String?>(
                     "${media.id}_current_ep", ""
                 )?.let { MediaNameAdapter.findEpisodeNumber(it)?.toInt() ?: it.toIntOrNull() } ?: 1
@@ -389,7 +390,8 @@ class AnimeWatchAdapter(
                 } ?: episodes.size.toFloat()
 
                 // If user progress already completed all available episodes, hide continue button
-                if (media.userProgress != null && media.userProgress!!.toFloat() >= maxAvailableEp && (media.userProgress ?: 0) >= appEp) {
+                val effectiveProgress = (media.userProgress ?: 0) + offset
+                if (media.userProgress != null && effectiveProgress.toFloat() >= maxAvailableEp && effectiveProgress >= appEp) {
                     binding.sourceContinue.visibility = View.GONE
                     binding.sourceProgressBar.visibility = View.GONE
                     return

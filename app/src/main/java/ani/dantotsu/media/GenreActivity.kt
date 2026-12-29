@@ -44,8 +44,8 @@ class GenreActivity : AppCompatActivity() {
                     binding.mediaInfoGenresProgressBar.visibility = View.GONE
                 }
             }
-            // the adult genre only for accounts that show adult content, as in search
-            fun shown(genre: String) = Anilist.adult || !genre.equals("hentai", true)
+            // the adult genre only when adult content is enabled in preferences, as in search
+            fun shown(genre: String) = PrefManager.getVal<Boolean>(PrefName.AdultOnly) || !genre.equals("hentai", true)
             if (model.genres != null) {
                 val keep = model.genres!!.filterKeys(::shown)
                 adapter.genres = keep.toMutableMap()

@@ -378,4 +378,6 @@ enum class PrefName(val data: Pref) {
     ContinueWatchingPlayButton(Pref(Location.UI, Boolean::class, true)),
     /** Launch Continue Watching Play button in landscape mode. */
     PlayButtonStartLandscape(Pref(Location.Player, Boolean::class, true)),
+    /** Package name of the remembered browser for AniList/MAL OAuth login (empty = always ask). */
+    LoginBrowserPackage(Pref(Location.General, String::class, "")),
 }

@@ -155,6 +155,24 @@ object MediaNameAdapter {
     /** A leading "12", "12.", "12 -", "12:" (also "12.5") before the title text. */
     private val TITLE_LEADING_NUMBER = Regex("^\\s*\\d+(?:\\.\\d+)?(?:\\s*[:.\\-]\\s*|\\s+|$)")
 
+    /**
+     * Computes the 0-based episode numbering offset when a source uses continuous/absolute
+     * episode numbers (e.g. 38..50) for a seasonal AniList entry (e.g. totalEpisodes = 13).
+     * Returns `minEp - 1` when `totalEpisodes > 0`, `minEp > 1`, and either `maxEp > totalEpisodes`
+     * or `episodes.size <= totalEpisodes`; otherwise returns `0`.
+     */
+    fun computeEpisodeOffset(episodes: Map<String, *>?, totalEpisodes: Int?): Int {
+        if (episodes.isNullOrEmpty() || totalEpisodes == null || totalEpisodes <= 0) return 0
+        val nums = episodes.keys.mapNotNull { findEpisodeNumber(it)?.toInt() }
+        if (nums.isEmpty()) return 0
+        val minEp = nums.min()
+        val maxEp = nums.max()
+        if (minEp > 1 && (maxEp > totalEpisodes || episodes.size <= totalEpisodes)) {
+            return minEp - 1
+        }
+        return 0
+    }
+
     fun findChapterNumber(text: String): Float? {
         val pattern: Pattern = Pattern.compile(REGEX_CHAPTER, Pattern.CASE_INSENSITIVE)
         val matcher: Matcher = pattern.matcher(text)

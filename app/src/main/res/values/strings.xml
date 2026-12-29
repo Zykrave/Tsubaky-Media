@@ -146,7 +146,7 @@
     <string name="total_eps">Total episodes</string>
     <string name="episodes"> Episode(s)</string>
     <string name="chapters"> Chapter(s)</string>
-    <string name="total_divider"> | %1$s</string>
+    <string name="total_divider"> / %1$s</string>
     <string name="total_chaps">Total chapters</string>
     <string name="ep_duration">Average duration</string>
     <string name="min">" min"</string>
@@ -2420,4 +2420,9 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="disable_all_manga_desc">Hide manga tabs, search results, carousels, and disable manga settings</string>
     <string name="play_button_start_landscape">Open Play button in landscape</string>
     <string name="play_button_start_landscape_desc">Launch Continue Watching Play button sideways in landscape mode</string>
+    <string name="login_browser_choose">Choose browser for login</string>
+    <string name="login_browser_remember">Remember my choice</string>
+    <string name="reset_login_browser">Reset login browser</string>
+    <string name="reset_login_browser_desc">Ask which browser to use next time you log in</string>
+    <string name="login_browser_cleared">Remembered login browser cleared</string>
 </resources>

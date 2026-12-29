@@ -1469,8 +1469,9 @@ class AnilistQueries {
                 ?: mutableMapOf()
         val missing = mutableListOf<String>()
         for (genre in genres) {
-            if (!cachedMap.checkGenreTime(genre)) {
-                listener.invoke(genre to (cachedMap[genre]?.thumbnail ?: ""))
+            val cachedThumb = cachedMap[genre]?.thumbnail
+            if (!cachedMap.checkGenreTime(genre) && !cachedThumb.isNullOrBlank()) {
+                listener.invoke(genre to cachedThumb)
             } else {
                 missing.add(genre)
             }
@@ -1485,7 +1486,8 @@ class AnilistQueries {
                 append("{")
                 chunk.forEachIndexed { idx, genre ->
                     val safeGenre = escapeGraphqlString(genre)
-                    append("""g$idx:Page(perPage:10){media(genre:"$safeGenre",sort:TRENDING_DESC,type:ANIME,countryOfOrigin:"JP"){id bannerImage}} """)
+                    val adultArg = if (genre.equals("Hentai", true)) ",isAdult:true" else ""
+                    append("""g$idx:Page(perPage:10){media(genre:"$safeGenre",sort:TRENDING_DESC,type:ANIME,countryOfOrigin:"JP"$adultArg){id bannerImage coverImage{extraLarge large}}} """)
                 }
                 append("}")
             }
@@ -1510,9 +1512,13 @@ class AnilistQueries {
                         val obj = elem.jsonObject
                         val id = obj["id"]?.jsonPrimitive?.intOrNull ?: continue
                         val banner = obj["bannerImage"]?.jsonPrimitive?.contentOrNull
-                        if (!banner.isNullOrBlank() && cachedMap.checkId(id)) {
-                            cachedMap[genre] = Genre(genre, id, banner, now)
-                            chosenThumb = banner
+                        val coverObj = obj["coverImage"]?.jsonObject
+                        val cover = coverObj?.get("extraLarge")?.jsonPrimitive?.contentOrNull
+                            ?: coverObj?.get("large")?.jsonPrimitive?.contentOrNull
+                        val thumb = banner?.takeIf { it.isNotBlank() } ?: cover?.takeIf { it.isNotBlank() }
+                        if (!thumb.isNullOrBlank() && cachedMap.checkId(id)) {
+                            cachedMap[genre] = Genre(genre, id, thumb, now)
+                            chosenThumb = thumb
                             dirty = true
                             break
                         }

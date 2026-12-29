@@ -131,7 +131,11 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
         // When a fetch is needed after process death, the restored tab fragments
         // would start before the views exist; drop them; the pager recreates them.
         super.onCreate(if (needsFetch) null else savedInstanceState)
-        ThemeManager(this).applyTheme(MediaSingleton.bitmap)
+        try {
+            ThemeManager(this).applyTheme(MediaSingleton.bitmap)
+        } finally {
+            MediaSingleton.bitmap = null
+        }
         statusBarOverArtwork(true)
         // Activity-result launchers must be registered before the activity starts,
         // so this cannot wait for an async load.
@@ -567,6 +571,10 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
         } else if (model.continueMedia == null && media.cameFromContinue) {
             model.continueMedia = PrefManager.getVal(PrefName.ContinueMedia)
             selected = MediaTabs.MAIN
+        } else if (intent.hasExtra(EXTRA_INITIAL_TAB)) {
+            val requestedTab = intent.getIntExtra(EXTRA_INITIAL_TAB, MediaTabs.MAIN)
+            if (requestedTab in tabWindows) selected = requestedTab
+            intent.removeExtra(EXTRA_INITIAL_TAB)
         }
         if (intent.getStringExtra("FRAGMENT_TO_LOAD") != null && commentsOn) selected = MediaTabs.COMMENTS
         val page = MediaTabs.pageOf(selected, tabWindows)
@@ -859,5 +867,6 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
         const val EXTRA_OPEN_PICKER = "openPicker"
         const val EXTRA_PICKER_EPISODE = "pickerEpisode"
         const val EXTRA_FORCE_PICKER = "forcePicker"
+        const val EXTRA_INITIAL_TAB = "initialTab"
     }
 }

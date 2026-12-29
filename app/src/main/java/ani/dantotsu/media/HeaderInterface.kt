@@ -34,6 +34,10 @@ abstract class HeaderInterface(protected val binding: ActivitySearchBinding) {
     private var clearWatcher: TextWatcher? = null
     private var incognitoLiveData: LiveData<Boolean>? = null
     private var incognitoObserver: Observer<Boolean>? = null
+    private var adultLiveData: LiveData<Boolean>? = null
+    private var adultObserver: Observer<Boolean>? = null
+    private val allKnownGenres = linkedMapOf<String, String>()
+    private var lastAdultOnly: Boolean? = null
     protected var programmaticTextChange: Boolean = false
     protected lateinit var searchHistoryAdapter: SearchHistoryAdapter
     protected var showsGenres: Boolean = false
@@ -47,6 +51,9 @@ abstract class HeaderInterface(protected val binding: ActivitySearchBinding) {
         incognitoObserver?.let { observer -> incognitoLiveData?.removeObserver(observer) }
         incognitoObserver = null
         incognitoLiveData = null
+        adultObserver?.let { observer -> adultLiveData?.removeObserver(observer) }
+        adultObserver = null
+        adultLiveData = null
         historySwipe?.attachToRecyclerView(null)
     }
 
@@ -138,16 +145,48 @@ abstract class HeaderInterface(protected val binding: ActivitySearchBinding) {
         val kept = binding.searchGenreList.adapter as? GenreAdapter
         val adapter = kept ?: GenreAdapter("ANIME", big = true)
         adapter.onPick = onPick
-        // the adult genre only when adult content is enabled
-        fun shown(genre: String) = PrefManager.getVal<Boolean>(PrefName.AdultOnly) || !genre.equals("hentai", true)
+
+        fun applyAdultFilter(adultOnly: Boolean) {
+            lastAdultOnly = adultOnly
+            val filtered = allKnownGenres.filterKeys { adultOnly || !it.equals("hentai", true) }
+            adapter.genres = filtered.toMutableMap()
+            adapter.pos = ArrayList(filtered.keys)
+            @Suppress("NotifyDataSetChanged")
+            adapter.notifyDataSetChanged()
+            updateIdleSections()
+        }
+
+        val currentAdult = PrefManager.getVal<Boolean>(PrefName.AdultOnly)
         val known = host.loadGenres { pair ->
-            if (shown(pair.first)) {
+            allKnownGenres[pair.first] = pair.second
+            val allow = PrefManager.getVal<Boolean>(PrefName.AdultOnly) || !pair.first.equals("hentai", true)
+            if (allow && !adapter.genres.containsKey(pair.first)) {
                 adapter.addGenre(pair)
                 updateIdleSections()
             }
         }
-        if (kept != null) return
-        known?.filterKeys(::shown)?.let {
+        known?.let { allKnownGenres.putAll(it) }
+
+        adultObserver?.let { obs -> adultLiveData?.removeObserver(obs) }
+        val liveAdult = PrefManager.getLiveVal(PrefName.AdultOnly, false)
+        val obsAdult = Observer<Boolean> { enabled ->
+            val adultNow = enabled == true
+            if (lastAdultOnly != adultNow) {
+                applyAdultFilter(adultNow)
+            }
+        }
+        liveAdult.observe(host.hostLifecycleOwner, obsAdult)
+        adultLiveData = liveAdult
+        adultObserver = obsAdult
+
+        if (kept != null) {
+            if (lastAdultOnly != currentAdult) {
+                applyAdultFilter(currentAdult)
+            }
+            return
+        }
+        lastAdultOnly = currentAdult
+        allKnownGenres.filterKeys { currentAdult || !it.equals("hentai", true) }.let {
             adapter.genres = it.toMutableMap()
             adapter.pos = ArrayList(it.keys)
         }

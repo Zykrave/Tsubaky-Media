@@ -31,12 +31,19 @@ fun bindScoreBadge(
     icon: ImageView,
     userScore: Int,
     meanScore: Int?,
+    startCorner: Boolean = false,
 ) {
     val isUserScore = userScore != 0
     scoreText.text = cardScoreText(userScore, meanScore)
+    val bgRes = when {
+        isUserScore && startCorner -> R.drawable.item_user_score_start
+        isUserScore -> R.drawable.item_user_score
+        startCorner -> R.drawable.item_score_start
+        else -> R.drawable.item_score
+    }
     container.background = ContextCompat.getDrawable(
         container.context,
-        if (isUserScore) R.drawable.item_user_score else R.drawable.item_score,
+        bgRes,
     )
     icon.setImageResource(
         if (isUserScore) R.drawable.ic_round_person_24 else R.drawable.ic_round_star_24

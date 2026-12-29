@@ -6,11 +6,11 @@ internal enum class CoverCountMode { COVER, BELOW, NEW;
 
 /**
  * The count text shared by the cover pill and the line under the title: watched, then
- * " | out | total" while airing or " | total". Unknown parts read "~".
+ * " / out / total" while airing or " / total". Unknown parts read "~".
  */
 internal fun coverProgressParts(progress: Int?, aired: Int?, total: Int?): Pair<String, String> =
     (progress?.toString() ?: "~") to
-        (if (aired != null) " | $aired | ${total ?: "~"}" else " | ${total ?: "~"}")
+        (if (aired != null) " / $aired / ${total ?: "~"}" else " / ${total ?: "~"}")
 
 /**
  * What the cover pill shows in the "On the cover" mode. On the list: [coverProgressParts]

@@ -472,39 +472,82 @@ class ExpressiveNavPill @JvmOverloads constructor(
         updateAvatarRingAnimation()
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateAvatarRingAnimation()
+    }
+
+    private fun isDevRingEnabled(): Boolean =
+        PrefManager.getVal<Boolean>(PrefName.RescueMode) != true &&
+            ani.dantotsu.connections.anilist.SpecialUsers.isDeveloper(Anilist.userid)
+
     private fun updateAvatarRingAnimation() {
-        val ring = avatarRingDrawable ?: return
-        if (isAttachedToWindow && isShown && hasAvatarPhoto && !incognitoOn) {
-            ring.start(animate = animatorsEnabled(context))
+        val ring = avatarRingDrawable
+        val active = ring != null &&
+            isAttachedToWindow &&
+            isShown &&
+            windowVisibility == View.VISIBLE &&
+            hasAvatarPhoto &&
+            !incognitoOn &&
+            isDevRingEnabled()
+        if (active && ring != null) {
+            val animate = animatorsEnabled(context)
+            val targetLayer = if (animate) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+            if (avatarView.layerType != targetLayer) {
+                avatarView.setLayerType(targetLayer, null)
+            }
+            ring.start(animate = animate)
         } else {
-            ring.stop()
+            ring?.stop()
+            if (avatarView.layerType != View.LAYER_TYPE_NONE) {
+                avatarView.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
         }
     }
 
     private fun applyAvatarAppearance() {
         val d = resources.displayMetrics.density
-        val pad = (2f * d).toInt()
-        avatarView.setPadding(pad, pad, pad, pad)
         if (hasAvatarPhoto) {
             if (incognitoOn) {
                 avatarRingDrawable?.stop()
+                avatarView.foreground = null
                 avatarView.background = null
+                if (avatarView.layerType != View.LAYER_TYPE_NONE) {
+                    avatarView.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+                val pad = (2f * d).toInt()
+                avatarView.setPadding(pad, pad, pad, pad)
                 avatarView.strokeWidth = 1.5f * d
                 avatarView.strokeColor = ColorStateList.valueOf(
                     MaterialColors.getColor(this, com.google.android.material.R.attr.colorTertiary)
                 )
-            } else {
+            } else if (isDevRingEnabled()) {
+                val pad = kotlin.math.ceil(2f * d).toInt()
+                avatarView.setPadding(pad, pad, pad, pad)
                 avatarView.strokeWidth = 0f
-                val ring = avatarRingDrawable ?: GradientRingDrawable(2f * d).also {
+                avatarView.background = null
+                val ring = avatarRingDrawable ?: GradientRingDrawable(1.5f * d).also {
                     avatarRingDrawable = it
                 }
-                avatarView.background = ring
+                avatarView.foreground = ring
                 updateAvatarRingAnimation()
+            } else {
+                avatarRingDrawable?.stop()
+                avatarView.foreground = null
+                avatarView.background = null
+                if (avatarView.layerType != View.LAYER_TYPE_NONE) {
+                    avatarView.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+                avatarView.setPadding(0, 0, 0, 0)
+                avatarView.strokeWidth = 0f
             }
             incognitoBadge.isVisible = incognitoOn
         } else {
             avatarRingDrawable?.stop()
+            avatarView.foreground = null
             avatarView.background = null
+            val pad = (2f * d).toInt()
+            avatarView.setPadding(pad, pad, pad, pad)
             avatarView.strokeWidth = 0f
             avatarView.setImageResource(
                 if (incognitoOn) R.drawable.ic_incognito_24 else R.drawable.ic_round_person_24
