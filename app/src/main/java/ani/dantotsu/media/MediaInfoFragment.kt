@@ -52,7 +52,6 @@ import ani.dantotsu.setSafeOnClickListener
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.toast
-import ani.dantotsu.media.mangaupdates.MangaAnimeUtil
 import ani.dantotsu.util.Logger
 import com.xwray.groupie.GroupieAdapter
 import kotlinx.coroutines.Dispatchers
@@ -229,73 +228,6 @@ class MediaInfoFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         toggle.setOnClickListener { expanded = !expanded; update() }
     }
 
-    /** "Vol 1–7 · Ch 1–58", "Ch 126 onward", or whatever part of that is known. */
-    private fun adaptationSpan(season: ani.dantotsu.media.mangaupdates.AdaptationSeasons.Season): String {
-        fun range(from: String?, to: String?): String? = when {
-            from != null && to != null && from != to -> "$from–$to"
-            else -> from ?: to
-        }
-        val vol = range(season.start?.volume, season.end?.volume)?.let { getString(R.string.adaptation_volume, it) }
-        val ch = range(season.start?.chapter, season.end?.chapter)?.let { getString(R.string.adaptation_chapter, it) }
-        val span = listOfNotNull(vol, ch).joinToString(" · ")
-        // a season without an end yet: "Vol 14 · Ch 126 onward"
-        return if (season.ongoing && span.isNotEmpty()) getString(R.string.adaptation_onward, span) else span
-    }
-
-    // Which chapters each anime season covers, and where to pick up the manga after the anime
-    private fun displayAnimeAdaptation(adaptation: MangaAnimeUtil.AnimeAdaptation) {
-        val box = binding.mediaAnimeAdaptation
-        val card = binding.mediaAnimeAdaptationCard
-        if (!adaptation.hasAdaptation) {
-            binding.mediaAnimeAdaptationText.fadeOut()
-            card.fadeOut()
-            return
-        }
-        box.removeAllViews()
-        val seasons = ani.dantotsu.media.mangaupdates.AdaptationSeasons.parse(adaptation.animeStart, adaptation.animeEnd)
-        if (ani.dantotsu.media.mangaupdates.AdaptationSeasons.unreadable(seasons)) {
-            adaptation.animeStart?.let { addInfoRow(box, getString(R.string.adaptation_start), it) }
-            adaptation.animeEnd?.let { addInfoRow(box, getString(R.string.adaptation_end), it) }
-        } else {
-            seasons.forEach { season ->
-                val label = when {
-                    season.label == null -> getString(R.string.adaptation_anime)
-                    season.label.all(Char::isDigit) -> getString(R.string.adaptation_season, season.label)
-                    else -> season.label
-                }
-                addInfoRow(box, label, adaptationSpan(season))
-            }
-            ani.dantotsu.media.mangaupdates.AdaptationSeasons.readFrom(seasons)?.let {
-                addInfoRow(box, getString(R.string.adaptation_read_from), getString(R.string.adaptation_chapter, it), accent = true)
-            }
-        }
-        binding.mediaAnimeAdaptationText.fadeIn()
-        card.fadeIn()
-    }
-
-    private fun displayNextChapterPrediction(prediction: MangaAnimeUtil.NextRelease) {
-        val box = binding.mediaNextChapterPrediction
-        val card = binding.mediaNextChapterPredictionCard
-        if (prediction.error == null && prediction.nextReleaseDate != null) {
-            box.removeAllViews()
-            fun chapter(raw: String?) = raw?.let { Regex("""[\d.]+""").find(it)?.value }
-                ?.let { getString(R.string.adaptation_chapter, it) } ?: raw
-            val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(prediction.nextReleaseDate)
-            chapter(prediction.latestChapter)?.let { addInfoRow(box, getString(R.string.prediction_latest), it) }
-            addInfoRow(
-                box, getString(R.string.prediction_next),
-                listOfNotNull(chapter(prediction.nextChapter), date).joinToString(" · "), accent = true,
-            )
-            binding.mediaNextChapterPredictionText.fadeIn()
-            card.fadeIn()
-        } else {
-            binding.mediaNextChapterPredictionText.fadeOut()
-            card.fadeOut()
-            if (prediction.error != null) {
-                Logger.log("Next chapter prediction error: ${prediction.error}")
-            }
-        }
-    }
     fun View.fadeIn(duration: Long = 250) {
         if (isVisible) return
         alpha = 0f
@@ -501,20 +433,6 @@ class MediaInfoFragment : Fragment(), ani.dantotsu.others.TabScrollable {
 
                 val screenWidth = resources.displayMetrics.run { widthPixels / density }
 
-                if (media.manga != null && !offline) {
-                    model.loadMangaExtras(media)
-
-                    if (!extrasObserved) {
-                        extrasObserved = true
-                        model.adaptation.observe(viewLifecycleOwner) {
-                            it?.let { displayAnimeAdaptation(it) }
-                        }
-
-                        model.nextRelease.observe(viewLifecycleOwner) {
-                            it?.let { displayNextChapterPrediction(it) }
-                        }
-                    }
-                }
                 bindOtherTitles(media)
                 if (!media.users.isNullOrEmpty() && !offline) {
                     // a copy: adding "you" to the media's own list stacked one more row per emission

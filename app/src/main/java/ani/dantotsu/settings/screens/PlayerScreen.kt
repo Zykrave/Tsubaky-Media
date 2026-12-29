@@ -432,30 +432,6 @@ object PlayerScreen : SettingsScreen("player", R.string.settings_player, R.drawa
             switchRow(PrefName.IncludeAnimeList, R.string.include_list, R.string.include_list_anime_desc,
                 R.drawable.view_list_24, onChange = { _, _ -> MainActivity.accountChanged() }),
         )),
-        Section(R.string.anime_themes_section, listOf(
-            // The Themes tab on anime pages (AnimeThemes openings and endings): inline M3E button
-            // groups so 3–4 short options switch in one tap without a popup sheet.
-            segmentedRow(PrefName.AnimeThemesPreferredResolution, R.string.theme_pref_resolution,
-                R.drawable.ic_round_high_quality_24, listOf(
-                    textSegment(R.string.theme_opt_auto), textSegment(R.string.theme_opt_1080p),
-                    textSegment(R.string.theme_opt_720p), textSegment(R.string.theme_opt_480p_short),
-                )),
-            segmentedRow(PrefName.AnimeThemesPreferredSource, R.string.theme_pref_source,
-                R.drawable.ic_round_movie_filter_24, listOf(
-                    textSegment(R.string.theme_opt_auto), textSegment(R.string.theme_opt_bd),
-                    textSegment(R.string.theme_opt_web),
-                )),
-            segmentedRow(PrefName.AnimeThemesPreferredCredits, R.string.theme_pref_credits,
-                R.drawable.ic_round_video_settings_24, listOf(
-                    textSegment(R.string.theme_opt_auto), textSegment(R.string.theme_opt_creditless),
-                    textSegment(R.string.theme_opt_credits_short),
-                )),
-            segmentedRow(PrefName.AnimeThemesPreferredSubtitles, R.string.theme_pref_subtitles,
-                R.drawable.ic_round_subtitles_24, listOf(
-                    textSegment(R.string.theme_opt_auto), textSegment(R.string.theme_opt_none_short),
-                    textSegment(R.string.theme_opt_subtitled),
-                )),
-        )),
     )
 
     private fun upscaler(c: Context) = UpscalerBundleManager.getInstance(c).providerFor(CunnyUpscalerProvider.ID)

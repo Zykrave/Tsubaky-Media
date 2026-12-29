@@ -13,11 +13,8 @@ shizuku = "13.1.5"
 ffmpeg-kit = "2.2.3"
 nanohttpd = "2.3.1"
 mpv = "0.1.12"
-readium = "3.4.0"
 desugar-jdk-libs = "2.1.5"
 image-decoder = "18"
-mlkit-text-japanese = "16.0.1"
-mlkit-text = "16.0.1"
 compose-runtime = "1.12.1"
 lottie = "6.7.1"
 # JVM screenshot tests (Robolectric + Roborazzi)
@@ -111,15 +108,7 @@ kenburns = "com.flaviofaria:kenburnsview:1.0.7"
 subsampling = "com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0"
 gesture = "com.alexvasilkov:gesture-views:2.10.0"
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugar-jdk-libs" }
-readium-shared = { module = "org.readium.kotlin-toolkit:readium-shared", version.ref = "readium" }
-readium-streamer = { module = "org.readium.kotlin-toolkit:readium-streamer", version.ref = "readium" }
-readium-navigator = { module = "org.readium.kotlin-toolkit:readium-navigator", version.ref = "readium" }
-readium-navigator-media-tts = { module = "org.readium.kotlin-toolkit:readium-navigator-media-tts", version.ref = "readium" }
-readium-adapter-pdfium-document = { module = "org.readium.kotlin-toolkit:readium-adapter-pdfium-document", version.ref = "readium" }
-readium-adapter-pdfium-navigator = { module = "org.readium.kotlin-toolkit:readium-adapter-pdfium-navigator", version.ref = "readium" }
 image-decoder = { module = "ca.mpreg:imagedecoder", version.ref = "image-decoder" }
-mlkit-text-japanese = { module = "com.google.mlkit:text-recognition-japanese", version.ref = "mlkit-text-japanese" }
-mlkit-text = { module = "com.google.mlkit:text-recognition", version.ref = "mlkit-text" }
 dialogs = "com.github.eltos:simpledialogfragments:3.10"
 
 # Markwon

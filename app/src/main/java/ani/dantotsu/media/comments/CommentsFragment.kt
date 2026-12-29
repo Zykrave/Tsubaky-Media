@@ -557,17 +557,7 @@ class CommentsFragment : Fragment(), ani.dantotsu.others.TabScrollable {
 
             val isNovel = currentMedia.format == "NOVEL"
             if (isNovel) {
-                val chapters = model.getNovelChapters().value?.get(sourceIndex)
-                val chpResponse = chapters?.find { it.extra?.get("chapterNumber") == tag }
-                if (chpResponse != null) {
-                    lifecycleScope.launch {
-                        model.loadBook(chpResponse, sourceIndex)
-                        val intent = android.content.Intent(activity, ani.dantotsu.media.novel.novelreader.NovelReaderActivity::class.java)
-                        startActivity(intent)
-                    }
-                } else {
-                    snackString("Novel chapter $tag not found")
-                }
+                snackString("Novel reader has been removed")
             } else {
                 val manga = currentMedia.manga ?: run {
                     snackString("Manga not available")
