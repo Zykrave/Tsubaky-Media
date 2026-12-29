@@ -270,4 +270,223 @@ object TmdbService {
         }
         return out
     }
+
+    // ------------------------------------------------------------------
+    // Movie & Series discovery / details API (Phase 2 CloudStream layer)
+    // ------------------------------------------------------------------
+
+    enum class CatalogType { MOVIE, TV }
+
+    data class TmdbMediaItem(
+        val id: Int,
+        val title: String,
+        val type: CatalogType,
+        val overview: String? = null,
+        val posterUrl: String? = null,
+        val backdropUrl: String? = null,
+        val releaseDate: String? = null,
+        val year: Int? = null,
+        val rating: Double? = null,
+        val genreIds: List<Int> = emptyList(),
+    )
+
+    data class TmdbSeason(
+        val seasonNumber: Int,
+        val name: String,
+        val episodeCount: Int,
+        val airDate: String? = null,
+        val overview: String? = null,
+        val posterUrl: String? = null,
+    )
+
+    data class TmdbCastMember(
+        val id: Int,
+        val name: String,
+        val character: String? = null,
+        val profileUrl: String? = null,
+    )
+
+    data class TmdbMediaDetails(
+        val id: Int,
+        val type: CatalogType,
+        val title: String,
+        val originalTitle: String? = null,
+        val overview: String? = null,
+        val tagline: String? = null,
+        val posterUrl: String? = null,
+        val backdropUrl: String? = null,
+        val releaseDate: String? = null,
+        val year: Int? = null,
+        val rating: Double? = null,
+        val runtimeMinutes: Int? = null,
+        val status: String? = null,
+        val imdbId: String? = null,
+        val genres: List<String> = emptyList(),
+        val seasons: List<TmdbSeason> = emptyList(),
+        val cast: List<TmdbCastMember> = emptyList(),
+    )
+
+    private const val IMAGE_BASE_W780 = "https://image.tmdb.org/t/p/w780"
+
+    suspend fun getTrending(type: String = "all", timeWindow: String = "week", page: Int = 1): List<TmdbMediaItem> =
+        fetchList("$BASE_URL/trending/$type/$timeWindow?api_key=$API_KEY&page=$page", defaultType = null)
+
+    suspend fun getPopularMovies(page: Int = 1): List<TmdbMediaItem> =
+        fetchList("$BASE_URL/movie/popular?api_key=$API_KEY&page=$page", CatalogType.MOVIE)
+
+    suspend fun getTopRatedMovies(page: Int = 1): List<TmdbMediaItem> =
+        fetchList("$BASE_URL/movie/top_rated?api_key=$API_KEY&page=$page", CatalogType.MOVIE)
+
+    suspend fun getNowPlayingMovies(page: Int = 1): List<TmdbMediaItem> =
+        fetchList("$BASE_URL/movie/now_playing?api_key=$API_KEY&page=$page", CatalogType.MOVIE)
+
+    suspend fun getUpcomingMovies(page: Int = 1): List<TmdbMediaItem> =
+        fetchList("$BASE_URL/movie/upcoming?api_key=$API_KEY&page=$page", CatalogType.MOVIE)
+
+    suspend fun getPopularSeries(page: Int = 1): List<TmdbMediaItem> =
+        fetchList("$BASE_URL/tv/popular?api_key=$API_KEY&page=$page", CatalogType.TV)
+
+    suspend fun getTopRatedSeries(page: Int = 1): List<TmdbMediaItem> =
+        fetchList("$BASE_URL/tv/top_rated?api_key=$API_KEY&page=$page", CatalogType.TV)
+
+    suspend fun getOnTheAirSeries(page: Int = 1): List<TmdbMediaItem> =
+        fetchList("$BASE_URL/tv/on_the_air?api_key=$API_KEY&page=$page", CatalogType.TV)
+
+    suspend fun searchMulti(query: String, page: Int = 1): List<TmdbMediaItem> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
+        return fetchList("$BASE_URL/search/multi?api_key=$API_KEY&query=$encoded&page=$page", defaultType = null)
+    }
+
+    suspend fun getMovieDetails(tmdbId: Int): TmdbMediaDetails? =
+        fetchDetails(tmdbId, CatalogType.MOVIE)
+
+    suspend fun getSeriesDetails(tmdbId: Int): TmdbMediaDetails? =
+        fetchDetails(tmdbId, CatalogType.TV)
+
+    private suspend fun fetchList(url: String, defaultType: CatalogType?): List<TmdbMediaItem> =
+        withContext(Dispatchers.IO) {
+            try {
+                val text = client.get(url).text
+                if (text.isBlank()) return@withContext emptyList()
+                val results = json.parseToJsonElement(text).jsonObject["results"]?.jsonArray
+                    ?: return@withContext emptyList()
+                results.mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val mediaTypeStr = obj["media_type"]?.jsonPrimitive?.contentOrNull
+                    val type = when {
+                        defaultType != null -> defaultType
+                        mediaTypeStr == "movie" -> CatalogType.MOVIE
+                        mediaTypeStr == "tv" -> CatalogType.TV
+                        else -> return@mapNotNull null // skip "person" in multi-search
+                    }
+                    val id = obj["id"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                    val title = obj["title"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["name"]?.jsonPrimitive?.contentOrNull
+                        ?: return@mapNotNull null
+                    val date = obj["release_date"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["first_air_date"]?.jsonPrimitive?.contentOrNull
+                    val posterPath = obj["poster_path"]?.jsonPrimitive?.contentOrNull
+                    val backdropPath = obj["backdrop_path"]?.jsonPrimitive?.contentOrNull
+                    TmdbMediaItem(
+                        id = id,
+                        title = title,
+                        type = type,
+                        overview = obj["overview"]?.jsonPrimitive?.contentOrNull,
+                        posterUrl = posterPath?.let { "$IMAGE_BASE_W500$it" },
+                        backdropUrl = backdropPath?.let { "$IMAGE_BASE_W780$it" },
+                        releaseDate = date,
+                        year = date?.take(4)?.toIntOrNull(),
+                        rating = obj["vote_average"]?.jsonPrimitive?.doubleOrNull,
+                        genreIds = obj["genre_ids"]?.jsonArray
+                            ?.mapNotNull { it.jsonPrimitive.intOrNull }
+                            .orEmpty(),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.log("$TAG: fetchList failed for $url: ${e.message}")
+                emptyList()
+            }
+        }
+
+    private suspend fun fetchDetails(tmdbId: Int, type: CatalogType): TmdbMediaDetails? =
+        withContext(Dispatchers.IO) {
+            if (tmdbId <= 0) return@withContext null
+            val path = if (type == CatalogType.MOVIE) "movie" else "tv"
+            val url = "$BASE_URL/$path/$tmdbId?api_key=$API_KEY&append_to_response=external_ids,credits"
+            try {
+                val text = client.get(url).text
+                if (text.isBlank()) return@withContext null
+                val obj = json.parseToJsonElement(text).jsonObject
+                val title = obj["title"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["name"]?.jsonPrimitive?.contentOrNull
+                    ?: return@withContext null
+                val date = obj["release_date"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["first_air_date"]?.jsonPrimitive?.contentOrNull
+                val runtime = obj["runtime"]?.jsonPrimitive?.intOrNull
+                    ?: obj["episode_run_time"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.intOrNull
+                val imdbId = obj["imdb_id"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["external_ids"]?.jsonObject?.get("imdb_id")?.jsonPrimitive?.contentOrNull
+                val genres = obj["genres"]?.jsonArray?.mapNotNull {
+                    it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
+                }.orEmpty()
+                val seasons = obj["seasons"]?.jsonArray?.mapNotNull { elem ->
+                    val s = elem.jsonObject
+                    val num = s["season_number"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                    TmdbSeason(
+                        seasonNumber = num,
+                        name = s["name"]?.jsonPrimitive?.contentOrNull ?: "Season $num",
+                        episodeCount = s["episode_count"]?.jsonPrimitive?.intOrNull ?: 0,
+                        airDate = s["air_date"]?.jsonPrimitive?.contentOrNull,
+                        overview = s["overview"]?.jsonPrimitive?.contentOrNull,
+                        posterUrl = s["poster_path"]?.jsonPrimitive?.contentOrNull
+                            ?.let { "$IMAGE_BASE_W500$it" },
+                    )
+                }.orEmpty()
+                val cast = obj["credits"]?.jsonObject?.get("cast")?.jsonArray
+                    ?.take(20)
+                    ?.mapNotNull { elem ->
+                        val c = elem.jsonObject
+                        val id = c["id"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                        val name = c["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                        TmdbCastMember(
+                            id = id,
+                            name = name,
+                            character = c["character"]?.jsonPrimitive?.contentOrNull,
+                            profileUrl = c["profile_path"]?.jsonPrimitive?.contentOrNull
+                                ?.let { "$IMAGE_BASE_W500$it" },
+                        )
+                    }.orEmpty()
+                TmdbMediaDetails(
+                    id = tmdbId,
+                    type = type,
+                    title = title,
+                    originalTitle = obj["original_title"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["original_name"]?.jsonPrimitive?.contentOrNull,
+                    overview = obj["overview"]?.jsonPrimitive?.contentOrNull,
+                    tagline = obj["tagline"]?.jsonPrimitive?.contentOrNull,
+                    posterUrl = obj["poster_path"]?.jsonPrimitive?.contentOrNull
+                        ?.let { "$IMAGE_BASE_W500$it" },
+                    backdropUrl = obj["backdrop_path"]?.jsonPrimitive?.contentOrNull
+                        ?.let { "$IMAGE_BASE_ORIGINAL$it" },
+                    releaseDate = date,
+                    year = date?.take(4)?.toIntOrNull(),
+                    rating = obj["vote_average"]?.jsonPrimitive?.doubleOrNull,
+                    runtimeMinutes = runtime,
+                    status = obj["status"]?.jsonPrimitive?.contentOrNull,
+                    imdbId = imdbId,
+                    genres = genres,
+                    seasons = seasons,
+                    cast = cast,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.log("$TAG: fetchDetails failed for $url: ${e.message}")
+                null
+            }
+        }
 }

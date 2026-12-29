@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
-import ani.dantotsu.media.novel.novelreader.NovelReaderActivity
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -35,8 +34,7 @@ object HtmlToEpubUtils {
         val cacheFile = File(cacheDir, "stream_novel_${System.currentTimeMillis()}.epub")
         cacheFile.writeBytes(epubBytes)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", cacheFile)
-        return Intent(context, NovelReaderActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
+        return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/epub+zip")
             flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
         }
