@@ -1677,16 +1677,41 @@ class CustomBottomNavBar @JvmOverloads constructor(
 }
 
 fun getCurrentBrightnessValue(context: Context): Float {
-    fun getMax(): Int {
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    val windowBrightness = (context as? Activity)?.window?.attributes?.screenBrightness
+    if (windowBrightness != null && windowBrightness.isFinite() && windowBrightness >= 0f) {
+        return windowBrightness.coerceIn(0f, 1f)
+    }
 
+    val floatBrightness = try {
+        Settings.System.getFloat(context.contentResolver, "screen_brightness_float", -1f)
+    } catch (_: Throwable) {
+        -1f
+    }
+    if (floatBrightness.isFinite() && floatBrightness >= 0f) {
+        return brightnessConverter(floatBrightness, true)
+    }
+
+    fun getMax(): Int {
+        val maxResId = context.resources.getIdentifier(
+            "config_screenBrightnessSettingMaximum",
+            "integer",
+            "android"
+        )
+        if (maxResId != 0) {
+            try {
+                val resMax = context.resources.getInteger(maxResId)
+                if (resMax > 0) return resMax
+            } catch (_: Throwable) {
+            }
+        }
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val fields: Array<Field> = powerManager.javaClass.declaredFields
         for (field in fields) {
             if (field.name.equals("BRIGHTNESS_ON")) {
                 field.isAccessible = true
                 return try {
-                    field.get(powerManager)?.toString()?.toInt() ?: 255
-                } catch (_: IllegalAccessException) {
+                    field.get(powerManager)?.toString()?.toInt()?.takeIf { it > 0 } ?: 255
+                } catch (_: Throwable) {
                     255
                 }
             }
@@ -1694,23 +1719,22 @@ fun getCurrentBrightnessValue(context: Context): Float {
         return 255
     }
 
-    fun getCur(): Float {
-        return Settings.System.getInt(
-            context.contentResolver,
-            Settings.System.SCREEN_BRIGHTNESS,
-            127
-        ).toFloat()
+    val cur = Settings.System.getInt(
+        context.contentResolver,
+        Settings.System.SCREEN_BRIGHTNESS,
+        127
+    ).toFloat().coerceAtLeast(0f)
+
+    var max = getMax().toFloat().coerceAtLeast(1f)
+    if (cur > max) {
+        max = listOf(1023f, 2047f, 4095f, 8191f, 16383f, 65535f).firstOrNull { cur <= it } ?: cur
     }
 
-    return brightnessConverter(getCur() / getMax(), true)
+    return brightnessConverter(cur / max, true)
 }
 
-fun brightnessConverter(it: Float, fromLog: Boolean) =
-    clamp(
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-            if (fromLog) log2((it * 256f)) * 12.5f / 100f else 2f.pow(it * 100f / 12.5f) / 256f
-        else it, 0.001f, 1f
-    )
+fun brightnessConverter(it: Float, @Suppress("UNUSED_PARAMETER") fromLog: Boolean) =
+    clamp(if (it.isFinite()) it else 0.5f, 0.001f, 1f)
 
 // NOTE:Unused legacy function
 
