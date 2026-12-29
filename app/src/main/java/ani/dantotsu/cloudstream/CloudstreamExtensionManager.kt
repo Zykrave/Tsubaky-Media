@@ -56,16 +56,6 @@ object CloudstreamExtensionManager {
     /** The providers of the installed plugins, ready to be used as sources. */
     val providers: StateFlow<List<MainAPI>> = _providers
 
-    /** Installed Cloudstream providers that declare support for movies or TV series. */
-    fun movieAndSeriesProviders(): List<MainAPI> = _providers.value.filter { api ->
-        val types = api.supportedTypes
-        types.contains(com.lagradost.cloudstream3.TvType.Movie) ||
-            types.contains(com.lagradost.cloudstream3.TvType.TvSeries) ||
-            types.contains(com.lagradost.cloudstream3.TvType.AsianDrama) ||
-            types.contains(com.lagradost.cloudstream3.TvType.Documentary) ||
-            types.contains(com.lagradost.cloudstream3.TvType.Cartoon)
-    }
-
     @Volatile
     private var initialized = false
 

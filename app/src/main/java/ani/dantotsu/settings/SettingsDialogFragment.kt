@@ -212,7 +212,6 @@ class SettingsDialogFragment : BottomSheetDialogFragment() {
             open(Intent(activity, ExtensionsActivity::class.java))
         }
 
-        binding.settingsThemes.visibility = View.GONE
         binding.settingsThemes.setSafeOnClickListener {
             open(Intent(activity, ani.dantotsu.animethemes.ThemesActivity::class.java))
         }

@@ -383,9 +383,11 @@ dependencies {
 
     implementation(libs.bundles.media3)
     implementation(libs.mediarouter)
-    // Google-only: Chromecast (play-services-cast).
-    // The fdroid build must not contain it; its code lives in src/google.
+    // Google-only: Chromecast (play-services-cast) and reader OCR (ML Kit).
+    // The fdroid build must not contain them; their code lives in src/google.
     "googleImplementation"(libs.media3.cast)
+    "googleImplementation"(libs.mlkit.text.japanese)
+    "googleImplementation"(libs.mlkit.text)
     implementation(libs.androidx.compose.runtime)
 
 
@@ -397,6 +399,13 @@ dependencies {
     implementation(libs.kenburns)
     implementation(libs.subsampling)
     implementation(libs.gesture)
+    // Readium Kotlin Toolkit (MAX MERGE M4A, upstream bb7563ad)
+    implementation(libs.readium.shared)
+    implementation(libs.readium.streamer)
+    implementation(libs.readium.navigator)
+    implementation(libs.readium.navigator.media.tts)
+    implementation(libs.readium.adapter.pdfium.document)
+    implementation(libs.readium.adapter.pdfium.navigator)
     implementation(libs.image.decoder)
     implementation(libs.dialogs)
 

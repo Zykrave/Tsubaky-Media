@@ -42,6 +42,7 @@ import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaDetailsActivity
 import ani.dantotsu.media.MediaDetailsViewModel
 import ani.dantotsu.media.MediaType
+import ani.dantotsu.media.novel.novelreader.NovelReaderActivity
 import ani.dantotsu.navBarHeight
 import ani.dantotsu.setBaseline
 import ani.dantotsu.toPx
@@ -145,8 +146,19 @@ class NovelReadFragment : Fragment(),
 
     override fun downloadedCheckWithStart(novel: ShowResponse): Boolean {
         if (media.format == "LOCAL" || media.format == "LOCAL_NOVEL" || novel.link.startsWith("content://") || novel.link.startsWith("file://")) {
-            snackString("Novel reader has been removed")
-            return false
+            try {
+                val fileUri = android.net.Uri.parse(novel.link)
+                val intent = Intent(requireContext(), NovelReaderActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    setDataAndType(fileUri, "application/epub+zip")
+                    flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                }
+                startActivity(intent)
+                return true
+            } catch (e: Exception) {
+                Logger.log(e)
+                return false
+            }
         }
 
         val downloadsManager = Injekt.get<DownloadsManager>()
@@ -184,8 +196,19 @@ class NovelReadFragment : Fragment(),
             }
 
         if (file != null && file.exists()) {
-            snackString("Novel reader has been removed")
-            return false
+            try {
+                val fileUri = file.uri
+                val intent = Intent(requireContext(), NovelReaderActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    setDataAndType(fileUri, "application/epub+zip")
+                    flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                }
+                startActivity(intent)
+                return true
+            } catch (e: Exception) {
+                Logger.log(e)
+                return false
+            }
         }
         return false
     }
@@ -322,7 +345,8 @@ class NovelReadFragment : Fragment(),
         NovelReaderSession.currentIndex = currentChapterLinks.indexOfFirst { it.url == chapter.link }.coerceAtLeast(0)
         NovelReaderSession.parser = parser
 
-        snackString("Novel reader has been removed")
+        val intent = Intent(requireContext(), NovelReaderActivity::class.java)
+        startActivity(intent)
     }
 
     fun onBackFromChapters(): Boolean {
