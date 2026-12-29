@@ -3,17 +3,18 @@ package ani.dantotsu.others
 import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.SweepGradient
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.view.animation.LinearInterpolator
 
 /**
- * Circular [SweepGradient] ring drawable with an optional infinite rotation animator
- * for the profile avatar in [ExpressiveNavPill].
+ * Circular stroke ring drawable with a flowing left-to-right [LinearGradient] wave
+ * and an optional infinite translation animator for the profile avatar in [ExpressiveNavPill].
  */
 class GradientRingDrawable(
     private val strokeWidthPx: Float,
@@ -34,63 +35,71 @@ class GradientRingDrawable(
     }
 
     private val shaderMatrix = Matrix()
-    private var sweepGradient: SweepGradient? = null
-    private var rotationDegrees: Float = 0f
+    private var linearGradient: LinearGradient? = null
+    private var gradientWidth: Float = 0f
+    private var animFraction: Float = 0f
     private var animator: ValueAnimator? = null
 
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
         if (bounds.isEmpty) {
-            sweepGradient = null
+            linearGradient = null
+            gradientWidth = 0f
             paint.shader = null
             return
         }
-        val gradient = SweepGradient(
-            bounds.exactCenterX(),
-            bounds.exactCenterY(),
+        val span = bounds.width().toFloat().coerceAtLeast(1f) * 2f
+        gradientWidth = span
+        val gradient = LinearGradient(
+            0f,
+            0f,
+            span,
+            0f,
             ringColors,
             null,
+            Shader.TileMode.REPEAT,
         )
-        sweepGradient = gradient
+        linearGradient = gradient
         paint.shader = gradient
     }
 
     override fun draw(canvas: Canvas) {
         val b = bounds
         if (b.isEmpty) return
-        val shader = sweepGradient ?: return
-        val radius = (minOf(b.width(), b.height()) - strokeWidthPx) * 0.5f
+        val shader = linearGradient ?: return
+        // Inset by half the stroke width so the full stroke stays inside bounds.
+        val radius = (minOf(b.width(), b.height()) * 0.5f) - (strokeWidthPx * 0.5f)
         if (radius <= 0f) return
-        shaderMatrix.setRotate(rotationDegrees, b.exactCenterX(), b.exactCenterY())
+        shaderMatrix.setTranslate(animFraction * gradientWidth, 0f)
         shader.setLocalMatrix(shaderMatrix)
         canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), radius, paint)
     }
 
-    /** Starts the continuous ring rotation when [animate] is true, or renders a static ring. */
+    /** Starts the continuous left-to-right wave when [animate] is true, or renders a static ring. */
     fun start(animate: Boolean) {
         if (!animate) {
             stop()
-            if (rotationDegrees != 0f) {
-                rotationDegrees = 0f
+            if (animFraction != 0f) {
+                animFraction = 0f
             }
             invalidateSelf()
             return
         }
         if (animator?.isRunning == true) return
-        animator = ValueAnimator.ofFloat(0f, 360f).apply {
-            duration = ROTATION_DURATION_MS
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = WAVE_DURATION_MS
             interpolator = LinearInterpolator()
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
             addUpdateListener { anim ->
-                rotationDegrees = anim.animatedValue as Float
+                animFraction = anim.animatedValue as Float
                 invalidateSelf()
             }
             start()
         }
     }
 
-    /** Stops and releases the rotation animator. */
+    /** Stops and releases the translation animator. */
     fun stop() {
         animator?.cancel()
         animator = null
@@ -110,6 +119,6 @@ class GradientRingDrawable(
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 
     companion object {
-        private const val ROTATION_DURATION_MS = 3200L
+        private const val WAVE_DURATION_MS = 5200L
     }
 }

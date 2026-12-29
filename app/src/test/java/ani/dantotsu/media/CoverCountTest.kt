@@ -32,10 +32,10 @@ class CoverCountTest {
 
     @Test
     fun progressTextMatchesTheOldLine() {
-        assertEquals("2" to " | 9 | 11", coverProgressParts(2, 9, 11))
-        assertEquals("2" to " | 9 | ~", coverProgressParts(2, 9, null))
-        assertEquals("~" to " | 12", coverProgressParts(null, null, 12))
-        assertEquals("40" to " | ~", coverProgressParts(40, null, null))
+        assertEquals("2" to " / 9 / 11", coverProgressParts(2, 9, 11))
+        assertEquals("2" to " / 9 / ~", coverProgressParts(2, 9, null))
+        assertEquals("~" to " / 12", coverProgressParts(null, null, 12))
+        assertEquals("40" to " / ~", coverProgressParts(40, null, null))
     }
 
     @Test
@@ -48,9 +48,9 @@ class CoverCountTest {
 
     @Test
     fun pillOnListShowsProgress() {
-        assertEquals(CoverPill.Progress("2", " | 9 | 11"), coverPill(2, "CURRENT", 9, 11, isAnime = true))
+        assertEquals(CoverPill.Progress("2", " / 9 / 11"), coverPill(2, "CURRENT", 9, 11, isAnime = true))
         // planned: on the list, nothing watched
-        assertEquals(CoverPill.Progress("0", " | 12"), coverPill(0, "PLANNING", null, 12, isAnime = true))
+        assertEquals(CoverPill.Progress("0", " / 12"), coverPill(0, "PLANNING", null, 12, isAnime = true))
     }
 
     @Test

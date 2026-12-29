@@ -144,7 +144,20 @@ class PlayerProgressManager(
                 if (episode0 && !episodeEnd) {
                     updateProgress(m, "0")
                 } else {
-                    updateProgress(m, epNum)
+                    val offset = ani.dantotsu.media.MediaNameAdapter.computeEpisodeOffset(
+                        m.anime?.episodes,
+                        m.anime?.totalEpisodes
+                    )
+                    val rawNum = ani.dantotsu.media.MediaNameAdapter.findEpisodeNumber(epNum)?.toInt()
+                        ?: epNum.toFloatOrNull()?.toInt()
+                    val seasonalNum = if (rawNum != null && offset > 0) {
+                        val shifted = (rawNum - offset).coerceAtLeast(1)
+                        val total = m.anime?.totalEpisodes
+                        if (total != null && total > 0) shifted.coerceAtMost(total) else shifted
+                    } else {
+                        rawNum
+                    }
+                    updateProgress(m, seasonalNum?.toString() ?: epNum)
                 }
             }
         }

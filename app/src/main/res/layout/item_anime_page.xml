@@ -440,14 +440,15 @@
             android:text="@string/popular_anime"
             android:textSize="16sp" />
 
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/animeIncludeList"
+        <ImageView
+            android:id="@+id/animePopularMore"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:checked="true"
+            android:layout_height="match_parent"
             android:fontFamily="@font/poppins_bold"
-            android:text="@string/include_media_in_list"
-            android:textSize="12sp" />
+            android:padding="8dp"
+            android:src="@drawable/arrow_mark"
+            android:textSize="16sp"
+            tools:ignore="ContentDescription" />
 
     </LinearLayout>
 

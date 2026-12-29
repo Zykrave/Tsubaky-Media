@@ -3343,7 +3343,10 @@ class PlayerActivity : AppCompatActivity(), PlaybackListener {
 
     override fun onDestroy() {
         if (hiddenPlayerTaskId == taskId) hiddenPlayerTaskId = null
-        if (this::gestureManager.isInitialized) gestureManager.clearExtraDim()
+        if (this::gestureManager.isInitialized) {
+            gestureManager.clearExtraDim()
+            gestureManager.release()
+        }
         if (isFinishing) {
             ani.dantotsu.animethemes.ThemeRadioSession.stop()
         }

@@ -59,6 +59,14 @@ object TrackingScreen : SettingsScreen("tracking", R.string.settings_tracking, R
                 R.string.discord_rich_presence_desc, R.drawable.interests_24,
                 // Off: clear the presence and unbind now, no restart needed.
                 onChange = { _, on -> if (!on) DiscordRpcPublisher.teardown() }),
+            actionRow("reset_login_browser", R.string.reset_login_browser, R.string.reset_login_browser_desc,
+                R.drawable.ic_round_open_in_new_24,
+                visible = { PrefManager.getVal<String>(PrefName.LoginBrowserPackage).isNotBlank() },
+                onClick = { host, _ ->
+                    PrefManager.setVal(PrefName.LoginBrowserPackage, "")
+                    snackString(host.activity.getString(R.string.login_browser_cleared))
+                    host.refresh()
+                }),
             actionRow("anilist_settings", R.string.anilist_settings, R.string.alsettings_desc, R.drawable.ic_anilist,
                 opensScreen = true, visible = loggedIn,
                 // AniList's own account settings live on that screen; search finds them through this row.

@@ -246,7 +246,7 @@ class OneTapPlayCoordinator(
         if (!cachedEpisodes.isNullOrEmpty()) {
             val cachedHidden = resolveScanlatorsForEpisodes(cachedEpisodes, selectedCopy, playMedia)
             val cachedFiltered = filterEpisodes(cachedEpisodes, cachedHidden)
-            val cachedTarget = pickTarget(cachedFiltered, media.id, media.userProgress, currentEpKey, watchPercentage)
+            val cachedTarget = pickTarget(cachedFiltered, media.id, media.userProgress, currentEpKey, watchPercentage, media.anime?.totalEpisodes)
             val isReleasingLastEp = media.status == "RELEASING" &&
                 cachedTarget != null &&
                 cachedFiltered.keys.lastOrNull() == cachedTarget.key
@@ -276,7 +276,7 @@ class OneTapPlayCoordinator(
         }
         val freshHidden = resolveScanlatorsForEpisodes(freshEpisodes, selectedCopy, playMedia)
         val filteredEpisodes = filterEpisodes(freshEpisodes, freshHidden)
-        val target = pickTarget(filteredEpisodes, media.id, media.userProgress, currentEpKey, watchPercentage)
+        val target = pickTarget(filteredEpisodes, media.id, media.userProgress, currentEpKey, watchPercentage, media.anime?.totalEpisodes)
             ?: return ResolveOutcome.Fallback(episodeKey = null, forcePicker = true)
 
         return resolveEpisodeStream(
@@ -492,14 +492,17 @@ class OneTapPlayCoordinator(
             userProgress: Int?,
             currentEpKey: String?,
             watchPercentage: Float,
+            totalEpisodes: Int? = null,
         ): OneTapPlayPolicy.TargetEpisode? {
             val keys = episodes.keys
             val entries = episodes.map { (key, ep) ->
                 OneTapPlayPolicy.EpisodeEntry(key, ep.number, ep.sEpisode?.scanlator)
             }
+            val offset = ani.dantotsu.media.MediaNameAdapter.computeEpisodeOffset(episodes, totalEpisodes)
+            val effectiveProgress = if (offset > 0) (userProgress ?: 0) + offset else userProgress
             return OneTapPlayPolicy.chooseTargetEpisode(
                 episodes = entries,
-                userProgress = userProgress,
+                userProgress = effectiveProgress,
                 currentEpKey = currentEpKey,
                 watchPercentage = watchPercentage,
                 savedProgress = { key -> loadSavedEpisodeProgress(mediaId, key, keys) },

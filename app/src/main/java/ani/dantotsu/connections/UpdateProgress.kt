@@ -74,9 +74,26 @@ fun updateProgress(media: Media, number: String) {
         }
     }
 
-    val progressInt = ani.dantotsu.media.MediaNameAdapter.findEpisodeNumber(number)?.toInt()
+    val rawProgressInt = ani.dantotsu.media.MediaNameAdapter.findEpisodeNumber(number)?.toInt()
         ?: number.toFloatOrNull()?.toInt()
         ?: return
+    val offset = if (media.anime != null) {
+        ani.dantotsu.media.MediaNameAdapter.computeEpisodeOffset(
+            media.anime?.episodes,
+            media.anime?.totalEpisodes
+        )
+    } else 0
+    val adjusted = if (offset > 0 && rawProgressInt > offset) {
+        rawProgressInt - offset
+    } else {
+        rawProgressInt
+    }
+    val total = media.anime?.totalEpisodes ?: media.manga?.totalChapters
+    val progressInt = if (total != null && total > 0) {
+        adjusted.coerceIn(0, total)
+    } else {
+        adjusted.coerceAtLeast(0)
+    }
 
     if (!incognito) {
         if (PendingProgressRules.tracksProgress(rescueMode, MAL.token != null, Anilist.token != null || Anilist.userid != null)) {

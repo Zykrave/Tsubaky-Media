@@ -88,19 +88,21 @@ class AnimePageAdapter : RecyclerView.Adapter<AnimePageAdapter.AnimePageViewHold
             )
         }
 
-        val rescueMode = PrefManager.getVal<Boolean>(PrefName.RescueMode)
-        binding.animeIncludeList.isVisible = if (rescueMode) MAL.token != null else Anilist.token != null
-        binding.animeIncludeList.isChecked = PrefManager.getVal(PrefName.PopularAnimeList)
-        binding.animeIncludeList.setOnCheckedChangeListener { _, isChecked ->
-            onIncludeListClick.invoke(isChecked)
-            PrefManager.setVal(PrefName.PopularAnimeList, isChecked)
+        binding.animePopularMore.setOnClickListener {
+            ContextCompat.startActivity(
+                it.context,
+                Intent(it.context, ani.dantotsu.media.SearchActivity::class.java)
+                    .putExtra("type", "ANIME")
+                    .putExtra("sortBy", Anilist.sortBy[1])
+                    .putExtra("search", true),
+                null
+            )
         }
         if (ready.value == false) ready.postValue(true)
     }
 
     lateinit var onSeasonClick: ((Int) -> Unit)
     lateinit var onSeasonLongClick: ((Int) -> Boolean)
-    lateinit var onIncludeListClick: ((Boolean) -> Unit)
 
     override fun getItemCount(): Int = 1
 

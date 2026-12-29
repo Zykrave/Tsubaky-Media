@@ -329,6 +329,7 @@ class MediaAdaptor(
                             b.imageView2,
                             media.userScore,
                             media.meanScore,
+                            startCorner = true,
                         )
                         b.itemCompactUserProgress.text = (media.userProgress ?: "~").toString()
                         if (media.relation != null) {
@@ -633,7 +634,7 @@ class MediaAdaptor(
             .replace("&apos;", "'")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
-            .replace(Regex("\\s+"), " ")
+            .replace(WHITESPACE_REGEX, " ")
             .trim()
     }
 
@@ -684,10 +685,13 @@ class MediaAdaptor(
                 pill.setTextColor(on)
                 when (shown) {
                     is CoverPill.Progress -> {
-                        pill.text = SpannableString(shown.watched + shown.rest).apply {
-                            setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(on, 0xD9)), shown.watched.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        val nextText = shown.watched + shown.rest
+                        if (pill.text?.toString() != nextText) {
+                            pill.text = SpannableString(nextText).apply {
+                                setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(on, 0xD9)), shown.watched.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
                         }
-                        pill.contentDescription = null // reads as the text: "2 | 9 | 11"
+                        pill.contentDescription = null // reads as the text: "2 / 9 / 11"
                     }
                     is CoverPill.Out -> {
                         pill.text = activity.getString(
@@ -763,7 +767,7 @@ class MediaAdaptor(
     private fun bindPlayButton(b: ItemMediaCompactBinding, media: Media) {
         val canShow = showPlayButton && onPlayClick != null && media.id >= 0 && media.anime != null
         b.itemCompactPlayContainer.isVisible = canShow
-        // Hide the bottom-left releasing dot when the play button occupies that corner.
+        // Hide the bottom-right releasing dot when the play button occupies that corner.
         b.itemCompactOngoing.isVisible = !canShow && media.id >= 0 &&
             media.status == b.root.context.getString(R.string.status_releasing)
         if (!canShow) {
@@ -961,10 +965,9 @@ class MediaAdaptor(
             }
             ContextCompat.startActivity(
                 activity,
-                Intent(activity, MediaDetailsActivity::class.java).putExtra(
-                    "media",
-                    launchMedia as Serializable
-                ),
+                Intent(activity, MediaDetailsActivity::class.java)
+                    .putExtra("media", launchMedia as Serializable)
+                    .putExtra(MediaDetailsActivity.EXTRA_INITIAL_TAB, MediaTabs.MAIN),
                 if (itemCompactImage != null) {
                     ActivityOptionsCompat.makeSceneTransitionAnimation(
                         activity,
@@ -1043,6 +1046,7 @@ class MediaAdaptor(
 
     companion object {
         private const val PAYLOAD_PLAY_STATE = "play_state"
+        private val WHITESPACE_REGEX = Regex("\\s+")
     }
 }
 

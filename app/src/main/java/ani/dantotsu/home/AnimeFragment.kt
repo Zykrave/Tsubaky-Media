@@ -102,11 +102,18 @@ class AnimeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                 sort = Anilist.sortBy[1]
             )
         }
-        val popularAdaptor = MediaAdaptor(1, model.aniMangaSearchResults.results, requireActivity())
+        val popularAdaptor = MediaAdaptor(0, model.aniMangaSearchResults.results, requireActivity())
         val progressAdaptor = ProgressAdapter(searched = model.searched)
         val adapter = ConcatAdapter(animePageAdapter, popularAdaptor, progressAdaptor)
         binding.animePageRecyclerView.adapter = adapter
-        val layout = LinearLayoutManager(requireContext())
+        val layout = androidx.recyclerview.widget.GridLayoutManager(requireContext(), 3).apply {
+            spanSizeLookup = object : androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int): Int {
+                    val offset = animePageAdapter.itemCount
+                    return if (position >= offset && position < offset + popularAdaptor.itemCount) 1 else 3
+                }
+            }
+        }
         binding.animePageRecyclerView.layoutManager = layout
 
         var visible = false
@@ -129,45 +136,16 @@ class AnimeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
             scrollToTop()
         }
 
-        var oldIncludeList = true
-
-        animePageAdapter.onIncludeListClick = { checked ->
-            oldIncludeList = !checked
-            loading = true
-            model.aniMangaSearchResults.results.clear()
-            popularAdaptor.dispatchDiffUpdates()
-            scope.launch(Dispatchers.IO) {
-                model.loadPopular("ANIME", sort = Anilist.sortBy[1], onList = checked)
-            }
-        }
-
         model.getPopular().observe(viewLifecycleOwner) {
             if (it != null) {
-                val shown = model.aniMangaSearchResults.results
-                // the page was made again and gets the last answer once more
-                if (shown.isNotEmpty() && shown.last() === it.results.lastOrNull()) {
-                    oldIncludeList = it.onList ?: true
-                } else if (it.page <= 1 || oldIncludeList != (it.onList != false)) {
-                    model.aniMangaSearchResults.results.clear()
-                    model.aniMangaSearchResults.results.addAll(it.results)
-                    popularAdaptor.dispatchDiffUpdates()
-                    oldIncludeList = it.onList ?: true
-                } else {
-                    val prev = model.aniMangaSearchResults.results.size
-                    model.aniMangaSearchResults.results.addAll(it.results)
-                    popularAdaptor.notifyItemRangeInserted(prev, it.results.size)
-                }
+                val preview = it.results.take(9)
+                model.aniMangaSearchResults.results.clear()
+                model.aniMangaSearchResults.results.addAll(preview)
+                popularAdaptor.dispatchDiffUpdates()
                 model.aniMangaSearchResults.onList = it.onList
-                model.aniMangaSearchResults.hasNextPage = it.hasNextPage
+                model.aniMangaSearchResults.hasNextPage = false
                 model.aniMangaSearchResults.page = it.page
-                if (it.hasNextPage)
-                    progressAdaptor.bar?.visibility = View.VISIBLE
-                else {
-                    if (!PrefManager.getVal<Boolean>(PrefName.RescueMode)) {
-                        snackString(getString(R.string.jobless_message))
-                    }
-                    progressAdaptor.bar?.visibility = View.GONE
-                }
+                progressAdaptor.bar?.visibility = View.GONE
                 loading = false
             }
         }
@@ -175,14 +153,6 @@ class AnimeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
         binding.animePageRecyclerView.addOnScrollListener(object :
             RecyclerView.OnScrollListener() {
             override fun onScrolled(v: RecyclerView, dx: Int, dy: Int) {
-                if (!v.canScrollVertically(1)) {
-                    if (model.aniMangaSearchResults.hasNextPage && model.aniMangaSearchResults.results.isNotEmpty() && !loading) {
-                        loading = true
-                        scope.launch(Dispatchers.IO) {
-                            model.loadNextPage(model.aniMangaSearchResults)
-                        }
-                    }
-                }
                 if (layout.findFirstVisibleItemPosition() > 1 && !visible) {
                     binding.animePageScrollTop.visibility = View.VISIBLE
                     visible = true
@@ -308,7 +278,7 @@ class AnimeFragment : Fragment(), ani.dantotsu.others.TabScrollable {
                     }
                     val loadedOk = withContext(Dispatchers.IO) {
                         model.loadAll(
-                            onList = PrefManager.getVal(PrefName.PopularAnimeList),
+                            onList = true,
                             forceRefresh = isPullToRefresh,
                         )
                     }

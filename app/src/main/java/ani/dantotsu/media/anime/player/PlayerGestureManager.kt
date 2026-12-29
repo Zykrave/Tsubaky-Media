@@ -575,4 +575,11 @@ class PlayerGestureManager(
             activity.window.attributes = lp
         }
     }
+
+    /** Cancels pending gesture/overlay timers so the handler cannot outlive the activity. */
+    fun release() {
+        handler.removeCallbacksAndMessages(null)
+        seekTimerF.cancel()
+        seekTimerR.cancel()
+    }
 }

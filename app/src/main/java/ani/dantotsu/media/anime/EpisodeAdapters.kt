@@ -60,10 +60,26 @@ class EpisodeAdapter(
     private var type: Int,
     private val media: Media,
     private val fragment: AnimeWatchFragment,
-    var arr: List<Episode> = arrayListOf(),
+    arr: List<Episode> = arrayListOf(),
     var offlineMode: Boolean
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private val enterAnim = EnterAnimationOnce()
+
+    private var cachedEpisodesRef: Map<String, Episode>? = media.anime?.episodes
+    private var cachedEpisodeOffset: Int =
+        MediaNameAdapter.computeEpisodeOffset(cachedEpisodesRef, media.anime?.totalEpisodes)
+
+    var arr: List<Episode> = arr
+        set(value) {
+            field = value
+            refreshEpisodeOffset()
+        }
+
+    private fun refreshEpisodeOffset() {
+        cachedEpisodesRef = media.anime?.episodes
+        cachedEpisodeOffset =
+            MediaNameAdapter.computeEpisodeOffset(cachedEpisodesRef, media.anime?.totalEpisodes)
+    }
 
     val context = fragment.requireContext()
 
@@ -466,7 +482,12 @@ class EpisodeAdapter(
     ) {
         val epNum = MediaNameAdapter.findEpisodeNumber(epNumber) ?: epNumber.toFloatOrNull() ?: 9999f
         val userProgress = media.userProgress
-        if (userProgress != null && epNum <= userProgress.toFloat()) {
+        val currentEpisodes = media.anime?.episodes
+        if (currentEpisodes !== cachedEpisodesRef) {
+            refreshEpisodeOffset()
+        }
+        val offset = cachedEpisodeOffset
+        if (userProgress != null && epNum <= (userProgress + offset).toFloat()) {
             viewedCover.visibility = View.VISIBLE
             viewedBadge?.visibility = View.VISIBLE
         } else {
