@@ -12,6 +12,7 @@ import data.BuiltInExtensionRepos
 import data.DesktopConfigStore
 import data.DesktopExtensionEntry
 import data.DesktopOAuth
+import data.DesktopPlayerSettings
 import data.ExtensionIndexFetcher
 import data.MediaListStatus
 import data.MediaType
@@ -21,6 +22,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import player.DesktopExtensionStreamResolver
+import player.ExtensionStreamResolver
+import player.ExternalTrack
+import player.ResolvedStream
 
 sealed class DesktopRoute {
     data object Login : DesktopRoute()
@@ -29,8 +34,22 @@ sealed class DesktopRoute {
     data object Home : DesktopRoute()
     data object Search : DesktopRoute()
     data object Extensions : DesktopRoute()
+    data object Profile : DesktopRoute()
     data object Settings : DesktopRoute()
     data class Details(val mediaId: Int) : DesktopRoute()
+    data class Player(
+        val mediaId: Int,
+        val episodeNumber: Int,
+        val streamUrl: String? = null,
+        val episodeTitle: String? = null,
+        val headers: Map<String, String> = emptyMap(),
+        val externalSubtitles: List<ExternalTrack> = emptyList(),
+        val externalAudioTracks: List<ExternalTrack> = emptyList(),
+        val startPositionMs: Long = 0L,
+        val initialError: String? = null,
+        val availableStreams: List<ResolvedStream> = emptyList(),
+        val sourceName: String? = null,
+    ) : DesktopRoute()
 }
 
 class DesktopAppState(private val scope: CoroutineScope) {
@@ -38,8 +57,15 @@ class DesktopAppState(private val scope: CoroutineScope) {
         private set
 
     private val backStack = mutableStateListOf<DesktopRoute>(
-        if (config.hasSavedSession) DesktopRoute.Home else DesktopRoute.Login
+        if (config.hasSavedSession) routeForStartTab(config.defaultStartTab) else DesktopRoute.Login
     )
+
+    private fun routeForStartTab(tab: String): DesktopRoute = when (tab.uppercase()) {
+        "ANIME" -> DesktopRoute.AnimeList()
+        "MANGA" -> DesktopRoute.MangaList()
+        "SEARCH" -> DesktopRoute.Search
+        else -> DesktopRoute.Home
+    }
     private var stackIndex by mutableIntStateOf(0)
 
     val currentRoute: DesktopRoute
@@ -66,7 +92,13 @@ class DesktopAppState(private val scope: CoroutineScope) {
     var mangaLists by mutableStateOf<Map<MediaListStatus, List<AnimeMedia>>>(emptyListMap())
         private set
 
-    var browseFilter by mutableStateOf(BrowseFilterState())
+    var browseFilter by mutableStateOf(
+        BrowseFilterState(
+            mediaType = if (config.searchMediaType.equals("MANGA", ignoreCase = true)) MediaType.MANGA else MediaType.ANIME,
+            sort = data.SortOption.entries.firstOrNull { it.apiValue.equals(config.searchSortOption, ignoreCase = true) }
+                ?: data.SortOption.TRENDING_DESC,
+        ),
+    )
     var searchFocusTrigger by mutableIntStateOf(0)
         private set
 
@@ -144,6 +176,23 @@ class DesktopAppState(private val scope: CoroutineScope) {
                 if (aLists.isNotEmpty()) animeLists = aLists
                 val mLists = AnilistDesktopClient.fetchUserLists(uid, token, MediaType.MANGA)
                 if (mLists.isNotEmpty()) mangaLists = mLists
+            }
+            isLoading = false
+        }
+    }
+
+    fun refreshProfile() {
+        val token = config.anilistToken ?: return
+        scope.launch {
+            isLoading = true
+            when (val res = AnilistDesktopClient.fetchViewerWithError(token)) {
+                is AnilistDesktopClient.ViewerResult.Success -> {
+                    userProfile = res.profile
+                    statusBanner = "Profile refreshed"
+                }
+                is AnilistDesktopClient.ViewerResult.Error -> {
+                    statusBanner = res.message
+                }
             }
             isLoading = false
         }
@@ -319,6 +368,149 @@ class DesktopAppState(private val scope: CoroutineScope) {
         statusBanner = "Disconnected MyAnimeList"
     }
 
+    fun setThemeMode(mode: String) {
+        val normalized = mode.uppercase().takeIf { it in setOf("LIGHT", "DARK", "AMOLED") } ?: return
+        if (config.themeMode == normalized) return
+        config = config.copy(themeMode = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setAccentPreset(preset: String) {
+        val normalized = preset.uppercase().takeIf { it in setOf("INDIGO", "RED", "TEAL") } ?: return
+        if (config.accentPreset == normalized) return
+        config = config.copy(accentPreset = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setDefaultStartTab(tab: String) {
+        val normalized = tab.uppercase().takeIf { it in setOf("HOME", "ANIME", "MANGA", "SEARCH") } ?: return
+        if (config.defaultStartTab == normalized) return
+        config = config.copy(defaultStartTab = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setHideSpoilerTags(hide: Boolean) {
+        if (config.hideSpoilerTags == hide) return
+        config = config.copy(hideSpoilerTags = hide)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setAdultOnly(enabled: Boolean) {
+        if (config.adultOnly == enabled) return
+        config = config.copy(adultOnly = enabled)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setSkipExtensionIcons(skip: Boolean) {
+        if (config.skipExtensionIcons == skip) return
+        config = config.copy(skipExtensionIcons = skip)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setShowNotificationDot(show: Boolean) {
+        if (config.showNotificationDot == show) return
+        config = config.copy(showNotificationDot = show)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setCheckUpdatesOnLaunch(check: Boolean) {
+        if (config.checkUpdatesOnLaunch == check) return
+        config = config.copy(checkUpdatesOnLaunch = check)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setListSortOrder(order: String) {
+        val normalized = order.lowercase().takeIf { it in setOf("score", "title", "progress", "updated") } ?: return
+        if (config.listSortOrder == normalized) return
+        config = config.copy(listSortOrder = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setEpisodesViewMode(mode: String) {
+        val normalized = mode.uppercase().takeIf { it in setOf("GRID", "LIST", "NUMBERS") } ?: "GRID"
+        if (config.episodesViewMode == normalized) return
+        config = config.copy(episodesViewMode = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setEpisodesOldestFirst(oldestFirst: Boolean) {
+        if (config.episodesOldestFirst == oldestFirst) return
+        config = config.copy(episodesOldestFirst = oldestFirst)
+        DesktopConfigStore.save(config)
+    }
+
+    fun updatePlayerSettings(transform: (DesktopPlayerSettings) -> DesktopPlayerSettings): DesktopPlayerSettings {
+        val updated = transform(config.playerSettings)
+        config = config.copy(playerSettings = updated)
+        DesktopConfigStore.save(config)
+        return updated
+    }
+
+    fun getResumePosition(mediaId: Int, episodeNumber: Int): Long =
+        config.episodeResumePositions["$mediaId:$episodeNumber"] ?: 0L
+
+    fun saveResumePosition(mediaId: Int, episodeNumber: Int, positionMs: Long) {
+        if (config.playerSettings.incognitoMode) return
+        val key = "$mediaId:$episodeNumber"
+        val current = config.episodeResumePositions
+        val nextPos = positionMs.coerceAtLeast(0L)
+        if (current[key] == nextPos) return
+        val updatedMap = current.toMutableMap().apply {
+            if (nextPos <= 5_000L) remove(key) else put(key, nextPos)
+        }
+        config = config.copy(episodeResumePositions = updatedMap)
+        DesktopConfigStore.save(config)
+    }
+
+    fun clearResumePosition(mediaId: Int, episodeNumber: Int) {
+        val key = "$mediaId:$episodeNumber"
+        if (!config.episodeResumePositions.containsKey(key)) return
+        config = config.copy(episodeResumePositions = config.episodeResumePositions - key)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setMediaListDefaultStatus(status: String) {
+        val normalized = MediaListStatus.fromApi(status)?.apiValue ?: MediaListStatus.CURRENT.apiValue
+        if (config.mediaListDefaultStatus == normalized) return
+        config = config.copy(mediaListDefaultStatus = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setSearchMediaType(mediaType: MediaType) {
+        val normalized = mediaType.apiValue
+        if (config.searchMediaType == normalized) return
+        config = config.copy(searchMediaType = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setSearchSortOption(sort: data.SortOption) {
+        val normalized = sort.apiValue
+        if (config.searchSortOption == normalized) return
+        config = config.copy(searchSortOption = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setHomeTopTrendingFormat(format: String) {
+        val normalized = format.takeIf { it in setOf("All", "TV", "Movie") } ?: "All"
+        if (config.homeTopTrendingFormat == normalized) return
+        config = config.copy(homeTopTrendingFormat = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setExtensionsCategory(category: String) {
+        val normalized = category.takeIf { it in setOf("Anime", "Manga", "Novel") } ?: "Anime"
+        if (config.extensionsCategory == normalized) return
+        config = config.copy(extensionsCategory = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setExtensionsLangFilter(lang: String) {
+        val normalized = lang.trim().ifBlank { "All" }
+        if (config.extensionsLangFilter == normalized) return
+        config = config.copy(extensionsLangFilter = normalized)
+        DesktopConfigStore.save(config)
+    }
+
     fun addExtensionRepo(rawUrl: String) {
         val url = rawUrl.trim()
         if (url.isBlank()) return
@@ -354,13 +546,99 @@ class DesktopAppState(private val scope: CoroutineScope) {
         refreshExtensions(force = false)
     }
 
+    val extensionStreamResolver: ExtensionStreamResolver = DesktopExtensionStreamResolver { extKey ->
+        fetchedExtensions.firstOrNull { entry ->
+            val rawKey = entry.pkg.ifBlank { entry.name }
+            val prefixedKey = "${entry.category}:$rawKey"
+            extKey == prefixedKey ||
+                extKey == rawKey ||
+                (entry.pkg.isNotBlank() && extKey == entry.pkg) ||
+                extKey.equals(entry.name, ignoreCase = true)
+        }
+    }
+
+    private fun isEntryEnabled(entry: DesktopExtensionEntry, enabledKeys: Set<String>): Boolean {
+        val rawKey = entry.pkg.ifBlank { entry.name }
+        val prefixedKey = "${entry.category}:$rawKey"
+        return rawKey in enabledKeys ||
+            prefixedKey in enabledKeys ||
+            (entry.pkg.isNotBlank() && entry.pkg in enabledKeys) ||
+            (entry.name.isNotBlank() && entry.name in enabledKeys)
+    }
+
+    fun installedAnimeExtensionEntries(): List<DesktopExtensionEntry> {
+        val enabledKeys = config.enabledExtensionPkgs.toSet()
+        return fetchedExtensions.filter { entry ->
+            val isAnimeLike = entry.category.equals("Anime", ignoreCase = true) ||
+                player.MangayomiJsRunner.isMangayomiJsEntry(entry)
+            isAnimeLike && isEntryEnabled(entry, enabledKeys)
+        }
+    }
+
+    fun activeAnimeExtensionId(): String {
+        val matches = installedAnimeExtensionEntries()
+        val selected = config.selectedAnimeExtensionPkg?.trim().orEmpty()
+        if (selected.isNotEmpty()) {
+            val stillEnabled = matches.any { entry ->
+                val rawKey = entry.pkg.ifBlank { entry.name }
+                val prefixedKey = "${entry.category}:$rawKey"
+                selected == prefixedKey ||
+                    selected == rawKey ||
+                    (entry.pkg.isNotBlank() && selected == entry.pkg) ||
+                    selected.equals(entry.name, ignoreCase = true)
+            }
+            if (stillEnabled) return selected
+        }
+        val firstMatch = matches.firstOrNull()
+        if (firstMatch != null) {
+            return "${firstMatch.category}:${firstMatch.pkg.ifBlank { firstMatch.name }}"
+        }
+        return ""
+    }
+
+    fun activeAnimeExtensionLabel(): String {
+        val activeId = activeAnimeExtensionId()
+        if (activeId.isBlank()) return "No source"
+        val entry = fetchedExtensions.firstOrNull { entry ->
+            val rawKey = entry.pkg.ifBlank { entry.name }
+            val prefixedKey = "${entry.category}:$rawKey"
+            activeId == prefixedKey ||
+                activeId == rawKey ||
+                (entry.pkg.isNotBlank() && activeId == entry.pkg) ||
+                activeId.equals(entry.name, ignoreCase = true)
+        }
+        return entry?.name ?: activeId.substringAfter(':').ifBlank { "No source" }
+    }
+
+    fun setSelectedAnimeExtension(pkgKey: String?) {
+        val normalized = pkgKey?.trim()?.takeIf { it.isNotEmpty() }
+        if (config.selectedAnimeExtensionPkg == normalized) return
+        config = config.copy(selectedAnimeExtensionPkg = normalized)
+        DesktopConfigStore.save(config)
+    }
+
     fun setExtensionEnabled(pkgKey: String, enabled: Boolean) {
         val key = pkgKey.trim()
         if (key.isEmpty()) return
         val current = config.enabledExtensionPkgs.toMutableSet()
         if (enabled) current.add(key) else current.remove(key)
+        var nextSelected = config.selectedAnimeExtensionPkg
         config = config.copy(enabledExtensionPkgs = current.toList())
+        val matches = installedAnimeExtensionEntries()
+        // Auto-select first enabled anime extension if none selected or previous selection was removed
+        if (matches.isNotEmpty() && activeAnimeExtensionId().isNotBlank() && (nextSelected.isNullOrBlank() || matches.none {
+                val rawKey = it.pkg.ifBlank { it.name }
+                nextSelected == rawKey || nextSelected == "${it.category}:$rawKey"
+            })
+        ) {
+            val first = matches.first()
+            nextSelected = "${first.category}:${first.pkg.ifBlank { first.name }}"
+            config = config.copy(selectedAnimeExtensionPkg = nextSelected)
+        } else if (matches.isEmpty()) {
+            config = config.copy(selectedAnimeExtensionPkg = null)
+        }
         DesktopConfigStore.save(config)
+        System.err.println("[ExtensionHub] enabled=${config.enabledExtensionPkgs.size}, animeMatches=${matches.size}")
     }
 
     fun refreshExtensions(force: Boolean = false) {

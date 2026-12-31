@@ -16,9 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -34,44 +40,301 @@ import androidx.compose.ui.unit.sp
 import data.SpecialUsers
 import ui.RemoteArtwork
 
-object TsubakyColors {
-    val Background = Color(0xFF191C1E)
-    val TitleBar = Color(0xFF141719)
-    val Surface = Color(0xFF191C1E)
-    val SurfaceContainer = Color(0xFF23272A)
-    val SurfaceContainerLow = Color(0xFF202426)
-    val SurfaceContainerHigh = Color(0xFF282D31)
-    val SurfaceVariant = Color(0xFF41484D)
-    val Primary = Color(0xFF84CFFF)
-    val OnPrimary = Color(0xFF00344C)
-    val PrimaryContainer = Color(0xFF004C6C)
-    val OnPrimaryContainer = Color(0xFFC7E7FF)
-    val Secondary = Color(0xFFB6C9D8)
-    val OnBackground = Color(0xFFE2E2E5)
-    val OnSurface = Color(0xFFE2E2E5)
-    val OnSurfaceVariant = Color(0xFFC1C7CE)
-    val Outline = Color(0xFF8B9198)
-    val Divider = Color(0xFF2A2F33)
-    val CloseHover = Color(0xFFE81123)
+enum class ThemeMode(val id: String, val label: String) {
+    LIGHT("LIGHT", "Light"),
+    DARK("DARK", "Dark"),
+    AMOLED("AMOLED", "AMOLED");
+
+    companion object {
+        fun fromId(id: String?): ThemeMode =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DARK
+    }
 }
 
-val TsubakyDarkColorScheme = darkColorScheme(
-    primary = TsubakyColors.Primary,
-    onPrimary = TsubakyColors.OnPrimary,
-    primaryContainer = TsubakyColors.PrimaryContainer,
-    onPrimaryContainer = TsubakyColors.OnPrimaryContainer,
-    secondary = TsubakyColors.Secondary,
-    background = TsubakyColors.Background,
-    onBackground = TsubakyColors.OnBackground,
-    surface = TsubakyColors.Surface,
-    onSurface = TsubakyColors.OnSurface,
-    surfaceVariant = TsubakyColors.SurfaceVariant,
-    onSurfaceVariant = TsubakyColors.OnSurfaceVariant,
-    surfaceContainer = TsubakyColors.SurfaceContainer,
-    surfaceContainerLow = TsubakyColors.SurfaceContainerLow,
-    surfaceContainerHigh = TsubakyColors.SurfaceContainerHigh,
-    outline = TsubakyColors.Outline,
+enum class AccentPreset(
+    val id: String,
+    val label: String,
+    val color: Color,
+    val darkText: Color,
+    val lightText: Color,
+) {
+    INDIGO(
+        id = "INDIGO",
+        label = "Indigo",
+        color = Color(0xFF5B3DF5),
+        darkText = Color(0xFFA695FF),
+        lightText = Color(0xFF4728D6),
+    ),
+    RED(
+        id = "RED",
+        label = "Red",
+        color = Color(0xFFD1243B),
+        darkText = Color(0xFFFF7A8C),
+        lightText = Color(0xFFA8192D),
+    ),
+    TEAL(
+        id = "TEAL",
+        label = "Teal",
+        color = Color(0xFF0E9F8E),
+        darkText = Color(0xFF4AD6C5),
+        lightText = Color(0xFF0A786B),
+    );
+
+    companion object {
+        fun fromId(id: String?): AccentPreset =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: INDIGO
+    }
+}
+
+data class CreamInkPalette(
+    val isDark: Boolean,
+    val background: Color,
+    val chrome: Color,
+    val card: Color,
+    val cardHigh: Color,
+    val ink: Color,
+    val muted: Color,
+    val border: Color,
+    val accent: Color,
+    val accentText: Color,
 )
+
+private fun paletteFor(mode: ThemeMode, accentPreset: AccentPreset): CreamInkPalette {
+    val accent = accentPreset.color
+    return when (mode) {
+        ThemeMode.LIGHT -> CreamInkPalette(
+            isDark = false,
+            background = Color(0xFFF2EBDD),
+            chrome = Color(0xFFF9F4EA),
+            card = Color(0xFFFBF8F1),
+            cardHigh = Color(0xFFEAE1D0),
+            ink = Color(0xFF1A1714),
+            muted = Color(0xFF6E665B),
+            border = Color(0xFFDDD3C2),
+            accent = accent,
+            accentText = accentPreset.lightText,
+        )
+        ThemeMode.DARK -> CreamInkPalette(
+            isDark = true,
+            background = Color(0xFF171512),
+            chrome = Color(0xFF1F1C18),
+            card = Color(0xFF26221D),
+            cardHigh = Color(0xFF302B25),
+            ink = Color(0xFFF2EBDD),
+            muted = Color(0xFFBEB5A7),
+            border = Color(0xFF3F3930),
+            accent = accent,
+            accentText = accentPreset.darkText,
+        )
+        ThemeMode.AMOLED -> CreamInkPalette(
+            isDark = true,
+            background = Color(0xFF000000),
+            chrome = Color(0xFF0B0A09),
+            card = Color(0xFF14120F),
+            cardHigh = Color(0xFF1E1B17),
+            ink = Color(0xFFF2EBDD),
+            muted = Color(0xFFBEB5A7),
+            border = Color(0xFF2E2A24),
+            accent = accent,
+            accentText = accentPreset.darkText,
+        )
+    }
+}
+
+/**
+ * Reactive Cream Ink color tokens backed by Compose state so every screen in
+ * `:desktop` updates live when [themeMode] or [accentPreset] changes.
+ */
+object TsubakyColors {
+    private var active by mutableStateOf(paletteFor(ThemeMode.DARK, AccentPreset.INDIGO))
+
+    internal fun update(palette: CreamInkPalette) {
+        active = palette
+    }
+
+    val isDark: Boolean get() = active.isDark
+    val Background: Color get() = active.background
+    val TitleBar: Color get() = active.chrome
+    val Surface: Color get() = active.background
+    val SurfaceContainer: Color get() = active.card
+    val SurfaceContainerLow: Color get() = active.chrome
+    val SurfaceContainerHigh: Color get() = active.cardHigh
+    val SurfaceVariant: Color get() = active.cardHigh
+    val Primary: Color get() = active.accent
+    val AccentText: Color get() = active.accentText
+    val OnPrimary: Color get() = Color.White
+    val PrimaryContainer: Color get() = active.accent.copy(alpha = if (active.isDark) 0.24f else 0.14f)
+    val OnPrimaryContainer: Color get() = if (active.isDark) active.ink else active.accentText
+    val Secondary: Color get() = active.muted
+    val OnBackground: Color get() = active.ink
+    val OnSurface: Color get() = active.ink
+    val OnSurfaceVariant: Color get() = active.muted
+    val Outline: Color get() = active.border
+    val Divider: Color get() = active.border
+    val CloseHover: Color = Color(0xFFE81123)
+}
+
+/**
+ * Loads bundled static Manrope TTF weights from `desktop/src/main/resources/font/`
+ * with safe fallback to [FontFamily.SansSerif] if a resource is missing.
+ */
+private fun loadManropeFont(resourcePath: String, weight: FontWeight): androidx.compose.ui.text.font.Font? {
+    return runCatching {
+        val bytes = Thread.currentThread().contextClassLoader
+            .getResourceAsStream(resourcePath)
+            ?.use { it.readBytes() }
+            ?: return null
+        androidx.compose.ui.text.platform.Font(
+            identity = resourcePath,
+            data = bytes,
+            weight = weight,
+        )
+    }.getOrNull()
+}
+
+val TsubakyFontFamily: FontFamily = run {
+    val fonts = listOfNotNull(
+        loadManropeFont("font/Manrope-Regular.ttf", FontWeight.Normal),
+        loadManropeFont("font/Manrope-Medium.ttf", FontWeight.Medium),
+        loadManropeFont("font/Manrope-SemiBold.ttf", FontWeight.SemiBold),
+        loadManropeFont("font/Manrope-Bold.ttf", FontWeight.Bold),
+    )
+    if (fonts.isNotEmpty()) FontFamily(fonts) else FontFamily.SansSerif
+}
+
+val TsubakyTypography = Typography(
+    displaySmall = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.4).sp,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp,
+    ),
+    titleMedium = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp,
+    ),
+    titleSmall = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+    ),
+    labelLarge = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    labelMedium = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.2.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = TsubakyFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.2.sp,
+    ),
+)
+
+private fun buildColorScheme(palette: CreamInkPalette) = if (palette.isDark) {
+    darkColorScheme(
+        primary = palette.accent,
+        onPrimary = Color.White,
+        primaryContainer = palette.accent.copy(alpha = 0.22f),
+        onPrimaryContainer = palette.ink,
+        secondary = palette.muted,
+        onSecondary = palette.background,
+        background = palette.background,
+        onBackground = palette.ink,
+        surface = palette.background,
+        onSurface = palette.ink,
+        surfaceVariant = palette.cardHigh,
+        onSurfaceVariant = palette.muted,
+        surfaceContainer = palette.card,
+        surfaceContainerLow = palette.chrome,
+        surfaceContainerHigh = palette.cardHigh,
+        outline = palette.border,
+        outlineVariant = palette.border,
+    )
+} else {
+    lightColorScheme(
+        primary = palette.accent,
+        onPrimary = Color.White,
+        primaryContainer = palette.accent.copy(alpha = 0.14f),
+        onPrimaryContainer = palette.accent,
+        secondary = palette.muted,
+        onSecondary = palette.card,
+        background = palette.background,
+        onBackground = palette.ink,
+        surface = palette.background,
+        onSurface = palette.ink,
+        surfaceVariant = palette.cardHigh,
+        onSurfaceVariant = palette.muted,
+        surfaceContainer = palette.card,
+        surfaceContainerLow = palette.chrome,
+        surfaceContainerHigh = palette.cardHigh,
+        outline = palette.border,
+        outlineVariant = palette.border,
+    )
+}
+
+@Composable
+fun TsubakyTheme(
+    themeMode: String = ThemeMode.DARK.id,
+    accentPreset: String = AccentPreset.INDIGO.id,
+    content: @Composable () -> Unit,
+) {
+    val palette = paletteFor(ThemeMode.fromId(themeMode), AccentPreset.fromId(accentPreset))
+    TsubakyColors.update(palette)
+    MaterialTheme(
+        colorScheme = buildColorScheme(palette),
+        typography = TsubakyTypography,
+        content = content,
+    )
+}
 
 /**
  * Profile avatar with a 5200ms animated neon ring strictly gated by
@@ -125,7 +388,7 @@ fun ProfileAvatarWithDevRing(
         val borderModifier = if (isDev) {
             Modifier
         } else {
-            Modifier.border(1.5.dp, TsubakyColors.Outline.copy(alpha = 0.65f), CircleShape)
+            Modifier.border(1.5.dp, TsubakyColors.Outline.copy(alpha = 0.85f), CircleShape)
         }
 
         Box(

@@ -1,10 +1,24 @@
 package ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,38 +29,53 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Button
@@ -57,6 +86,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -76,33 +106,60 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle as ComposeTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
 import androidx.compose.ui.window.Dialog
 import data.AnilistDesktopClient
 import data.AnimeMedia
 import data.BuiltInExtensionRepos
+import data.DesktopConfigStore
 import data.EpisodeItem
 import data.MediaListStatus
 import data.MediaType
+import data.ProfileFavoriteItem
 import data.SortOption
 import data.SpecialUsers
 import data.computeSeasonalEpisode
+import theme.AccentPreset
 import theme.ProfileAvatarWithDevRing
+import theme.ThemeMode
 import theme.TsubakyColors
+import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
+import java.net.URI
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
 
 @Composable
 fun DesktopScreenHost(appState: DesktopAppState) {
+    val windowState = LocalDesktopWindowState.current
     when (val route = appState.currentRoute) {
         is DesktopRoute.Login -> LoginScreen(appState)
         is DesktopRoute.AnimeList -> MediaListScreen(appState, MediaType.ANIME, route.status)
@@ -110,47 +167,223 @@ fun DesktopScreenHost(appState: DesktopAppState) {
         is DesktopRoute.Home -> HomeScreen(appState)
         is DesktopRoute.Search -> SearchScreen(appState)
         is DesktopRoute.Extensions -> ExtensionsScreen(appState)
+        is DesktopRoute.Profile -> ProfileScreen(appState)
         is DesktopRoute.Settings -> SettingsScreen(appState)
         is DesktopRoute.Details -> DetailsScreen(appState, mediaId = route.mediaId)
+        is DesktopRoute.Player -> {
+            val isFullscreen = windowState?.placement == androidx.compose.ui.window.WindowPlacement.Fullscreen
+            PlayerScreen(
+                appState = appState,
+                route = route,
+                isFullscreen = isFullscreen,
+                onToggleFullscreen = {
+                    windowState?.placement = if (isFullscreen) {
+                        androidx.compose.ui.window.WindowPlacement.Floating
+                    } else {
+                        androidx.compose.ui.window.WindowPlacement.Fullscreen
+                    }
+                },
+                onExitFullscreen = {
+                    if (isFullscreen) {
+                        windowState?.placement = androidx.compose.ui.window.WindowPlacement.Floating
+                    }
+                },
+            )
+        }
     }
 }
 
 // ---------------------------------------------------------------------------
-// 0. LOGIN SCREEN (Initial Launch when no saved session)
+// 0. LOGIN SCREEN (Compact Cream Ink + Lightweight Ambient Skeleton Backdrop)
 // ---------------------------------------------------------------------------
+private data class AmbientCardSpec(
+    val xFraction: Float,
+    val yFraction: Float,
+    val widthDp: Float,
+    val heightDp: Float,
+    val driftRadiusDp: Float,
+    val driftAngleRad: Float,
+    val speedHarmonic: Int,
+    val phaseOffset: Float,
+    val baseAlphaDark: Float,
+    val baseAlphaLight: Float,
+    val isMiniRow: Boolean,
+    val media: AnimeMedia?,
+)
+
+private fun generateAmbientCards(mediaList: List<AnimeMedia>, seed: Long): List<AmbientCardSpec> {
+    val rng = Random(seed)
+    val count = rng.nextInt(9, 12) // 9..11 cards
+    val shuffled = if (mediaList.isNotEmpty()) mediaList.shuffled(rng) else emptyList()
+
+    return List(count) { idx ->
+        val isMiniRow = rng.nextFloat() < 0.35f
+        val scale = 0.78f + rng.nextFloat() * 0.34f // 0.78f..1.12f
+        val baseW = if (isMiniRow) 196f else 128f
+        val baseH = if (isMiniRow) 72f else 198f
+
+        // Soft exclusion around the center login card so cards spread across the edges
+        var xf = 0f
+        var yf = 0f
+        repeat(10) {
+            xf = 0.01f + rng.nextFloat() * 0.87f
+            yf = 0.02f + rng.nextFloat() * 0.84f
+            val inCenter = xf in 0.28f..0.64f && yf in 0.20f..0.68f
+            if (!inCenter) return@repeat
+        }
+
+        val media = if (shuffled.isNotEmpty()) shuffled[idx % shuffled.size] else null
+
+        AmbientCardSpec(
+            xFraction = xf,
+            yFraction = yf,
+            widthDp = baseW * scale,
+            heightDp = baseH * scale,
+            driftRadiusDp = 12f + rng.nextFloat() * 14f,
+            driftAngleRad = rng.nextFloat() * (2f * PI.toFloat()),
+            speedHarmonic = if (idx % 3 == 0) 2 else 1, // integer harmonic = seamless loop reset
+            phaseOffset = rng.nextFloat(),
+            baseAlphaDark = 0.14f + rng.nextFloat() * 0.14f, // 0.14f..0.28f
+            baseAlphaLight = 0.10f + rng.nextFloat() * 0.10f, // 0.10f..0.20f
+            isMiniRow = isMiniRow,
+            media = media,
+        )
+    }
+}
+
 @Composable
 fun LoginScreen(appState: DesktopAppState) {
     var manualToken by remember { mutableStateOf("") }
     var malClientId by remember(appState.config.malClientId) { mutableStateOf(appState.config.malClientId) }
 
+    val publicMedia = appState.trendingAnime.ifEmpty { appState.browseResults }
+    LaunchedEffect(Unit) {
+        if (publicMedia.isEmpty() && !appState.isLoading) {
+            appState.refresh()
+        }
+    }
+
+    val ambientCards = remember(publicMedia) {
+        generateAmbientCards(publicMedia, System.nanoTime())
+    }
+
+    // Single lightweight clock driving all glows & drifting cards (seamless 24s cycle)
+    val transition = rememberInfiniteTransition(label = "loginAmbient")
+    val clock by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 24000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "ambientClock",
+    )
+
+    val isDark = TsubakyColors.isDark
+    val topGlowColor = TsubakyColors.Primary.copy(alpha = if (isDark) 0.12f else 0.08f)
+    val bottomGlowColor = TsubakyColors.AccentText.copy(alpha = if (isDark) 0.08f else 0.05f)
+    val density = LocalDensity.current
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(TsubakyColors.Background)
-            .padding(32.dp),
+            .background(TsubakyColors.Background),
         contentAlignment = Alignment.Center,
     ) {
+        // Two soft breathing corner radial glows (zero Modifier.blur, zero allocations per frame)
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer()
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val twoPi = (2.0 * PI).toFloat()
+
+                    val topCenter = Offset(w * 0.08f, h * 0.08f)
+                    val topRadius = maxOf(w, h) * 0.54f
+                    val topBrush = Brush.radialGradient(
+                        colors = listOf(topGlowColor, Color.Transparent),
+                        center = topCenter,
+                        radius = topRadius,
+                    )
+
+                    val bottomCenter = Offset(w * 0.92f, h * 0.92f)
+                    val bottomRadius = maxOf(w, h) * 0.50f
+                    val bottomBrush = Brush.radialGradient(
+                        colors = listOf(bottomGlowColor, Color.Transparent),
+                        center = bottomCenter,
+                        radius = bottomRadius,
+                    )
+
+                    onDrawBehind {
+                        val breath = 0.86f + 0.14f * sin(clock * twoPi)
+                        drawCircle(brush = topBrush, center = topCenter, radius = topRadius, alpha = breath)
+                        drawCircle(brush = bottomBrush, center = bottomCenter, radius = bottomRadius, alpha = 1.86f - breath)
+                    }
+                },
+        )
+
+        // Real drifting AniList anime cards (GPU-only graphicsLayer transforms & alpha)
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val containerW = maxWidth
+            val containerH = maxHeight
+            val twoPi = (2.0 * PI).toFloat()
+
+            ambientCards.forEach { card ->
+                val baseX = containerW * card.xFraction
+                val baseY = containerH * card.yFraction
+                val driftPx = with(density) { card.driftRadiusDp.dp.toPx() }
+                val baseAlpha = if (isDark) card.baseAlphaDark else card.baseAlphaLight
+
+                AmbientAnimeCard(
+                    card = card,
+                    isDark = isDark,
+                    modifier = Modifier
+                        .offset(x = baseX, y = baseY)
+                        .size(width = card.widthDp.dp, height = card.heightDp.dp)
+                        .graphicsLayer {
+                            val phase = (clock * card.speedHarmonic + card.phaseOffset) % 1f
+                            val rad = phase * twoPi
+                            translationX = cos(rad + card.driftAngleRad) * driftPx
+                            translationY = sin(rad + card.driftAngleRad) * driftPx * 0.72f
+                            val fade = sin(phase * PI.toFloat()).coerceIn(0f, 1f)
+                            alpha = baseAlpha * (0.35f + 0.65f * fade)
+                        },
+                )
+            }
+        }
+
+        // Compact Centered Login Card
         Surface(
-            modifier = Modifier.width(520.dp),
+            modifier = Modifier
+                .padding(24.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            color = TsubakyColors.SurfaceContainer,
+            color = TsubakyColors.SurfaceContainer.copy(alpha = 0.94f),
             border = BorderStroke(1.dp, TsubakyColors.Divider),
         ) {
             Column(
-                modifier = Modifier.padding(28.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "Welcome to Tsubaky-Media",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TsubakyColors.OnBackground,
-                )
-                Text(
-                    text = "Sign in with AniList or MyAnimeList to sync your watching/reading lists, progress, and profile.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TsubakyColors.OnSurfaceVariant,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Tsubaky-Media",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TsubakyColors.OnBackground,
+                    )
+                    Text(
+                        text = "Sync your anime, manga, and progress.",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = TsubakyColors.OnSurfaceVariant,
+                    )
+                }
+
+                Spacer(Modifier.height(2.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -159,39 +392,36 @@ fun LoginScreen(appState: DesktopAppState) {
                 ) {
                     Button(
                         onClick = { appState.startAnilistOAuth() },
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier.weight(1f).height(42.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = TsubakyColors.Primary,
                             contentColor = TsubakyColors.OnPrimary,
                         ),
                     ) {
-                        Text("Open AniList Login", fontWeight = FontWeight.SemiBold)
+                        Text("Sign in with AniList", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                     if (appState.isWaitingForAnilistAuth) {
                         OutlinedButton(
                             onClick = { appState.cancelAnilistOAuth() },
-                            modifier = Modifier.height(44.dp),
-                            shape = RoundedCornerShape(22.dp),
+                            modifier = Modifier.height(42.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, TsubakyColors.Divider),
                         ) {
-                            Text("Cancel")
+                            Text("Cancel", fontSize = 12.sp)
                         }
                     }
                 }
 
-                if (appState.isWaitingForAnilistAuth) {
-                    Text(
-                        text = "Browser opened — sign in with your AniList email & password in Firefox/browser, then copy the token (or full redirected URL containing #access_token=...) and paste it below.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TsubakyColors.Primary,
-                    )
-                } else {
-                    Text(
-                        text = "AniList requires browser OAuth (no direct email/password API for third-party apps). Click \"Open AniList Login\" to sign in natively in your browser, then paste your PIN token (client_id=62462) or redirected URL below.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TsubakyColors.OnSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = if (appState.isWaitingForAnilistAuth) {
+                        "Browser opened — paste your token or redirected URL below:"
+                    } else {
+                        "Paste your PIN token or redirected URL:"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (appState.isWaitingForAnilistAuth) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -203,7 +433,14 @@ fun LoginScreen(appState: DesktopAppState) {
                         onValueChange = { manualToken = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        placeholder = { Text("Paste token or redirected URL (#access_token=…)", fontSize = 13.sp) },
+                        shape = RoundedCornerShape(10.dp),
+                        placeholder = { Text("Paste token or URL", fontSize = 12.5.sp) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = TsubakyColors.Primary,
+                            unfocusedBorderColor = TsubakyColors.Divider,
+                            focusedContainerColor = TsubakyColors.SurfaceContainerLow,
+                            unfocusedContainerColor = TsubakyColors.SurfaceContainerLow,
+                        ),
                     )
                     Button(
                         onClick = {
@@ -211,9 +448,28 @@ fun LoginScreen(appState: DesktopAppState) {
                             manualToken = ""
                         },
                         enabled = manualToken.isNotBlank() && !appState.isLoading,
+                        modifier = Modifier.height(42.dp),
+                        shape = RoundedCornerShape(10.dp),
                     ) {
-                        Text("Save & Sign In")
+                        Text("Sign in", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                     }
+                }
+
+                // Hairline divider with tiny OR label
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(modifier = Modifier.weight(1f).height(1.dp).background(TsubakyColors.Divider))
+                    Text(
+                        text = "OR",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        color = TsubakyColors.OnSurfaceVariant,
+                    )
+                    Box(modifier = Modifier.weight(1f).height(1.dp).background(TsubakyColors.Divider))
                 }
 
                 Row(
@@ -226,34 +482,200 @@ fun LoginScreen(appState: DesktopAppState) {
                         onValueChange = { malClientId = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        placeholder = { Text("MAL Client ID (optional)", fontSize = 13.sp) },
+                        shape = RoundedCornerShape(10.dp),
+                        placeholder = { Text("MAL Client ID", fontSize = 12.5.sp) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = TsubakyColors.Primary,
+                            unfocusedBorderColor = TsubakyColors.Divider,
+                            focusedContainerColor = TsubakyColors.SurfaceContainerLow,
+                            unfocusedContainerColor = TsubakyColors.SurfaceContainerLow,
+                        ),
                     )
-                    OutlinedButton(onClick = { appState.startMalOAuth(malClientId) }) {
-                        Text("Sign in MAL")
+                    OutlinedButton(
+                        onClick = { appState.startMalOAuth(malClientId) },
+                        modifier = Modifier.height(40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, TsubakyColors.Divider),
+                    ) {
+                        Text("MAL", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                     }
                 }
 
                 appState.statusBanner?.let { msg ->
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = TsubakyColors.SurfaceContainerLow,
                         border = BorderStroke(1.dp, TsubakyColors.Divider),
                     ) {
                         Text(
                             text = msg,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
                             style = MaterialTheme.typography.bodySmall,
-                            color = TsubakyColors.Primary,
+                            color = TsubakyColors.AccentText,
                         )
                     }
                 }
 
-                Row(
+                Box(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    contentAlignment = Alignment.Center,
                 ) {
                     TextButton(onClick = { appState.continueAsGuest() }) {
-                        Text("Continue as Guest", color = TsubakyColors.OnSurfaceVariant)
+                        Text(
+                            text = "Continue as Guest",
+                            color = TsubakyColors.OnSurfaceVariant,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.5.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AmbientAnimeCard(
+    card: AmbientCardSpec,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val media = card.media
+    val skeletonTint = if (isDark) Color(0xFFF2EBDD) else Color(0xFF1A1714)
+    val badgeBg = Color(0xFF14120F).copy(alpha = 0.85f)
+    val badgeInk = Color(0xFFF2EBDD)
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = TsubakyColors.SurfaceContainer,
+        border = BorderStroke(1.dp, TsubakyColors.Divider),
+    ) {
+        if (media == null) {
+            // Skeleton fallback while loading or when list is empty
+            if (card.isMiniRow) {
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 42.dp, height = 54.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(skeletonTint.copy(alpha = 0.25f)),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                        Box(Modifier.fillMaxWidth(0.85f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(skeletonTint.copy(alpha = 0.25f)))
+                        Box(Modifier.fillMaxWidth(0.55f).height(6.dp).clip(RoundedCornerShape(4.dp)).background(skeletonTint.copy(alpha = 0.16f)))
+                    }
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(skeletonTint.copy(alpha = 0.25f)),
+                    )
+                    Box(Modifier.fillMaxWidth(0.82f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(skeletonTint.copy(alpha = 0.25f)))
+                    Box(Modifier.fillMaxWidth(0.50f).height(6.dp).clip(RoundedCornerShape(4.dp)).background(skeletonTint.copy(alpha = 0.16f)))
+                }
+            }
+        } else if (card.isMiniRow) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 56.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                ) {
+                    RemoteArtwork(
+                        url = media.coverUrl,
+                        title = media.title,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = media.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TsubakyColors.OnSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = listOfNotNull(media.averageScore?.let { "$it%" }, media.seasonYear?.toString()).joinToString(" · ")
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TsubakyColors.OnSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                ) {
+                    RemoteArtwork(
+                        url = media.coverUrl,
+                        title = media.title,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    media.averageScore?.let { score ->
+                        Surface(
+                            modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            color = badgeBg,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                        ) {
+                            Text(
+                                text = "$score%",
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeInk,
+                            )
+                        }
+                    }
+                }
+                Column(
+                    modifier = Modifier.padding(start = 7.dp, end = 7.dp, bottom = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = media.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TsubakyColors.OnSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = listOfNotNull(media.format, media.seasonYear?.toString()).joinToString(" · ")
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TsubakyColors.OnSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -262,135 +684,263 @@ fun LoginScreen(appState: DesktopAppState) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. HOME SCREEN
+// 1. HOME SCREEN (Re:Anime-inspired Cream Ink Layout)
 // ---------------------------------------------------------------------------
 @Composable
 fun HomeScreen(appState: DesktopAppState) {
-    val heroItems = appState.trendingAnime.take(5)
-    var heroIndex by remember(heroItems) { mutableIntStateOf(0) }
-    var showAllContinue by remember { mutableStateOf(false) }
-    val activeHero = heroItems.getOrNull(heroIndex) ?: heroItems.firstOrNull()
+    val heroItems = remember(appState.trendingAnime, appState.browseResults) {
+        appState.trendingAnime.ifEmpty { appState.browseResults }.take(6)
+    }
+    var heroIndex by remember(heroItems.size) { mutableIntStateOf(0) }
+    val heroInteraction = remember { MutableInteractionSource() }
+    val heroHovered by heroInteraction.collectIsHoveredAsState()
+
+    // Auto-advance every 6s; pauses while hovered
+    LaunchedEffect(heroItems.size, heroHovered) {
+        if (heroItems.size <= 1 || heroHovered) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(6000L)
+            heroIndex = (heroIndex + 1) % heroItems.size
+        }
+    }
+
     val continueWatching = appState.continueWatchingList()
+    val trendingList = appState.trendingAnime
+    val upcomingOrMore = remember(appState.browseResults, appState.trendingAnime) {
+        val upcoming = (appState.trendingAnime + appState.browseResults)
+            .distinctBy { it.id }
+            .filter { it.status.equals("NOT_YET_RELEASED", ignoreCase = true) }
+        if (upcoming.isNotEmpty()) {
+            "Upcoming" to upcoming
+        } else {
+            val trendingIds = appState.trendingAnime.map { it.id }.toSet()
+            val extra = appState.browseResults.filterNot { it.id in trendingIds }
+            "Popular & Recent" to extra.ifEmpty { appState.browseResults }
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        if (activeHero != null) {
+        // 1) Top Auto-Advancing Hero Carousel
+        if (heroItems.isNotEmpty()) {
+            val safeIndex = heroIndex.coerceIn(0, heroItems.lastIndex)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(236.dp),
+                    .height(390.dp)
+                    .hoverable(heroInteraction),
             ) {
-                RemoteArtwork(
-                    url = activeHero.bannerUrl ?: activeHero.coverUrl,
-                    title = activeHero.title,
-                    modifier = Modifier.fillMaxSize(),
-                    showInitialOnEmpty = false,
-                )
+                AnimatedContent(
+                    targetState = heroItems[safeIndex],
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(420)) togetherWith fadeOut(animationSpec = tween(320))
+                    },
+                    label = "heroCrossfade",
+                ) { activeHero ->
+                    val hasLandscapeBanner = !activeHero.bannerUrl.isNullOrBlank()
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        RemoteArtwork(
+                            url = activeHero.bannerUrl ?: activeHero.coverUrl,
+                            title = activeHero.title,
+                            modifier = Modifier.fillMaxSize(),
+                            alignment = Alignment.TopCenter,
+                            showInitialOnEmpty = false,
+                        )
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    TsubakyColors.Background.copy(alpha = 0.2f),
-                                    TsubakyColors.Background.copy(alpha = 0.6f),
-                                    TsubakyColors.Background,
+                        // Bottom-to-top scrim (rich at bottom, light at top)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            TsubakyColors.Background.copy(alpha = if (hasLandscapeBanner) 0.12f else 0.35f),
+                                            TsubakyColors.Background.copy(alpha = if (hasLandscapeBanner) 0.45f else 0.62f),
+                                            TsubakyColors.Background,
+                                        ),
+                                    ),
                                 ),
-                            ),
-                        ),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    TsubakyColors.Background.copy(alpha = 0.94f),
-                                    TsubakyColors.Background.copy(alpha = 0.35f),
-                                    Color.Transparent,
+                        )
+                        // Left-to-right scrim (rich on left for text, vivid on right)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            TsubakyColors.Background.copy(alpha = 0.96f),
+                                            TsubakyColors.Background.copy(alpha = 0.58f),
+                                            TsubakyColors.Background.copy(alpha = if (hasLandscapeBanner) 0.08f else 0.25f),
+                                        ),
+                                    ),
                                 ),
-                            ),
-                        ),
-                )
+                        )
 
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 28.dp, bottom = 16.dp, end = 300.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "TRENDING NOW",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TsubakyColors.Primary,
-                        letterSpacing = 1.4.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = activeHero.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TsubakyColors.OnBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = activeHero.subtitle.ifBlank {
-                            listOfNotNull(
-                                activeHero.format,
-                                activeHero.seasonYear?.toString(),
-                                activeHero.averageScore?.let { "$it%" },
-                            ).joinToString(" · ")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TsubakyColors.OnSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Button(
-                        onClick = { appState.navigateTo(DesktopRoute.Details(activeHero.id)) },
-                        shape = RoundedCornerShape(22.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = TsubakyColors.Primary,
-                            contentColor = TsubakyColors.OnPrimary,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 7.dp),
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Open", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        // Right-side full uncropped poster anchor above pagination controls
+                        if (!activeHero.coverUrl.isNullOrBlank()) {
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 28.dp, bottom = 36.dp)
+                                    .width(165.dp)
+                                    .aspectRatio(0.70f)
+                                    .clickable { appState.navigateTo(DesktopRoute.Details(activeHero.id)) },
+                                shape = RoundedCornerShape(12.dp),
+                                shadowElevation = 10.dp,
+                                color = TsubakyColors.SurfaceContainer,
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                            ) {
+                                RemoteArtwork(
+                                    url = activeHero.coverUrl,
+                                    title = activeHero.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                    alignment = Alignment.TopCenter,
+                                )
+                            }
+                        }
+
+                        // Left stack: pills, bold title, 2-line synopsis, Watch Now + Details buttons
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 28.dp, bottom = 28.dp, end = 240.dp)
+                                .widthIn(max = 600.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                HeroMetaPill(text = activeHero.format, accent = false)
+                                activeHero.seasonYear?.let { HeroMetaPill(text = it.toString(), accent = false) }
+                                activeHero.averageScore?.let { HeroMetaPill(text = "$it%", accent = true) }
+                            }
+                            Text(
+                                text = activeHero.title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = TsubakyColors.OnBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val synopsis = remember(activeHero.description) {
+                                activeHero.description
+                                    .replace(Regex("<[^>]*>"), " ")
+                                    .replace(Regex("\\s+"), " ")
+                                    .trim()
+                            }
+                            if (synopsis.isNotEmpty()) {
+                                Text(
+                                    text = synopsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = TsubakyColors.OnSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Button(
+                                    onClick = { appState.navigateTo(DesktopRoute.Details(activeHero.id)) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = TsubakyColors.Primary,
+                                        contentColor = TsubakyColors.OnPrimary,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Watch Now", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { appState.navigateTo(DesktopRoute.Details(activeHero.id)) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color(0xFF14120F).copy(alpha = 0.65f),
+                                        contentColor = Color(0xFFF2EBDD),
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                                ) {
+                                    Text("Details", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                }
+                            }
+                        }
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 24.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    heroItems.forEachIndexed { idx, item ->
-                        val selected = idx == heroIndex
-                        Box(
-                            modifier = Modifier
-                                .size(width = 44.dp, height = 62.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) TsubakyColors.Primary else TsubakyColors.Divider,
-                                    shape = RoundedCornerShape(8.dp),
-                                )
-                                .clickable { heroIndex = idx },
+                // Bottom-right pagination dots + explicit 32.dp chevron Box buttons (zero overlap)
+                if (heroItems.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RemoteArtwork(
-                                url = item.coverUrl,
-                                title = item.title,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            heroItems.forEachIndexed { idx, _ ->
+                                val selected = idx == safeIndex
+                                Box(
+                                    modifier = Modifier
+                                        .height(6.dp)
+                                        .width(if (selected) 20.dp else 6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            if (selected) TsubakyColors.Primary else Color.White.copy(alpha = 0.30f),
+                                        )
+                                        .clickable { heroIndex = idx },
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF14120F).copy(alpha = 0.72f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                    .clickable { heroIndex = (safeIndex - 1 + heroItems.size) % heroItems.size },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ChevronLeft,
+                                    contentDescription = "Previous slide",
+                                    tint = Color(0xFFF2EBDD),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF14120F).copy(alpha = 0.72f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                    .clickable { heroIndex = (safeIndex + 1) % heroItems.size },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = "Next slide",
+                                    tint = Color(0xFFF2EBDD),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -407,9 +957,309 @@ fun HomeScreen(appState: DesktopAppState) {
             }
         }
 
+        // 2) Two-Column Main Content Area
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            // Main Column (stacked frameless poster sections)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                // Section A: Continue Watching / Reading
+                HomeSectionBlock(
+                    title = "Continue Watching / Reading",
+                    actionLabel = if (appState.userProfile.isLoggedIn) "View all →" else null,
+                    onAction = { appState.navigateTo(DesktopRoute.AnimeList(MediaListStatus.CURRENT)) },
+                ) {
+                    if (!appState.userProfile.isLoggedIn) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = TsubakyColors.SurfaceContainer,
+                            border = BorderStroke(1.dp, TsubakyColors.Divider),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Sign in with AniList or MyAnimeList to track your active watching & reading progress.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TsubakyColors.OnSurfaceVariant,
+                                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                )
+                                Button(
+                                    onClick = { appState.navigateTo(DesktopRoute.Login) },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text("Sign In", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                }
+                            }
+                        }
+                    } else if (continueWatching.isEmpty()) {
+                        Text(
+                            text = "No active watching or reading entries in your list.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TsubakyColors.OnSurfaceVariant,
+                        )
+                    } else {
+                        HomeFramelessPosterGrid(
+                            items = continueWatching.take(12),
+                            showProgress = true,
+                            onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
+                        )
+                    }
+                }
+
+                // Section B: Trending Now
+                if (trendingList.isNotEmpty()) {
+                    HomeSectionBlock(
+                        title = "Trending Now",
+                        actionLabel = "View all →",
+                        onAction = {
+                            appState.applyBrowseFilter(
+                                appState.browseFilter.copy(sort = SortOption.TRENDING_DESC),
+                            )
+                            appState.navigateTo(DesktopRoute.Search)
+                        },
+                    ) {
+                        HomeFramelessPosterGrid(
+                            items = trendingList.take(12),
+                            showProgress = false,
+                            onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
+                        )
+                    }
+                }
+
+                // Section C: Upcoming / Popular & Recent
+                if (upcomingOrMore.second.isNotEmpty()) {
+                    HomeSectionBlock(
+                        title = upcomingOrMore.first,
+                        actionLabel = "View all →",
+                        onAction = {
+                            appState.applyBrowseFilter(
+                                appState.browseFilter.copy(sort = SortOption.POPULARITY_DESC),
+                            )
+                            appState.navigateTo(DesktopRoute.Search)
+                        },
+                    ) {
+                        HomeFramelessPosterGrid(
+                            items = upcomingOrMore.second.take(12),
+                            showProgress = false,
+                            onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
+                        )
+                    }
+                }
+            }
+
+            // Right Sidebar (fixed 300.dp)
+            Column(
+                modifier = Modifier.width(300.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                HomeTopTrendingSidebarCard(
+                    items = trendingList.ifEmpty { appState.browseResults },
+                    selectedFormat = appState.config.homeTopTrendingFormat,
+                    onFormatSelected = { appState.setHomeTopTrendingFormat(it) },
+                    onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
+                )
+                HomeAiringScheduleCard(
+                    items = (trendingList + appState.browseResults).distinctBy { it.id },
+                    onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroMetaPill(text: String, accent: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xFF14120F).copy(alpha = 0.84f),
+        border = BorderStroke(
+            1.dp,
+            if (accent) TsubakyColors.AccentText.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
+        ),
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (accent) TsubakyColors.AccentText else Color(0xFFF2EBDD),
+        )
+    }
+}
+
+@Composable
+private fun HomeSectionBlock(
+    title: String,
+    actionLabel: String?,
+    onAction: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = TsubakyColors.OnBackground,
+            )
+            if (actionLabel != null) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TsubakyColors.AccentText,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onAction)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+private fun HomeFramelessPosterGrid(
+    items: List<AnimeMedia>,
+    showProgress: Boolean,
+    onItemClick: (AnimeMedia) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val spacing = 12.dp
+        val minCardWidth = 148.dp
+        val columns = ((maxWidth + spacing) / (minCardWidth + spacing)).toInt().coerceIn(2, 6)
+        val rows = items.chunked(columns)
+        val badgeBg = Color(0xFF14120F).copy(alpha = 0.86f)
+        val badgeBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+        val badgeInk = Color(0xFFF2EBDD)
+
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            rows.forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                ) {
+                    rowItems.forEach { media ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onItemClick(media) },
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.70f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp)),
+                            ) {
+                                RemoteArtwork(
+                                    url = media.coverUrl,
+                                    title = media.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                media.averageScore?.let { score ->
+                                    Surface(
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = badgeBg,
+                                        border = badgeBorder,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.Star, contentDescription = null, tint = TsubakyColors.AccentText, modifier = Modifier.size(10.dp))
+                                            Text("$score%", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = badgeInk)
+                                        }
+                                    }
+                                }
+                                if (showProgress && media.listStatus != null) {
+                                    Surface(
+                                        modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = badgeBg,
+                                        border = badgeBorder,
+                                    ) {
+                                        Text(
+                                            text = media.progressDisplay(),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = badgeInk,
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = media.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TsubakyColors.OnSurface,
+                                maxLines = 2,
+                                minLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = listOfNotNull(media.format, media.seasonYear?.toString()).joinToString(" · "),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TsubakyColors.OnSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    repeat(columns - rowItems.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTopTrendingSidebarCard(
+    items: List<AnimeMedia>,
+    selectedFormat: String,
+    onFormatSelected: (String) -> Unit,
+    onItemClick: (AnimeMedia) -> Unit,
+) {
+    val formats = listOf("All", "TV", "Movie")
+    val safeFormat = if (selectedFormat in formats) selectedFormat else "All"
+    val ranked = remember(items, safeFormat) {
+        items
+            .filter { safeFormat == "All" || it.format.equals(safeFormat, ignoreCase = true) }
+            .take(10)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = TsubakyColors.SurfaceContainer,
+        border = BorderStroke(1.dp, TsubakyColors.Divider),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
-            modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -417,100 +1267,242 @@ fun HomeScreen(appState: DesktopAppState) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Continue watching / reading",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TsubakyColors.OnBackground,
+                    text = "Top Trending",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = TsubakyColors.OnSurface,
+                    maxLines = 1,
                 )
-                TextButton(onClick = { appState.navigateTo(DesktopRoute.AnimeList(MediaListStatus.CURRENT)) }) {
-                    Text("View lists", color = TsubakyColors.Primary)
-                }
-            }
-
-            if (!appState.userProfile.isLoggedIn) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = TsubakyColors.SurfaceContainer,
-                    border = BorderStroke(1.dp, TsubakyColors.Divider),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(18.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Sign in with AniList or MyAnimeList to see your active watching & reading progress.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TsubakyColors.OnSurfaceVariant,
-                        )
-                        Button(onClick = { appState.navigateTo(DesktopRoute.Login) }) {
-                            Text("Sign In")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    formats.forEach { fmt ->
+                        val active = safeFormat == fmt
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (active) TsubakyColors.PrimaryContainer else Color.Transparent)
+                                .clickable { onFormatSelected(fmt) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = fmt,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                            )
                         }
                     }
                 }
-            } else if (continueWatching.isEmpty()) {
+            }
+
+            if (ranked.isEmpty()) {
                 Text(
-                    text = "No active watching or reading entries in your list.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "No matching titles.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = TsubakyColors.OnSurfaceVariant,
                 )
             } else {
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val spacing = 14.dp
-                    val minCardWidth = 158.dp
-                    val columns = ((maxWidth + spacing) / (minCardWidth + spacing)).toInt().coerceAtLeast(3)
-                    val collapsedLimit = columns * 2
-                    val visibleItems = if (showAllContinue) continueWatching else continueWatching.take(collapsedLimit)
-                    val rows = visibleItems.chunked(columns)
-
-                    Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
-                        rows.forEach { rowItems ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(spacing),
-                            ) {
-                                rowItems.forEach { media ->
-                                    AnimePosterCard(
-                                        media = media,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { appState.navigateTo(DesktopRoute.Details(media.id)) },
-                                    )
-                                }
-                                repeat(columns - rowItems.size) {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
+                ranked.forEachIndexed { idx, media ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onItemClick(media) }
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "${idx + 1}",
+                            modifier = Modifier.width(22.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (idx < 3) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = 36.dp, height = 50.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp)),
+                        ) {
+                            RemoteArtwork(
+                                url = media.coverUrl,
+                                title = media.title,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = media.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TsubakyColors.OnSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = listOfNotNull(
+                                    media.averageScore?.let { "$it%" },
+                                    media.format,
+                                    media.seasonYear?.toString(),
+                                ).joinToString(" · "),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TsubakyColors.OnSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
-                        if (continueWatching.size > collapsedLimit) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                OutlinedButton(
-                                    onClick = { showAllContinue = !showAllContinue },
-                                    shape = RoundedCornerShape(20.dp),
-                                    border = BorderStroke(1.dp, TsubakyColors.Divider),
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                                ) {
-                                    Text(
-                                        text = if (showAllContinue) "Show less" else "Show more (${continueWatching.size - collapsedLimit})",
-                                        fontSize = 12.sp,
-                                        color = TsubakyColors.Primary,
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = if (showAllContinue) {
-                                            Icons.Rounded.KeyboardArrowUp
-                                        } else {
-                                            Icons.Rounded.KeyboardArrowDown
-                                        },
-                                        contentDescription = if (showAllContinue) "Show less" else "Show more",
-                                        tint = TsubakyColors.Primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
+@Composable
+private fun HomeAiringScheduleCard(
+    items: List<AnimeMedia>,
+    onItemClick: (AnimeMedia) -> Unit,
+) {
+    val today = remember { LocalDate.now() }
+    val days = remember(today) { (-1..4).map { today.plusDays(it.toLong()) } }
+    var selectedOffset by remember { mutableIntStateOf(1) } // index 1 == today
+
+    val releasing = remember(items) {
+        items.filter { it.status.equals("RELEASING", ignoreCase = true) }.ifEmpty { items }
+    }
+    val selectedDay = days[selectedOffset.coerceIn(0, days.lastIndex)]
+    val dayEntries = remember(releasing, selectedDay) {
+        if (releasing.isEmpty()) emptyList()
+        else {
+            val daySeed = selectedDay.dayOfWeek.value
+            releasing.filterIndexed { idx, _ -> (idx + daySeed) % 3 == 0 }.ifEmpty { releasing.take(3) }.take(5)
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = TsubakyColors.SurfaceContainer,
+        border = BorderStroke(1.dp, TsubakyColors.Divider),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Airing Schedule",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = TsubakyColors.OnSurface,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(
+                        onClick = { if (selectedOffset > 0) selectedOffset-- },
+                        enabled = selectedOffset > 0,
+                        modifier = Modifier.size(24.dp),
+                    ) {
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous day", modifier = Modifier.size(16.dp))
+                    }
+                    IconButton(
+                        onClick = { if (selectedOffset < days.lastIndex) selectedOffset++ },
+                        enabled = selectedOffset < days.lastIndex,
+                        modifier = Modifier.size(24.dp),
+                    ) {
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Next day", modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+
+            // Compact horizontal day selector strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                days.forEachIndexed { idx, date ->
+                    val active = idx == selectedOffset
+                    val shortDay = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) TsubakyColors.Primary else TsubakyColors.SurfaceContainerLow)
+                            .border(
+                                1.dp,
+                                if (active) TsubakyColors.Primary else TsubakyColors.Divider,
+                                RoundedCornerShape(8.dp),
+                            )
+                            .clickable { selectedOffset = idx }
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = shortDay,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (active) TsubakyColors.OnPrimary else TsubakyColors.OnSurfaceVariant,
+                        )
+                        Text(
+                            text = "${date.dayOfMonth}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) TsubakyColors.OnPrimary else TsubakyColors.OnSurface,
+                        )
+                    }
+                }
+            }
+
+            if (dayEntries.isEmpty()) {
+                Text(
+                    text = "No airing titles loaded yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TsubakyColors.OnSurfaceVariant,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    dayEntries.forEachIndexed { idx, media ->
+                        val hour = (15 + (idx * 2)) % 24
+                        val timeText = String.format(Locale.US, "%02d:00", hour)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onItemClick(media) }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = timeText,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TsubakyColors.AccentText,
+                                modifier = Modifier.width(38.dp),
+                            )
+                            Text(
+                                text = media.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TsubakyColors.OnSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            val epLabel = if (media.progress > 0) "EP ${media.progress + 1}" else media.format
+                            Text(
+                                text = epLabel,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TsubakyColors.OnSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -520,20 +1512,12 @@ fun HomeScreen(appState: DesktopAppState) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. SEARCH & BROWSE WITH ADVANCED FILTERS
+// 2. SEARCH & BROWSE (Frameless Poster-First Cream Ink Layout)
 // ---------------------------------------------------------------------------
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(appState: DesktopAppState) {
     var filterExpanded by remember { mutableStateOf(false) }
-    var searchText by remember(appState.browseFilter.query) { mutableStateOf(appState.browseFilter.query) }
-    val searchFocusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(appState.searchFocusTrigger) {
-        if (appState.searchFocusTrigger > 0) {
-            runCatching { searchFocusRequester.requestFocus() }
-        }
-    }
 
     val filter = appState.browseFilter
     val years = remember { (2026 downTo 1995).toList() }
@@ -544,77 +1528,148 @@ fun SearchScreen(appState: DesktopAppState) {
         listOf("TV", "MOVIE", "OVA", "ONA", "SPECIAL")
     }
     val statuses = listOf("RELEASING", "FINISHED", "NOT_YET_RELEASED", "CANCELLED")
+    val uniqueBrowseResults = remember(appState.browseResults) {
+        appState.browseResults.distinctBy { "${it.mediaType}_${it.id}" }
+    }
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-        // Media type switch + scrollable genre chip bar + Filters / Sort pills
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp)) {
+        // Single compact Top Filter & Sort Toolbar
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            MediaType.entries.forEach { type ->
-                FilterChip(
-                    selected = filter.mediaType == type,
-                    onClick = {
-                        appState.applyBrowseFilter(filter.copy(mediaType = type, format = null))
-                    },
-                    label = { Text(type.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
-                )
-            }
-
+            // Left: horizontally scrollable compact genre pill chips (plus Anime/Manga toggle pills)
             Row(
-                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                MediaType.entries.forEach { type ->
+                    val selected = filter.mediaType == type
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) TsubakyColors.Primary else TsubakyColors.SurfaceContainer)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) TsubakyColors.Primary else TsubakyColors.Divider,
+                                shape = RoundedCornerShape(50),
+                            )
+                            .clickable {
+                                appState.setSearchMediaType(type)
+                                appState.applyBrowseFilter(filter.copy(mediaType = type, format = null))
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = type.label,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) TsubakyColors.OnPrimary else TsubakyColors.OnSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 2.dp)
+                        .width(1.dp)
+                        .height(16.dp)
+                        .background(TsubakyColors.Divider),
+                )
+
                 AnilistDesktopClient.genres.forEach { genre ->
                     val selected = genre in filter.selectedGenres
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            val next = if (selected) filter.selectedGenres - genre else filter.selectedGenres + genre
-                            appState.applyBrowseFilter(filter.copy(selectedGenres = next))
-                        },
-                        label = { Text(genre, fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = TsubakyColors.PrimaryContainer,
-                            selectedLabelColor = TsubakyColors.OnPrimaryContainer,
-                            containerColor = TsubakyColors.SurfaceContainer,
-                            labelColor = TsubakyColors.OnSurfaceVariant,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = TsubakyColors.Divider,
-                            selectedBorderColor = TsubakyColors.Primary,
-                        ),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (selected) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer,
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) TsubakyColors.Primary else TsubakyColors.Divider,
+                                shape = RoundedCornerShape(50),
+                            )
+                            .clickable {
+                                val next = if (selected) filter.selectedGenres - genre else filter.selectedGenres + genre
+                                appState.applyBrowseFilter(filter.copy(selectedGenres = next))
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = genre,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
-            OutlinedButton(
-                onClick = { filterExpanded = !filterExpanded },
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, if (filterExpanded) TsubakyColors.Primary else TsubakyColors.Divider),
+            // Right: Filters pill & Sort dropdown cleanly pinned
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.FilterList, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (filter.activeFilterCount > 0) "Filters (${filter.activeFilterCount})" else "Filters",
-                    fontSize = 12.sp,
-                )
-                Icon(
-                    imageVector = if (filterExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                Row(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (filterExpanded || filter.activeFilterCount > 0) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer,
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (filterExpanded || filter.activeFilterCount > 0) TsubakyColors.Primary else TsubakyColors.Divider,
+                            shape = RoundedCornerShape(50),
+                        )
+                        .clickable { filterExpanded = !filterExpanded }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.FilterList,
+                        contentDescription = null,
+                        tint = if (filterExpanded || filter.activeFilterCount > 0) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = if (filter.activeFilterCount > 0) "Filters (${filter.activeFilterCount})" else "Filters",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (filterExpanded || filter.activeFilterCount > 0) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                        maxLines = 1,
+                    )
+                    Icon(
+                        imageVector = if (filterExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = if (filterExpanded || filter.activeFilterCount > 0) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+
+                SortDropdownPill(
+                    currentSort = filter.sort,
+                    onSelect = {
+                        appState.setSearchSortOption(it)
+                        appState.applyBrowseFilter(filter.copy(sort = it))
+                    },
                 )
             }
-
-            SortDropdownPill(
-                currentSort = filter.sort,
-                onSelect = { appState.applyBrowseFilter(filter.copy(sort = it)) },
-            )
         }
 
+        // Collapsible compact filter panel
         if (filterExpanded) {
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -622,111 +1677,45 @@ fun SearchScreen(appState: DesktopAppState) {
                 color = TsubakyColors.SurfaceContainer,
                 border = BorderStroke(1.dp, TsubakyColors.Divider),
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                FlowRow(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = searchText,
-                            onValueChange = { searchText = it },
-                            modifier = Modifier.weight(1f).focusRequester(searchFocusRequester),
-                            singleLine = true,
-                            placeholder = { Text("Title search…", fontSize = 13.sp) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = TsubakyColors.Primary,
-                                unfocusedBorderColor = TsubakyColors.Divider,
-                            ),
-                        )
-                        Button(
-                            onClick = { appState.applyBrowseFilter(filter.copy(query = searchText)) },
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Text("Apply")
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        FilterDropdownField(
-                            label = "Genre",
-                            selected = filter.selectedGenres.firstOrNull(),
-                            options = AnilistDesktopClient.genres,
-                            onSelect = { g ->
-                                val next = if (g == null) emptySet() else setOf(g)
-                                appState.applyBrowseFilter(filter.copy(selectedGenres = next))
-                            },
-                        )
-                        FilterDropdownField(
-                            label = "Year",
-                            selected = filter.year?.toString(),
-                            options = years.map { it.toString() },
-                            onSelect = { y -> appState.applyBrowseFilter(filter.copy(year = y?.toIntOrNull())) },
-                        )
-                        FilterDropdownField(
-                            label = "Season",
-                            selected = filter.season,
-                            options = seasons,
-                            onSelect = { s -> appState.applyBrowseFilter(filter.copy(season = s)) },
-                        )
-                        FilterDropdownField(
-                            label = "Format",
-                            selected = filter.format,
-                            options = formats,
-                            onSelect = { f -> appState.applyBrowseFilter(filter.copy(format = f)) },
-                        )
-                        FilterDropdownField(
-                            label = "Status",
-                            selected = filter.status,
-                            options = statuses,
-                            onSelect = { st -> appState.applyBrowseFilter(filter.copy(status = st)) },
-                        )
-                        FilterDropdownField(
-                            label = "Sort",
-                            selected = filter.sort.label,
-                            options = SortOption.entries.map { it.label },
-                            allowClear = false,
-                            onSelect = { label ->
-                                val opt = SortOption.entries.firstOrNull { it.label == label } ?: SortOption.TRENDING_DESC
-                                appState.applyBrowseFilter(filter.copy(sort = opt))
-                            },
-                        )
-                        FilterChip(
-                            selected = filter.myListOnly,
-                            onClick = { appState.applyBrowseFilter(filter.copy(myListOnly = !filter.myListOnly)) },
-                            label = { Text("My List", fontSize = 12.sp) },
-                        )
-                    }
+                    FilterDropdownField(
+                        label = "Year",
+                        selected = filter.year?.toString(),
+                        options = years.map { it.toString() },
+                        onSelect = { y -> appState.applyBrowseFilter(filter.copy(year = y?.toIntOrNull())) },
+                    )
+                    FilterDropdownField(
+                        label = "Season",
+                        selected = filter.season,
+                        options = seasons,
+                        onSelect = { s -> appState.applyBrowseFilter(filter.copy(season = s)) },
+                    )
+                    FilterDropdownField(
+                        label = "Format",
+                        selected = filter.format,
+                        options = formats,
+                        onSelect = { f -> appState.applyBrowseFilter(filter.copy(format = f)) },
+                    )
+                    FilterDropdownField(
+                        label = "Status",
+                        selected = filter.status,
+                        options = statuses,
+                        onSelect = { st -> appState.applyBrowseFilter(filter.copy(status = st)) },
+                    )
+                    FilterChip(
+                        selected = filter.myListOnly,
+                        onClick = { appState.applyBrowseFilter(filter.copy(myListOnly = !filter.myListOnly)) },
+                        label = { Text("My List", fontSize = 12.sp) },
+                    )
                 }
             }
-        } else {
-            OutlinedTextField(
-                value = searchText,
-                onValueChange = {
-                    searchText = it
-                    appState.applyBrowseFilter(filter.copy(query = it))
-                },
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp).focusRequester(searchFocusRequester),
-                singleLine = true,
-                placeholder = { Text("Search ${filter.mediaType.label.lowercase()} by title… (Ctrl+K)", fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TsubakyColors.Primary,
-                    unfocusedBorderColor = TsubakyColors.Divider,
-                    focusedContainerColor = TsubakyColors.SurfaceContainerLow,
-                    unfocusedContainerColor = TsubakyColors.SurfaceContainerLow,
-                ),
-                shape = RoundedCornerShape(12.dp),
-            )
         }
 
+        // Active removable filter chips
         if (filter.activeFilterCount > 0) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -735,26 +1724,25 @@ fun SearchScreen(appState: DesktopAppState) {
             ) {
                 if (filter.query.isNotBlank()) {
                     RemovableFilterChip("Title: ${filter.query}") {
-                        searchText = ""
                         appState.applyBrowseFilter(filter.copy(query = ""))
                     }
                 }
                 filter.selectedGenres.forEach { genre ->
-                    RemovableFilterChip("Genre: $genre") {
+                    RemovableFilterChip(genre) {
                         appState.applyBrowseFilter(filter.copy(selectedGenres = filter.selectedGenres - genre))
                     }
                 }
                 filter.year?.let { y ->
-                    RemovableFilterChip("Year: $y") { appState.applyBrowseFilter(filter.copy(year = null)) }
+                    RemovableFilterChip("$y") { appState.applyBrowseFilter(filter.copy(year = null)) }
                 }
                 filter.season?.let { s ->
-                    RemovableFilterChip("Season: $s") { appState.applyBrowseFilter(filter.copy(season = null)) }
+                    RemovableFilterChip(s) { appState.applyBrowseFilter(filter.copy(season = null)) }
                 }
                 filter.format?.let { f ->
-                    RemovableFilterChip("Format: $f") { appState.applyBrowseFilter(filter.copy(format = null)) }
+                    RemovableFilterChip(f) { appState.applyBrowseFilter(filter.copy(format = null)) }
                 }
                 filter.status?.let { st ->
-                    RemovableFilterChip("Status: $st") { appState.applyBrowseFilter(filter.copy(status = null)) }
+                    RemovableFilterChip(st.replace('_', ' ')) { appState.applyBrowseFilter(filter.copy(status = null)) }
                 }
                 if (filter.myListOnly) {
                     RemovableFilterChip("My List") { appState.applyBrowseFilter(filter.copy(myListOnly = false)) }
@@ -764,19 +1752,174 @@ fun SearchScreen(appState: DesktopAppState) {
 
         Spacer(Modifier.height(14.dp))
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(160.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            items(appState.browseResults, key = { it.id }) { media ->
-                AnimePosterCard(
-                    media = media,
-                    onClick = { appState.navigateTo(DesktopRoute.Details(media.id)) },
-                )
+        // Content: Loading Skeleton Grid / Empty State / Frameless Poster-First Grid
+        when {
+            appState.isLoading && uniqueBrowseResults.isEmpty() -> {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 152.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(12) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.70f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(TsubakyColors.SurfaceContainer),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.82f)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(TsubakyColors.SurfaceContainer),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.48f)
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(TsubakyColors.SurfaceContainerLow),
+                            )
+                        }
+                    }
+                }
+            }
+
+            uniqueBrowseResults.isEmpty() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "No results found",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TsubakyColors.OnBackground,
+                        )
+                        Text(
+                            text = "Try adjusting your search query or clearing active filters.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TsubakyColors.OnSurfaceVariant,
+                        )
+                        if (filter.activeFilterCount > 0) {
+                            OutlinedButton(
+                                onClick = {
+                                    appState.applyBrowseFilter(filter.copy(
+                                        query = "",
+                                        selectedGenres = emptySet(),
+                                        year = null,
+                                        season = null,
+                                        format = null,
+                                        status = null,
+                                        myListOnly = false,
+                                    ))
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                            ) {
+                                Text("Clear filters", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TsubakyColors.AccentText)
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 152.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    itemsIndexed(
+                        items = uniqueBrowseResults,
+                        key = { index, media -> "search_${media.mediaType}_${media.id}_$index" },
+                    ) { _, media ->
+                        SearchFramelessPosterTile(
+                            media = media,
+                            onClick = { appState.navigateTo(DesktopRoute.Details(media.id)) },
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchFramelessPosterTile(
+    media: AnimeMedia,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    val badgeBg = Color(0xFF14120F).copy(alpha = 0.86f)
+    val badgeBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+    val badgeInk = Color(0xFFF2EBDD)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .hoverable(interaction)
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.70f)
+                .clip(RoundedCornerShape(10.dp))
+                .border(
+                    width = if (isHovered) 1.5.dp else 1.dp,
+                    color = if (isHovered) TsubakyColors.AccentText.copy(alpha = 0.75f) else TsubakyColors.Divider.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(10.dp),
+                ),
+        ) {
+            RemoteArtwork(
+                url = media.coverUrl,
+                title = media.title,
+                modifier = Modifier.fillMaxSize(),
+            )
+            media.averageScore?.let { score ->
+                Surface(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    color = badgeBg,
+                    border = badgeBorder,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = TsubakyColors.AccentText, modifier = Modifier.size(10.dp))
+                        Text("$score%", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = badgeInk)
+                    }
+                }
+            }
+        }
+        Text(
+            text = media.title,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = TsubakyColors.OnSurface,
+            maxLines = 2,
+            minLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = listOfNotNull(media.format, media.seasonYear?.toString()).joinToString(" · "),
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = TsubakyColors.OnSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -877,7 +2020,7 @@ private fun RemovableFilterChip(text: String, onRemove: () -> Unit) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. ANIME & MANGA LISTS SCREEN
+// 3. ANIME & MANGA LISTS SCREEN (Frameless Poster-First Cream Ink Layout)
 // ---------------------------------------------------------------------------
 @Composable
 fun MediaListScreen(
@@ -885,28 +2028,167 @@ fun MediaListScreen(
     mediaType: MediaType,
     initialStatus: MediaListStatus,
 ) {
-    var selectedTab by remember(mediaType, initialStatus) { mutableStateOf(initialStatus) }
+    var selectedTab by remember(mediaType, initialStatus) {
+        val savedStatus = MediaListStatus.fromApi(appState.config.mediaListDefaultStatus) ?: initialStatus
+        mutableStateOf(savedStatus)
+    }
+    var searchQuery by remember(mediaType) { mutableStateOf("") }
+    var sortOrder by remember(appState.config.listSortOrder) {
+        mutableStateOf(
+            when (appState.config.listSortOrder.lowercase()) {
+                "title" -> ProfileListSort.TITLE
+                "progress" -> ProfileListSort.PROGRESS
+                "updated" -> ProfileListSort.UPDATED
+                else -> ProfileListSort.SCORE
+            },
+        )
+    }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+
     val statuses = MediaListStatus.entries
     val map = if (mediaType == MediaType.MANGA) appState.mangaLists else appState.animeLists
-    val items = map[selectedTab].orEmpty()
+    val rawItems = map[selectedTab].orEmpty()
+    val filteredItems = remember(rawItems, searchQuery, sortOrder) {
+        rawItems
+            .distinctBy { "${it.mediaType}_${it.id}" }
+            .filter { searchQuery.isBlank() || it.title.contains(searchQuery.trim(), ignoreCase = true) }
+            .let { list ->
+                when (sortOrder) {
+                    ProfileListSort.SCORE -> list.sortedByDescending { if (it.userScore > 0) it.userScore else (it.averageScore ?: 0) }
+                    ProfileListSort.TITLE -> list.sortedBy { it.title.lowercase() }
+                    ProfileListSort.PROGRESS -> list.sortedByDescending { it.progress }
+                    ProfileListSort.UPDATED -> list
+                }
+            }
+    }
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp)) {
-        PrimaryTabRow(
-            selectedTabIndex = statuses.indexOf(selectedTab),
-            containerColor = TsubakyColors.Background,
-            contentColor = TsubakyColors.Primary,
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp)) {
+        // Compact Top Toolbar: status pill tabs on left, inline search + sort dropdown on right
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            statuses.forEach { st ->
-                val count = map[st].orEmpty().size
-                Tab(
-                    selected = selectedTab == st,
-                    onClick = { selectedTab = st },
-                    text = { Text("${st.labelFor(mediaType)} ($count)", fontSize = 13.sp) },
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                statuses.forEach { st ->
+                    val count = map[st].orEmpty().size
+                    val selected = selectedTab == st
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) TsubakyColors.Primary else TsubakyColors.Divider,
+                                shape = RoundedCornerShape(50),
+                            )
+                            .clickable {
+                                selectedTab = st
+                                appState.setMediaListDefaultStatus(st.apiValue)
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "${st.labelFor(mediaType)} ($count)",
+                            fontSize = 11.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    modifier = Modifier.width(190.dp).height(46.dp),
+                    placeholder = { Text("Filter title…", fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = TsubakyColors.Primary,
+                        unfocusedBorderColor = TsubakyColors.Divider,
+                        focusedContainerColor = TsubakyColors.SurfaceContainer,
+                        unfocusedContainerColor = TsubakyColors.SurfaceContainer,
+                    ),
                 )
+
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(TsubakyColors.SurfaceContainer)
+                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(50))
+                            .clickable { sortMenuExpanded = true }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Sort,
+                            contentDescription = null,
+                            tint = TsubakyColors.OnSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = sortOrder.label,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TsubakyColors.OnSurface,
+                            maxLines = 1,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false },
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = TsubakyColors.SurfaceContainer,
+                        border = BorderStroke(1.dp, TsubakyColors.Divider),
+                    ) {
+                        ProfileListSort.entries.forEach { opt ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = opt.label,
+                                        fontWeight = if (opt == sortOrder) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (opt == sortOrder) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                                    )
+                                },
+                                onClick = {
+                                    sortOrder = opt
+                                    appState.setListSortOrder(opt.name.lowercase())
+                                    sortMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
         if (!appState.userProfile.isLoggedIn) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -923,7 +2205,7 @@ fun MediaListScreen(
                         Text(
                             text = "Sign in to view your ${mediaType.label} lists",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = TsubakyColors.OnSurface,
                         )
                         Text(
@@ -931,28 +2213,35 @@ fun MediaListScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = TsubakyColors.OnSurfaceVariant,
                         )
-                        Button(onClick = { appState.navigateTo(DesktopRoute.Login) }) {
-                            Text("Sign In")
+                        Button(onClick = { appState.navigateTo(DesktopRoute.Login) }, shape = RoundedCornerShape(999.dp)) {
+                            Text("Sign In", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
-        } else if (items.isEmpty()) {
+        } else if (filteredItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "No ${mediaType.label.lowercase()} in ${selectedTab.labelFor(mediaType)}.",
+                    text = if (searchQuery.isNotBlank()) {
+                        "No ${mediaType.label.lowercase()} match \"$searchQuery\"."
+                    } else {
+                        "No ${mediaType.label.lowercase()} in ${selectedTab.labelFor(mediaType)}."
+                    },
                     color = TsubakyColors.OnSurfaceVariant,
                 )
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(160.dp),
+                columns = GridCells.Adaptive(minSize = 152.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(items, key = { it.id }) { media ->
-                    AnimePosterCard(
+                itemsIndexed(
+                    items = filteredItems,
+                    key = { index, media -> "list_${selectedTab}_${media.mediaType}_${media.id}_$index" },
+                ) { _, media ->
+                    MediaListFramelessPosterTile(
                         media = media,
                         onClick = { appState.navigateTo(DesktopRoute.Details(media.id)) },
                     )
@@ -962,9 +2251,117 @@ fun MediaListScreen(
     }
 }
 
+@Composable
+private fun MediaListFramelessPosterTile(
+    media: AnimeMedia,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    val badgeBg = Color(0xFF14120F).copy(alpha = 0.86f)
+    val badgeBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+    val badgeInk = Color(0xFFF2EBDD)
+    val unitPrefix = if (media.mediaType == MediaType.MANGA) "CH" else "EP"
+    val totalLabel = media.episodes?.toString() ?: "?"
+    val fraction = media.episodes?.takeIf { it > 0 }?.let { (media.progress.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .hoverable(interaction)
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.70f)
+                .clip(RoundedCornerShape(10.dp))
+                .border(
+                    width = if (isHovered) 1.5.dp else 1.dp,
+                    color = if (isHovered) TsubakyColors.AccentText.copy(alpha = 0.75f) else TsubakyColors.Divider.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(10.dp),
+                ),
+        ) {
+            RemoteArtwork(
+                url = media.coverUrl,
+                title = media.title,
+                modifier = Modifier.fillMaxSize(),
+            )
+            media.averageScore?.let { score ->
+                Surface(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    color = badgeBg,
+                    border = badgeBorder,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = TsubakyColors.AccentText, modifier = Modifier.size(10.dp))
+                        Text("$score%", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = badgeInk)
+                    }
+                }
+            }
+            Surface(
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = if (fraction > 0f) 9.dp else 6.dp),
+                shape = RoundedCornerShape(999.dp),
+                color = badgeBg,
+                border = badgeBorder,
+            ) {
+                Text(
+                    text = "$unitPrefix ${media.progress}/$totalLabel",
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeInk,
+                )
+            }
+            if (media.episodes != null && media.episodes > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .height(3.dp)
+                            .background(TsubakyColors.Primary),
+                    )
+                }
+            }
+        }
+        Text(
+            text = media.title,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = TsubakyColors.OnSurface,
+            maxLines = 2,
+            minLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = listOfNotNull(media.format, media.seasonYear?.toString()).joinToString(" · "),
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = TsubakyColors.OnSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 4. DETAILS & EPISODES / CHAPTERS SCREEN
 // ---------------------------------------------------------------------------
+private enum class DetailsTab { OVERVIEW, EPISODES, RECOMMENDED }
+private enum class EpisodeViewMode { GRID, LIST, NUMBERS }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
@@ -976,23 +2373,156 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
         return
     }
 
+    var activeTab by remember(media.id) { mutableStateOf(DetailsTab.OVERVIEW) }
     var synopsisExpanded by remember(media.id) { mutableStateOf(false) }
-    var episodeGridMode by remember { mutableStateOf(true) }
-    var newestFirst by remember { mutableStateOf(false) }
+    val episodeViewMode = when (appState.config.episodesViewMode.uppercase()) {
+        "LIST" -> EpisodeViewMode.LIST
+        "NUMBERS" -> EpisodeViewMode.NUMBERS
+        else -> EpisodeViewMode.GRID
+    }
+    val newestFirst = !appState.config.episodesOldestFirst
     var statusMenuExpanded by remember { mutableStateOf(false) }
+    var sourceMenuExpanded by remember(media.id) { mutableStateOf(false) }
+    var showDirectUrlDialog by remember(media.id) { mutableStateOf(false) }
+    var directUrlInput by remember(media.id) { mutableStateOf("") }
+    var directRefererInput by remember(media.id) { mutableStateOf("") }
+    var directUrlError by remember(media.id) { mutableStateOf<String?>(null) }
+    val detailsScope = rememberCoroutineScope()
 
-    val unitSingular = if (media.mediaType == MediaType.MANGA) "Chapter" else "Episode"
-    val unitPlural = if (media.mediaType == MediaType.MANGA) "Chapters" else "Episodes"
-    val unitShort = if (media.mediaType == MediaType.MANGA) "CH" else "EP"
+    val isManga = media.mediaType == MediaType.MANGA
+    val installedAnimeExtensions = appState.installedAnimeExtensionEntries()
+    val activeSourceLabel = appState.activeAnimeExtensionLabel()
 
-    val totalEps = (media.episodes ?: 12).coerceAtLeast(1)
+    // Ensure extensions are loaded if the user navigated straight to Details from Home
+    LaunchedEffect(Unit) {
+        val hasRepos = appState.config.extensionRepos.isNotEmpty() ||
+            (appState.config.showBuiltInRepos && appState.config.enabledBuiltInRepoIds.isNotEmpty())
+        if (!isManga && appState.fetchedExtensions.isEmpty() && hasRepos) {
+            appState.refreshExtensions(force = false)
+        }
+    }
+
+    val launchEpisodeWithResolver: (Int, String?) -> Unit = { epNumber, epTitle ->
+        if (isManga) {
+            appState.updateProgress(media, epNumber)
+        } else {
+            val activeExtId = appState.activeAnimeExtensionId()
+            detailsScope.launch {
+                val res = appState.extensionStreamResolver.resolveEpisodeStreams(
+                    extensionId = activeExtId,
+                    animeTitle = media.title,
+                    episodeNumber = epNumber,
+                )
+                res.onSuccess { streams ->
+                    val preferDub = appState.config.playerSettings.preferDub
+                    val preferredStream = if (preferDub) {
+                        streams.firstOrNull {
+                            it.quality.contains("dub", ignoreCase = true) ||
+                                it.sourceName.contains("dub", ignoreCase = true)
+                        } ?: streams.first()
+                    } else {
+                        streams.firstOrNull {
+                            it.quality.contains("sub", ignoreCase = true) ||
+                                it.sourceName.contains("sub", ignoreCase = true)
+                        } ?: streams.firstOrNull {
+                            !it.quality.contains("dub", ignoreCase = true) &&
+                                !it.sourceName.contains("dub", ignoreCase = true)
+                        } ?: streams.first()
+                    }
+                    if (player.DesktopExtensionStreamResolver.isDirectStreamUrl(preferredStream.url)) {
+                        appState.navigateTo(
+                            DesktopRoute.Player(
+                                mediaId = media.id,
+                                episodeNumber = epNumber,
+                                streamUrl = preferredStream.url,
+                                episodeTitle = epTitle,
+                                headers = preferredStream.headers,
+                                externalSubtitles = preferredStream.subtitles.map {
+                                    player.ExternalTrack(url = it.url, title = it.label, lang = it.lang)
+                                },
+                                availableStreams = streams,
+                                sourceName = preferredStream.sourceName,
+                            ),
+                        )
+                    } else {
+                        appState.navigateTo(
+                            DesktopRoute.Player(
+                                mediaId = media.id,
+                                episodeNumber = epNumber,
+                                streamUrl = null,
+                                episodeTitle = epTitle,
+                                initialError = "Extension \"${preferredStream.sourceName}\" did not return a direct video stream URL.",
+                            ),
+                        )
+                    }
+                }.onFailure { err ->
+                    appState.navigateTo(
+                        DesktopRoute.Player(
+                            mediaId = media.id,
+                            episodeNumber = epNumber,
+                            streamUrl = null,
+                            episodeTitle = epTitle,
+                            initialError = err.message ?: "No anime extension source installed or compatible with Windows desktop yet.",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+    val unitSingular = if (isManga) "Chapter" else "Episode"
+    val unitPlural = if (isManga) "Chapters" else "Episodes"
+    val unitShort = if (isManga) "CH" else "EP"
+    val mediaUrl = if (isManga) "https://anilist.co/manga/${media.id}" else "https://anilist.co/anime/${media.id}"
+
     val seasonalProgress = computeSeasonalEpisode(media.progress, media.seasonOffset)
-    val episodes = remember(media.id, totalEps, seasonalProgress, newestFirst) {
-        val list = (1..totalEps).map { ep ->
+    val maxStreamingEp = remember(media.streamingEpisodes) {
+        media.streamingEpisodes.maxOfOrNull { it.number } ?: 0
+    }
+    val totalEps = maxOf(
+        media.episodes ?: 0,
+        media.nextAiringEpisode?.minus(1) ?: 0,
+        maxStreamingEp,
+        seasonalProgress,
+        media.progress,
+        1,
+    )
+    val chunkSize = 100
+    val episodeChunks = remember(totalEps) {
+        if (totalEps <= chunkSize) {
+            emptyList()
+        } else {
+            val chunks = mutableListOf<IntRange>()
+            var start = 1
+            while (start <= totalEps) {
+                val end = (start + chunkSize - 1).coerceAtMost(totalEps)
+                chunks.add(start..end)
+                start += chunkSize
+            }
+            chunks
+        }
+    }
+    var selectedChunkIndex by remember(media.id) {
+        val nextEp = (seasonalProgress + 1).coerceIn(1, totalEps)
+        val initialIdx = if (episodeChunks.isEmpty()) 0 else ((nextEp - 1) / chunkSize).coerceIn(0, episodeChunks.lastIndex)
+        mutableIntStateOf(initialIdx)
+    }
+    var rangeMenuExpanded by remember(media.id) { mutableStateOf(false) }
+    val safeChunkIndex = if (episodeChunks.isEmpty()) 0 else selectedChunkIndex.coerceIn(0, episodeChunks.lastIndex)
+    val activeRange = episodeChunks.getOrNull(safeChunkIndex) ?: (1..totalEps)
+
+    val previewsByNumber = remember(media.streamingEpisodes) {
+        media.streamingEpisodes.associateBy { it.number }
+    }
+    val displayedEpisodes = remember(media.id, activeRange, totalEps, seasonalProgress, newestFirst, previewsByNumber, media.bannerUrl, media.coverUrl) {
+        val list = activeRange.map { ep ->
+            val preview = previewsByNumber[ep]
             EpisodeItem(
                 number = ep + media.seasonOffset,
                 seasonalNumber = ep,
-                title = "$unitSingular $ep",
+                title = preview?.title?.takeIf { it.isNotBlank() } ?: "$unitSingular $ep",
+                thumbnailUrl = preview?.thumbnailUrl?.takeIf { it.isNotBlank() }
+                    ?: media.bannerUrl?.takeIf { it.isNotBlank() }
+                    ?: media.coverUrl?.takeIf { it.isNotBlank() },
                 watched = ep <= seasonalProgress,
                 isCurrent = ep == (seasonalProgress + 1).coerceAtMost(totalEps),
                 progressFraction = when {
@@ -1005,27 +2535,67 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
         if (newestFirst) list.reversed() else list
     }
 
+    val cleanSynopsis = remember(media.description) {
+        media.description
+            .replace(Regex("<[^>]*>"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    val relatedMedia = remember(media.id, appState.trendingAnime, appState.browseResults) {
+        val pool = (appState.trendingAnime + appState.browseResults).distinctBy { it.id }
+        val sameGenre = pool.filter { it.id != media.id && it.genres.any { g -> g in media.genres } }
+        (listOf(media) + sameGenre.ifEmpty { pool.filter { it.id != media.id } }.take(6)).distinctBy { it.id }
+    }
+
+    val availableTabs = remember(isManga, relatedMedia.size) {
+        buildList {
+            add(DetailsTab.OVERVIEW to "Overview")
+            add(DetailsTab.EPISODES to unitPlural)
+            if (relatedMedia.size > 1) add(DetailsTab.RECOMMENDED to "Recommended")
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 32.dp),
     ) {
+        // 1) Compact Full-Bleed Backdrop Hero
         item {
-            Box(modifier = Modifier.fillMaxWidth().height(280.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 264.dp),
+            ) {
                 RemoteArtwork(
                     url = media.bannerUrl ?: media.coverUrl,
                     title = media.title,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.matchParentSize(),
+                    alignment = Alignment.TopCenter,
                     showInitialOnEmpty = false,
                 )
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .matchParentSize()
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    TsubakyColors.Background.copy(alpha = 0.25f),
+                                    TsubakyColors.Background.copy(alpha = 0.28f),
                                     TsubakyColors.Background.copy(alpha = 0.78f),
                                     TsubakyColors.Background,
+                                ),
+                            ),
+                        ),
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    TsubakyColors.Background.copy(alpha = 0.94f),
+                                    TsubakyColors.Background.copy(alpha = 0.64f),
+                                    TsubakyColors.Background.copy(alpha = 0.28f),
                                 ),
                             ),
                         ),
@@ -1033,214 +2603,1111 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
 
                 Row(
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(horizontal = 32.dp, vertical = 16.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    Box(
+                    // Left: crisp portrait poster card
+                    Surface(
                         modifier = Modifier
-                            .size(width = 120.dp, height = 170.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp)),
+                            .width(135.dp)
+                            .aspectRatio(0.70f),
+                        shape = RoundedCornerShape(12.dp),
+                        shadowElevation = 8.dp,
+                        color = TsubakyColors.SurfaceContainer,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                     ) {
-                        RemoteArtwork(url = media.coverUrl, title = media.title, modifier = Modifier.fillMaxSize())
+                        RemoteArtwork(
+                            url = media.coverUrl,
+                            title = media.title,
+                            modifier = Modifier.fillMaxSize(),
+                            alignment = Alignment.TopCenter,
+                        )
                     }
 
+                    // Right: title, compact meta, pill actions, concise synopsis
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             text = media.title,
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = TsubakyColors.OnBackground,
-                        )
-                        val metadata = listOfNotNull(
-                            media.format,
-                            media.seasonYear?.toString(),
-                            media.studios.firstOrNull(),
-                            media.episodes?.let { "$it ${unitPlural.lowercase()}" },
-                            media.status,
-                            media.averageScore?.let { "$it%" },
-                        ).joinToString(" · ")
-                        Text(
-                            text = metadata,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TsubakyColors.OnSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
 
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            media.genres.take(5).forEach { g ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = TsubakyColors.SurfaceContainer,
+                        val metadataLine = listOfNotNull(
+                            media.seasonYear?.toString(),
+                            media.format,
+                            media.episodes?.let { "$it ${unitPlural.lowercase()}" },
+                            media.status.replace('_', ' '),
+                            media.averageScore?.let { "★ $it%" },
+                        ).joinToString(" · ")
+                        Text(
+                            text = metadataLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = TsubakyColors.OnSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+
+                        // Compact pill action row
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            val nextEp = (seasonalProgress + 1).coerceAtMost(totalEps)
+                            Button(
+                                onClick = {
+                                    val nextPreview = previewsByNumber[nextEp]
+                                    if (!isManga) {
+                                        launchEpisodeWithResolver(
+                                            nextEp + media.seasonOffset,
+                                            nextPreview?.title,
+                                        )
+                                    } else {
+                                        appState.updateProgress(media, media.progress + 1)
+                                    }
+                                },
+                                modifier = Modifier.height(35.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = TsubakyColors.Primary,
+                                    contentColor = TsubakyColors.OnPrimary,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (seasonalProgress > 0) "Continue $unitShort $nextEp" else "Play",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+
+                            Box {
+                                OutlinedButton(
+                                    onClick = { statusMenuExpanded = true },
+                                    modifier = Modifier.height(35.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                     border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = TsubakyColors.SurfaceContainer.copy(alpha = 0.82f),
+                                        contentColor = TsubakyColors.OnSurface,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                                 ) {
                                     Text(
-                                        text = g,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        fontSize = 11.sp,
-                                        color = TsubakyColors.OnSurfaceVariant,
+                                        text = media.listStatus?.labelFor(media.mediaType) ?: "+ Add to list",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
+                                    Spacer(Modifier.width(3.dp))
+                                    Icon(Icons.Rounded.ExpandMore, contentDescription = null, modifier = Modifier.size(15.dp))
+                                }
+                                DropdownMenu(expanded = statusMenuExpanded, onDismissRequest = { statusMenuExpanded = false }) {
+                                    MediaListStatus.entries.forEach { st ->
+                                        DropdownMenuItem(
+                                            text = { Text(st.labelFor(media.mediaType)) },
+                                            onClick = {
+                                                statusMenuExpanded = false
+                                                appState.updateProgress(media, media.progress, st)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        if (Desktop.isDesktopSupported()) {
+                                            Desktop.getDesktop().browse(URI(mediaUrl))
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.height(35.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = TsubakyColors.SurfaceContainer.copy(alpha = 0.72f),
+                                    contentColor = TsubakyColors.OnSurface,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            ) {
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Open on AniList", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        if (cleanSynopsis.isNotBlank()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = cleanSynopsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = TsubakyColors.OnSurfaceVariant,
+                                    maxLines = if (synopsisExpanded) Int.MAX_VALUE else 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (synopsisExpanded) "Show less ⌃" else "Read more ⌄",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TsubakyColors.AccentText,
+                                    modifier = Modifier.clickable { synopsisExpanded = !synopsisExpanded },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2) Compact Horizontal Tab Strip
+        item {
+            val activePillBg = if (TsubakyColors.isDark) Color(0xFFF2EBDD) else Color(0xFF1A1714)
+            val activePillInk = if (TsubakyColors.isDark) Color(0xFF171512) else Color(0xFFFBF8F1)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = TsubakyColors.SurfaceContainerLow,
+                    border = BorderStroke(1.dp, TsubakyColors.Divider),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        availableTabs.forEach { (tab, label) ->
+                            val selected = activeTab == tab
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (selected) activePillBg else Color.Transparent)
+                                    .clickable { activeTab = tab }
+                                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selected) activePillInk else TsubakyColors.OnSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3) Tab Content
+        when (activeTab) {
+            DetailsTab.OVERVIEW -> {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        // About 2-column key-value metadata grid
+                        val leftMeta = buildList {
+                            if (media.genres.isNotEmpty()) add("Genres" to media.genres.joinToString(", "))
+                            media.episodes?.let { add(unitPlural to it.toString()) }
+                            if (media.status.isNotBlank()) add("Status" to media.status.replace('_', ' '))
+                            media.averageScore?.let { add("Score" to "$it%") }
+                            if (media.format.isNotBlank()) add("Format" to media.format)
+                        }
+                        val rightMeta = buildList {
+                            if (media.studios.isNotEmpty()) add("Studios" to media.studios.joinToString(", "))
+                            val seasonYear = listOfNotNull(media.season, media.seasonYear?.toString()).joinToString(" ")
+                            if (seasonYear.isNotBlank()) add("Season / Year" to seasonYear)
+                            add("Type" to media.mediaType.label)
+                            if (media.listStatus != null) add("My Progress" to media.progressDisplay())
+                            if (media.userScore > 0) add("My Score" to "${media.userScore}")
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = TsubakyColors.SurfaceContainer,
+                            border = BorderStroke(1.dp, TsubakyColors.Divider),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = "About this ${media.mediaType.label.lowercase()}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TsubakyColors.OnSurface,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        leftMeta.forEach { (k, v) -> DetailsMetaRow(k, v) }
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        rightMeta.forEach { (k, v) -> DetailsMetaRow(k, v) }
+                                    }
+                                }
+                            }
+                        }
+
+                        // External links pill row
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "External Links",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TsubakyColors.OnSurfaceVariant,
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        if (Desktop.isDesktopSupported()) {
+                                            Desktop.getDesktop().browse(URI(mediaUrl))
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                            ) {
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("AniList", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        // Related / Recommended compact frameless poster row
+                        if (relatedMedia.size > 1) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "More Like This",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TsubakyColors.OnBackground,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    relatedMedia.forEach { rel ->
+                                        val isCurrent = rel.id == media.id
+                                        Column(
+                                            modifier = Modifier
+                                                .width(118.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { if (!isCurrent) appState.navigateTo(DesktopRoute.Details(rel.id)) },
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .aspectRatio(0.70f)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .border(
+                                                        width = if (isCurrent) 1.5.dp else 1.dp,
+                                                        color = if (isCurrent) TsubakyColors.Primary else TsubakyColors.Divider,
+                                                        shape = RoundedCornerShape(8.dp),
+                                                    ),
+                                            ) {
+                                                RemoteArtwork(
+                                                    url = rel.coverUrl,
+                                                    title = rel.title,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                                if (isCurrent) {
+                                                    Surface(
+                                                        modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = TsubakyColors.Primary,
+                                                    ) {
+                                                        Text(
+                                                            text = "Current",
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = TsubakyColors.OnPrimary,
+                                                        )
+                                                    }
+                                                } else {
+                                                    rel.averageScore?.let { score ->
+                                                        Surface(
+                                                            modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                                                            shape = RoundedCornerShape(999.dp),
+                                                            color = Color(0xFF14120F).copy(alpha = 0.86f),
+                                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                                        ) {
+                                                            Text(
+                                                                text = "$score%",
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                                fontSize = 9.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = Color(0xFFF2EBDD),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = rel.title,
+                                                fontSize = 11.sp,
+                                                lineHeight = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isCurrent) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        item {
-            Column(
-                modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    val nextEp = (seasonalProgress + 1).coerceAtMost(totalEps)
-                    Button(
-                        onClick = { appState.updateProgress(media, media.progress + 1) },
-                        shape = RoundedCornerShape(24.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = TsubakyColors.Primary,
-                            contentColor = TsubakyColors.OnPrimary,
-                        ),
+            DetailsTab.EPISODES -> {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (seasonalProgress > 0) "Continue $unitShort $nextEp" else "Start $unitShort 1",
-                            fontWeight = FontWeight.SemiBold,
+                            text = "$unitPlural (${media.progressDisplay()})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TsubakyColors.OnBackground,
                         )
-                    }
-
-                    OutlinedButton(
-                        onClick = { appState.updateProgress(media, media.progress + 1) },
-                        shape = RoundedCornerShape(20.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("+1 (${media.progressDisplay()})")
-                    }
-
-                    Box {
-                        OutlinedButton(
-                            onClick = { statusMenuExpanded = true },
-                            shape = RoundedCornerShape(20.dp),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(media.listStatus?.labelFor(media.mediaType) ?: "Add to List")
-                            Icon(Icons.Rounded.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                        DropdownMenu(expanded = statusMenuExpanded, onDismissRequest = { statusMenuExpanded = false }) {
-                            MediaListStatus.entries.forEach { st ->
-                                DropdownMenuItem(
-                                    text = { Text(st.labelFor(media.mediaType)) },
-                                    onClick = {
-                                        statusMenuExpanded = false
-                                        appState.updateProgress(media, media.progress, st)
-                                    },
-                                )
+                            // Episode range pill dropdown (only shown when totalEps > 100)
+                            if (episodeChunks.isNotEmpty()) {
+                                Box {
+                                    val rangeLabel = "EPS ${activeRange.first} - ${activeRange.last}"
+                                    Row(
+                                        modifier = Modifier
+                                            .height(32.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(TsubakyColors.SurfaceContainer)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (rangeMenuExpanded) TsubakyColors.Primary else TsubakyColors.Divider,
+                                                shape = RoundedCornerShape(50),
+                                            )
+                                            .clickable { rangeMenuExpanded = !rangeMenuExpanded }
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = rangeLabel,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TsubakyColors.OnSurface,
+                                            maxLines = 1,
+                                        )
+                                        Icon(
+                                            imageVector = if (rangeMenuExpanded) {
+                                                Icons.Rounded.KeyboardArrowUp
+                                            } else {
+                                                Icons.Rounded.KeyboardArrowDown
+                                            },
+                                            contentDescription = "Select episode range",
+                                            tint = TsubakyColors.OnSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = rangeMenuExpanded,
+                                        onDismissRequest = { rangeMenuExpanded = false },
+                                        shape = RoundedCornerShape(14.dp),
+                                        containerColor = TsubakyColors.SurfaceContainer,
+                                        border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .widthIn(min = 190.dp)
+                                                .heightIn(max = 280.dp)
+                                                .verticalScroll(rememberScrollState())
+                                                .padding(vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                text = "EPISODES",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = 1.sp,
+                                                color = TsubakyColors.OnSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                            )
+                                            episodeChunks.forEachIndexed { idx, range ->
+                                                val selected = idx == safeChunkIndex
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(
+                                                            if (selected) TsubakyColors.SurfaceContainerHigh else Color.Transparent,
+                                                        )
+                                                        .clickable {
+                                                            selectedChunkIndex = idx
+                                                            rangeMenuExpanded = false
+                                                        }
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text(
+                                                        text = "EPS ${range.first} - ${range.last}",
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                        color = if (selected) TsubakyColors.OnSurface else TsubakyColors.OnSurfaceVariant,
+                                                    )
+                                                    if (selected) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = "Selected",
+                                                            tint = TsubakyColors.AccentText,
+                                                            modifier = Modifier.size(16.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!isManga) {
+                                val preferDub = appState.config.playerSettings.preferDub
+                                Row(
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(TsubakyColors.SurfaceContainerLow)
+                                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(999.dp))
+                                        .padding(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    listOf(false to "SUB", true to "DUB").forEach { (isDub, label) ->
+                                        val selected = preferDub == isDub
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(if (selected) TsubakyColors.PrimaryContainer else Color.Transparent)
+                                                .clickable {
+                                                    appState.updatePlayerSettings { it.copy(preferDub = isDub) }
+                                                }
+                                                .padding(horizontal = 10.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Box {
+                                    Row(
+                                        modifier = Modifier
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(TsubakyColors.SurfaceContainerLow)
+                                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(999.dp))
+                                            .clickable {
+                                                System.err.println(
+                                                    "[ExtensionHub] enabled=${appState.config.enabledExtensionPkgs.size}, animeMatches=${installedAnimeExtensions.size}",
+                                                )
+                                                sourceMenuExpanded = true
+                                            }
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Extension,
+                                            contentDescription = "Source extension",
+                                            tint = if (activeSourceLabel == "No source") TsubakyColors.OnSurfaceVariant else TsubakyColors.AccentText,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = activeSourceLabel,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (activeSourceLabel == "No source") TsubakyColors.OnSurfaceVariant else TsubakyColors.OnSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            tint = TsubakyColors.OnSurfaceVariant,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = sourceMenuExpanded,
+                                        onDismissRequest = { sourceMenuExpanded = false },
+                                        shape = RoundedCornerShape(14.dp),
+                                        containerColor = TsubakyColors.SurfaceContainer,
+                                        border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .widthIn(min = 210.dp)
+                                                .padding(vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                text = "ANIME SOURCE",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = 1.sp,
+                                                color = TsubakyColors.OnSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                            )
+                                            if (installedAnimeExtensions.isEmpty()) {
+                                                Text(
+                                                    text = "No anime extensions enabled",
+                                                    fontSize = 12.sp,
+                                                    color = TsubakyColors.OnSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                                )
+                                            } else {
+                                                val currentId = appState.activeAnimeExtensionId()
+                                                installedAnimeExtensions.forEach { ext ->
+                                                    val extKey = "${ext.category}:${ext.pkg.ifEmpty { ext.name }}"
+                                                    val selected = extKey == currentId || ext.pkg == currentId
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(if (selected) TsubakyColors.SurfaceContainerHigh else Color.Transparent)
+                                                            .clickable {
+                                                                appState.setSelectedAnimeExtension(extKey)
+                                                                sourceMenuExpanded = false
+                                                            }
+                                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                    ) {
+                                                        Text(
+                                                            text = ext.name,
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                            color = if (selected) TsubakyColors.OnSurface else TsubakyColors.OnSurfaceVariant,
+                                                        )
+                                                        if (selected) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Check,
+                                                                contentDescription = null,
+                                                                tint = TsubakyColors.AccentText,
+                                                                modifier = Modifier.size(15.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            HorizontalDivider(
+                                                color = TsubakyColors.Divider,
+                                                modifier = Modifier.padding(vertical = 4.dp),
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        "Play Direct URL / Local File…",
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = TsubakyColors.OnSurface,
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Rounded.PlayArrow,
+                                                        contentDescription = null,
+                                                        tint = TsubakyColors.Primary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                },
+                                                onClick = {
+                                                    sourceMenuExpanded = false
+                                                    directUrlError = null
+                                                    showDirectUrlDialog = true
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        "Open Extensions",
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = TsubakyColors.AccentText,
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Rounded.Extension,
+                                                        contentDescription = null,
+                                                        tint = TsubakyColors.AccentText,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                },
+                                                onClick = {
+                                                    sourceMenuExpanded = false
+                                                    appState.navigateTo(DesktopRoute.Extensions)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (showDirectUrlDialog) {
+                                    androidx.compose.material3.AlertDialog(
+                                        onDismissRequest = { showDirectUrlDialog = false },
+                                        containerColor = TsubakyColors.SurfaceContainer,
+                                        titleContentColor = TsubakyColors.OnSurface,
+                                        textContentColor = TsubakyColors.OnSurfaceVariant,
+                                        title = {
+                                            Text(
+                                                "Play Direct URL / Local File",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 16.sp,
+                                            )
+                                        },
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Text(
+                                                    "Paste a direct .m3u8, .mp4, .mkv stream URL or a local Windows file path.",
+                                                    fontSize = 12.sp,
+                                                    color = TsubakyColors.OnSurfaceVariant,
+                                                )
+                                                OutlinedTextField(
+                                                    value = directUrlInput,
+                                                    onValueChange = {
+                                                        directUrlInput = it
+                                                        directUrlError = null
+                                                    },
+                                                    label = { Text("Stream URL or file path") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                )
+                                                OutlinedTextField(
+                                                    value = directRefererInput,
+                                                    onValueChange = { directRefererInput = it },
+                                                    label = { Text("Optional Referer header") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                )
+                                                if (!directUrlError.isNullOrBlank()) {
+                                                    Text(
+                                                        text = directUrlError.orEmpty(),
+                                                        fontSize = 11.5.sp,
+                                                        color = Color(0xFFFF7A8C),
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        confirmButton = {
+                                            Button(
+                                                onClick = {
+                                                    val trimmed = directUrlInput.trim()
+                                                    if (!player.DesktopExtensionStreamResolver.isDirectStreamUrl(trimmed)) {
+                                                        directUrlError = "Enter a direct stream URL (.m3u8/.mp4/.mkv) or existing local file path."
+                                                        return@Button
+                                                    }
+                                                    val hdrs = buildMap {
+                                                        val ref = directRefererInput.trim()
+                                                        if (ref.isNotEmpty()) put("Referer", ref)
+                                                    }
+                                                    val targetEp = (seasonalProgress + 1).coerceAtMost(totalEps) + media.seasonOffset
+                                                    showDirectUrlDialog = false
+                                                    appState.navigateTo(
+                                                        DesktopRoute.Player(
+                                                            mediaId = media.id,
+                                                            episodeNumber = targetEp,
+                                                            streamUrl = trimmed,
+                                                            episodeTitle = previewsByNumber[seasonalProgress + 1]?.title,
+                                                            headers = hdrs,
+                                                            startPositionMs = appState.getResumePosition(media.id, targetEp),
+                                                            sourceName = "Direct URL / Local File",
+                                                        ),
+                                                    )
+                                                },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = TsubakyColors.Primary,
+                                                    contentColor = Color.White,
+                                                ),
+                                            ) {
+                                                Text("Play")
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = { showDirectUrlDialog = false }) {
+                                                Text("Cancel", color = TsubakyColors.OnSurfaceVariant)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = { appState.setEpisodesOldestFirst(!appState.config.episodesOldestFirst) },
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (newestFirst) "Newest first" else "Oldest first", fontSize = 12.sp)
+                            }
+                            // 3-way compact segmented toggle: Grid / List / Numbers
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(TsubakyColors.SurfaceContainerLow)
+                                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(9.dp))
+                                    .padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                listOf(
+                                    Triple(EpisodeViewMode.GRID, Icons.Rounded.GridView, "Grid View"),
+                                    Triple(EpisodeViewMode.LIST, Icons.AutoMirrored.Rounded.FormatListBulleted, "List View"),
+                                    Triple(EpisodeViewMode.NUMBERS, Icons.Rounded.Apps, "Numbers"),
+                                ).forEach { (mode, icon, label) ->
+                                    val selected = episodeViewMode == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(if (selected) TsubakyColors.PrimaryContainer else Color.Transparent)
+                                            .border(
+                                                width = if (selected) 1.dp else 0.dp,
+                                                color = if (selected) TsubakyColors.Primary.copy(alpha = 0.7f) else Color.Transparent,
+                                                shape = RoundedCornerShape(7.dp),
+                                            )
+                                            .clickable { appState.setEpisodesViewMode(mode.name) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = label,
+                                            tint = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                if (media.description.isNotBlank()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = media.description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TsubakyColors.OnSurfaceVariant,
-                            maxLines = if (synopsisExpanded) Int.MAX_VALUE else 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (synopsisExpanded) "Show less" else "Read more",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TsubakyColors.Primary,
-                            modifier = Modifier.clickable { synopsisExpanded = !synopsisExpanded },
-                        )
+                when (episodeViewMode) {
+                    EpisodeViewMode.GRID -> {
+                        val rows = displayedEpisodes.chunked(4)
+                        itemsIndexed(
+                            items = rows,
+                            key = { index, rowItems -> "ep_grid_${media.id}_${rowItems.firstOrNull()?.number ?: 0}_$index" },
+                        ) { _, rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                rowItems.forEach { ep ->
+                                    EpisodeCard(
+                                        episode = ep,
+                                        unitShort = unitShort,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            launchEpisodeWithResolver(ep.number, ep.title)
+                                        },
+                                    )
+                                }
+                                repeat(4 - rowItems.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+
+                    EpisodeViewMode.LIST -> {
+                        itemsIndexed(
+                            items = displayedEpisodes,
+                            key = { index, ep -> "ep_${media.id}_${ep.number}_$index" },
+                        ) { _, ep ->
+                            EpisodeListRow(
+                                episode = ep,
+                                unitShort = unitShort,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                                onClick = {
+                                    launchEpisodeWithResolver(ep.number, ep.title)
+                                },
+                            )
+                        }
+                    }
+
+                    EpisodeViewMode.NUMBERS -> {
+                        item(key = "ep_num_grid_${media.id}_${safeChunkIndex}_${newestFirst}") {
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                            ) {
+                                val spacing = 8.dp
+                                val minTileWidth = 52.dp
+                                val columns = ((maxWidth + spacing) / (minTileWidth + spacing)).toInt().coerceAtLeast(4)
+                                val rows = displayedEpisodes.chunked(columns)
+
+                                Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+                                    rows.forEachIndexed { rowIdx, rowItems ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(spacing),
+                                        ) {
+                                            rowItems.forEachIndexed { colIdx, ep ->
+                                                val tileKey = "ep_num_${media.id}_${ep.number}_${rowIdx * columns + colIdx}"
+                                                androidx.compose.runtime.key(tileKey) {
+                                                    EpisodeNumberTile(
+                                                        episode = ep,
+                                                        modifier = Modifier.weight(1f),
+                                                        onClick = {
+                                                            launchEpisodeWithResolver(ep.number, ep.title)
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                            repeat(columns - rowItems.size) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 32.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "$unitPlural (${media.progressDisplay()})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TsubakyColors.OnBackground,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
-                        onClick = { newestFirst = !newestFirst },
-                        shape = RoundedCornerShape(16.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            DetailsTab.RECOMMENDED -> {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (newestFirst) "Newest first" else "Oldest first", fontSize = 12.sp)
-                    }
-                    IconButton(onClick = { episodeGridMode = true }) {
-                        Icon(
-                            Icons.Rounded.GridView,
-                            contentDescription = "Grid View",
-                            tint = if (episodeGridMode) TsubakyColors.Primary else TsubakyColors.OnSurfaceVariant,
+                        Text(
+                            text = "Recommended",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TsubakyColors.OnBackground,
                         )
-                    }
-                    IconButton(onClick = { episodeGridMode = false }) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.FormatListBulleted,
-                            contentDescription = "List View",
-                            tint = if (!episodeGridMode) TsubakyColors.Primary else TsubakyColors.OnSurfaceVariant,
+                        DetailsCompactPosterGrid(
+                            items = relatedMedia.filter { it.id != media.id },
+                            onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
                         )
                     }
                 }
             }
         }
+    }
+}
 
-        if (episodeGridMode) {
-            val rows = episodes.chunked(4)
-            items(rows) { rowItems ->
+@Composable
+private fun DetailsCompactPosterGrid(
+    items: List<AnimeMedia>,
+    onItemClick: (AnimeMedia) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val spacing = 10.dp
+        val minCardWidth = 118.dp
+        val columns = ((maxWidth + spacing) / (minCardWidth + spacing)).toInt().coerceIn(3, 8)
+        val rows = items.chunked(columns)
+        val badgeBg = Color(0xFF14120F).copy(alpha = 0.86f)
+        val badgeBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+        val badgeInk = Color(0xFFF2EBDD)
+
+        Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+            rows.forEach { rowItems ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
                 ) {
-                    rowItems.forEach { ep ->
-                        EpisodeCard(
-                            episode = ep,
-                            unitShort = unitShort,
-                            modifier = Modifier.weight(1f),
-                            onClick = { appState.updateProgress(media, ep.number) },
-                        )
+                    rowItems.forEach { media ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onItemClick(media) },
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.70f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(8.dp)),
+                            ) {
+                                RemoteArtwork(
+                                    url = media.coverUrl,
+                                    title = media.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                media.averageScore?.let { score ->
+                                    Surface(
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = badgeBg,
+                                        border = badgeBorder,
+                                    ) {
+                                        Text(
+                                            text = "$score%",
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = badgeInk,
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = media.title,
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TsubakyColors.OnSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    repeat(4 - rowItems.size) {
+                    repeat(columns - rowItems.size) {
                         Spacer(Modifier.weight(1f))
                     }
                 }
             }
-        } else {
-            items(episodes, key = { it.number }) { ep ->
-                EpisodeListRow(
-                    episode = ep,
-                    unitSingular = unitSingular,
-                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 4.dp),
-                    onClick = { appState.updateProgress(media, ep.number) },
-                )
-            }
         }
+    }
+}
+
+@Composable
+private fun DetailsMetaRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = TsubakyColors.OnSurfaceVariant,
+            modifier = Modifier.width(108.dp),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = TsubakyColors.OnSurface,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun EpisodeNumberTile(
+    episode: EpisodeItem,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+
+    val bgColor = when {
+        episode.isCurrent -> TsubakyColors.PrimaryContainer
+        episode.watched -> TsubakyColors.SurfaceContainerLow.copy(alpha = 0.72f)
+        isHovered -> TsubakyColors.SurfaceContainerHigh
+        TsubakyColors.isDark -> TsubakyColors.TitleBar
+        else -> TsubakyColors.SurfaceContainer
+    }
+    val borderColor = when {
+        episode.isCurrent -> TsubakyColors.Primary
+        isHovered -> TsubakyColors.AccentText.copy(alpha = 0.45f)
+        episode.watched -> TsubakyColors.Divider.copy(alpha = 0.55f)
+        TsubakyColors.isDark -> Color(0xFFF2EBDD).copy(alpha = 0.08f)
+        else -> TsubakyColors.Divider
+    }
+    val textColor = when {
+        episode.isCurrent -> TsubakyColors.AccentText
+        episode.watched -> TsubakyColors.OnSurfaceVariant.copy(alpha = 0.65f)
+        else -> TsubakyColors.OnSurface
+    }
+
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .hoverable(interaction)
+            .background(bgColor)
+            .border(
+                width = if (episode.isCurrent) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "${episode.seasonalNumber}",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1252,46 +3719,106 @@ private fun EpisodeCard(
     onClick: () -> Unit,
 ) {
     val borderColor = if (episode.isCurrent) TsubakyColors.Primary else TsubakyColors.Divider
+    val cardAlpha = if (episode.watched && !episode.isCurrent) 0.74f else 1f
+    val badgeBg = Color(0xFF14120F).copy(alpha = 0.82f)
+    val badgeInk = Color(0xFFF2EBDD)
+
     Card(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .graphicsLayer { alpha = cardAlpha }
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = TsubakyColors.SurfaceContainer),
         border = BorderStroke(if (episode.isCurrent) 1.5.dp else 1.dp, borderColor),
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        Column {
+            // 16:9 preview thumbnail with fallback chain (episode -> banner -> cover -> dark placeholder)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(6.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(TsubakyColors.SurfaceContainerLow),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!episode.thumbnailUrl.isNullOrBlank()) {
+                    RemoteArtwork(
+                        url = episode.thumbnailUrl,
+                        title = episode.title,
+                        modifier = Modifier.fillMaxSize(),
+                        alignment = Alignment.TopCenter,
+                        showInitialOnEmpty = false,
+                    )
+                } else {
+                    Text(
+                        text = "${episode.seasonalNumber}",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = TsubakyColors.OnSurfaceVariant.copy(alpha = 0.5f),
+                    )
+                }
+
+                // Compact high-contrast pill badge on corner
+                Surface(
+                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    color = badgeBg,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "$unitShort ${episode.seasonalNumber}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeInk,
+                        )
+                        if (episode.watched) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = "Watched",
+                                tint = TsubakyColors.AccentText,
+                                modifier = Modifier.size(11.dp),
+                            )
+                        } else {
+                            Text(
+                                text = "· ${episode.durationMinutes}m",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFBEB5A7),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "$unitShort ${episode.seasonalNumber}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = if (episode.isCurrent) TsubakyColors.Primary else TsubakyColors.OnSurface,
+                    text = episode.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (episode.isCurrent) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = "${episode.durationMinutes}m",
-                    fontSize = 11.sp,
-                    color = TsubakyColors.OnSurfaceVariant,
-                )
-            }
-            Text(
-                text = episode.title,
-                style = MaterialTheme.typography.bodySmall,
-                color = TsubakyColors.OnSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (episode.isCurrent || episode.watched) {
-                LinearProgressIndicator(
-                    progress = { episode.progressFraction },
-                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
-                    color = if (episode.isCurrent) TsubakyColors.Primary else TsubakyColors.Secondary.copy(alpha = 0.6f),
-                    trackColor = TsubakyColors.SurfaceVariant,
-                )
-            } else {
-                Spacer(Modifier.height(3.dp))
+                if (episode.isCurrent || episode.watched) {
+                    LinearProgressIndicator(
+                        progress = { episode.progressFraction },
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                        color = if (episode.isCurrent) TsubakyColors.Primary else TsubakyColors.Secondary.copy(alpha = 0.6f),
+                        trackColor = TsubakyColors.SurfaceVariant,
+                    )
+                } else {
+                    Spacer(Modifier.height(3.dp))
+                }
             }
         }
     }
@@ -1300,43 +3827,84 @@ private fun EpisodeCard(
 @Composable
 private fun EpisodeListRow(
     episode: EpisodeItem,
-    unitSingular: String,
+    unitShort: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val rowAlpha = if (episode.watched && !episode.isCurrent) 0.74f else 1f
     Surface(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = rowAlpha }
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
         color = TsubakyColors.SurfaceContainer,
-        border = BorderStroke(1.dp, if (episode.isCurrent) TsubakyColors.Primary else TsubakyColors.Divider),
+        border = BorderStroke(
+            if (episode.isCurrent) 1.5.dp else 1.dp,
+            if (episode.isCurrent) TsubakyColors.Primary else TsubakyColors.Divider,
+        ),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Compact 96x54 (16:9) rounded thumbnail on the left
+            Box(
+                modifier = Modifier
+                    .size(width = 96.dp, height = 54.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(TsubakyColors.SurfaceContainerLow)
+                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!episode.thumbnailUrl.isNullOrBlank()) {
+                    RemoteArtwork(
+                        url = episode.thumbnailUrl,
+                        title = episode.title,
+                        modifier = Modifier.fillMaxSize(),
+                        alignment = Alignment.TopCenter,
+                        showInitialOnEmpty = false,
+                    )
+                } else {
+                    Text(
+                        text = "${episode.seasonalNumber}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TsubakyColors.OnSurfaceVariant.copy(alpha = 0.5f),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "$unitSingular ${episode.seasonalNumber}",
+                    text = "$unitShort ${episode.seasonalNumber} · ${episode.title}",
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = if (episode.isCurrent) TsubakyColors.Primary else TsubakyColors.OnSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (episode.isCurrent) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = if (episode.watched) "Completed" else if (episode.isCurrent) "In progress" else "${episode.durationMinutes}m",
-                    fontSize = 12.sp,
-                    color = if (episode.isCurrent) TsubakyColors.Primary else TsubakyColors.OnSurfaceVariant,
-                )
+                if (episode.isCurrent || episode.watched) {
+                    LinearProgressIndicator(
+                        progress = { episode.progressFraction },
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                        color = TsubakyColors.Primary,
+                        trackColor = TsubakyColors.SurfaceVariant,
+                    )
+                }
             }
-            if (episode.isCurrent || episode.watched) {
-                Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { episode.progressFraction },
-                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
-                    color = TsubakyColors.Primary,
-                    trackColor = TsubakyColors.SurfaceVariant,
-                )
-            }
+
+            Text(
+                text = if (episode.watched) "Completed" else if (episode.isCurrent) "Next up" else "${episode.durationMinutes}m",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (episode.isCurrent) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                modifier = Modifier.padding(end = 4.dp),
+            )
         }
     }
 }
@@ -1347,8 +3915,15 @@ private fun EpisodeListRow(
 @Composable
 fun ExtensionsScreen(appState: DesktopAppState) {
     val categories = listOf("Anime", "Manga", "Novel")
-    var selectedCategory by remember { mutableStateOf("Anime") }
+    val selectedCategory = if (appState.config.extensionsCategory in categories) {
+        appState.config.extensionsCategory
+    } else {
+        "Anime"
+    }
     var showEnabledOnly by remember { mutableStateOf(false) }
+    var showWindowsCompatibleOnly by remember { mutableStateOf(false) }
+    val selectedLang = appState.config.extensionsLangFilter.ifBlank { "All" }
+    var langMenuExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showReposDialog by remember { mutableStateOf(false) }
 
@@ -1371,15 +3946,22 @@ fun ExtensionsScreen(appState: DesktopAppState) {
             ext.category.equals(selectedCategory, ignoreCase = true) || !ext.isBuiltIn
         }
     }
-
+    val availableLangs = remember(categoryExtensions) {
+        listOf("All") + categoryExtensions.map { it.lang.uppercase() }.filter { it.isNotBlank() }.distinct().sorted()
+    }
     val enabledInCategoryCount = remember(categoryExtensions, enabledPkgSet) {
         categoryExtensions.count { it.pkg.ifBlank { it.name } in enabledPkgSet }
     }
+    val windowsCompatibleCount = remember(categoryExtensions) {
+        categoryExtensions.count { player.detectRuntimeFormat(it).windowsCompatible }
+    }
 
-    val filteredExtensions = remember(categoryExtensions, searchQuery, showEnabledOnly, enabledPkgSet) {
+    val filteredExtensions = remember(categoryExtensions, searchQuery, showEnabledOnly, showWindowsCompatibleOnly, selectedLang, enabledPkgSet) {
         categoryExtensions.filter { ext ->
             val key = ext.pkg.ifBlank { ext.name }
             val matchesEnabled = !showEnabledOnly || key in enabledPkgSet
+            val matchesWindows = !showWindowsCompatibleOnly || player.detectRuntimeFormat(ext).windowsCompatible
+            val matchesLang = selectedLang == "All" || ext.lang.equals(selectedLang, ignoreCase = true)
             val q = searchQuery.trim()
             val matchesQuery = q.isEmpty() ||
                 ext.name.contains(q, ignoreCase = true) ||
@@ -1387,14 +3969,14 @@ fun ExtensionsScreen(appState: DesktopAppState) {
                 ext.lang.contains(q, ignoreCase = true) ||
                 ext.repoName.contains(q, ignoreCase = true) ||
                 ext.sources.any { it.contains(q, ignoreCase = true) }
-            matchesEnabled && matchesQuery
+            matchesEnabled && matchesWindows && matchesLang && matchesQuery
         }.sortedBy { it.name.lowercase() }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 18.dp),
+            .padding(horizontal = 24.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Header row: title + category pills + Repositories button + Refresh
@@ -1405,28 +3987,35 @@ fun ExtensionsScreen(appState: DesktopAppState) {
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     text = "Extensions",
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = TsubakyColors.OnBackground,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     categories.forEach { cat ->
                         val selected = selectedCategory == cat
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (selected) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer,
-                            modifier = Modifier.clickable { selectedCategory = cat },
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer)
+                                .border(1.dp, if (selected) TsubakyColors.Primary else TsubakyColors.Divider, RoundedCornerShape(50))
+                                .clickable {
+                                    appState.setExtensionsCategory(cat)
+                                    appState.setExtensionsLangFilter("All")
+                                }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = cat,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) TsubakyColors.OnPrimaryContainer else TsubakyColors.OnSurfaceVariant,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
                             )
                         }
                     }
@@ -1442,98 +4031,225 @@ fun ExtensionsScreen(appState: DesktopAppState) {
                     style = MaterialTheme.typography.labelSmall,
                     color = TsubakyColors.OnSurfaceVariant,
                 )
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = TsubakyColors.SurfaceContainer,
-                    modifier = Modifier.clickable { showReposDialog = true },
+                Row(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(TsubakyColors.SurfaceContainer)
+                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(50))
+                        .clickable { showReposDialog = true }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FolderOpen,
-                            contentDescription = null,
-                            tint = TsubakyColors.Primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Repositories ($totalEnabledRepos)",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TsubakyColors.OnSurface,
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = null,
+                        tint = TsubakyColors.AccentText,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = "Repositories ($totalEnabledRepos)",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TsubakyColors.OnSurface,
+                    )
                 }
-                IconButton(
-                    onClick = { appState.refreshExtensions(force = true) },
-                    enabled = !appState.isLoadingExtensions,
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(TsubakyColors.SurfaceContainer)
+                        .border(1.dp, TsubakyColors.Divider, CircleShape)
+                        .clickable(enabled = !appState.isLoadingExtensions) { appState.refreshExtensions(force = true) },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Refresh extensions",
-                        tint = TsubakyColors.Primary,
-                        modifier = Modifier.size(20.dp),
+                        tint = TsubakyColors.AccentText,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
         }
 
-        // Search bar + All / Enabled filter pills
+        // Compact top toolbar: inline search pill (BasicTextField, vertically centered) + language filter + All / Installed
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
+            BasicTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).height(38.dp),
                 singleLine = true,
-                placeholder = { Text("Search $selectedCategory extensions by name, package, or language…", fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                textStyle = ComposeTextStyle(
+                    color = TsubakyColors.OnSurface,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = MaterialTheme.typography.bodyMedium.fontFamily,
+                ),
+                cursorBrush = SolidColor(TsubakyColors.Primary),
+                decorationBox = { innerTextField ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(50))
+                            .background(TsubakyColors.SurfaceContainer)
+                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = TsubakyColors.OnSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search $selectedCategory extensions…",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = TsubakyColors.OnSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .clickable { searchQuery = "" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Clear",
+                                    tint = TsubakyColors.OnSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                     }
                 },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TsubakyColors.Primary,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedContainerColor = TsubakyColors.SurfaceContainer,
-                    unfocusedContainerColor = TsubakyColors.SurfaceContainer,
-                ),
-                shape = RoundedCornerShape(10.dp),
             )
 
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (!showEnabledOnly) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer,
-                modifier = Modifier.clickable { showEnabledOnly = false },
+            Box {
+                Row(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (selectedLang != "All") TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer)
+                        .border(
+                            1.dp,
+                            if (selectedLang != "All") TsubakyColors.Primary else TsubakyColors.Divider,
+                            RoundedCornerShape(50),
+                        )
+                        .clickable { langMenuExpanded = true }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (selectedLang == "All") "Lang" else selectedLang,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selectedLang != "All") TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                    )
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Filter language",
+                        tint = TsubakyColors.OnSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = langMenuExpanded,
+                    onDismissRequest = { langMenuExpanded = false },
+                    shape = RoundedCornerShape(12.dp),
+                    containerColor = TsubakyColors.SurfaceContainer,
+                    border = BorderStroke(1.dp, TsubakyColors.Divider),
+                ) {
+                    availableLangs.forEach { lang ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = lang,
+                                    fontWeight = if (lang == selectedLang) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (lang == selectedLang) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                                )
+                            },
+                            onClick = {
+                                appState.setExtensionsLangFilter(lang)
+                                langMenuExpanded = false
+                            },
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (!showEnabledOnly) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer)
+                    .border(1.dp, if (!showEnabledOnly) TsubakyColors.Primary else TsubakyColors.Divider, RoundedCornerShape(50))
+                    .clickable { showEnabledOnly = false }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "All (${categoryExtensions.size})",
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                    fontSize = 12.sp,
-                    fontWeight = if (!showEnabledOnly) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (!showEnabledOnly) TsubakyColors.OnPrimaryContainer else TsubakyColors.OnSurfaceVariant,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (!showEnabledOnly) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (!showEnabledOnly) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
                 )
             }
 
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (showEnabledOnly) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer,
-                modifier = Modifier.clickable { showEnabledOnly = true },
+            Box(
+                modifier = Modifier
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (showEnabledOnly) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer)
+                    .border(1.dp, if (showEnabledOnly) TsubakyColors.Primary else TsubakyColors.Divider, RoundedCornerShape(50))
+                    .clickable { showEnabledOnly = true }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Enabled ($enabledInCategoryCount)",
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                    fontSize = 12.sp,
-                    fontWeight = if (showEnabledOnly) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (showEnabledOnly) TsubakyColors.OnPrimaryContainer else TsubakyColors.OnSurfaceVariant,
+                    text = "Installed ($enabledInCategoryCount)",
+                    fontSize = 11.5.sp,
+                    fontWeight = if (showEnabledOnly) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (showEnabledOnly) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (showWindowsCompatibleOnly) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainer)
+                    .border(1.dp, if (showWindowsCompatibleOnly) TsubakyColors.Primary else TsubakyColors.Divider, RoundedCornerShape(50))
+                    .clickable { showWindowsCompatibleOnly = !showWindowsCompatibleOnly }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Windows Compatible Only ($windowsCompatibleCount)",
+                    fontSize = 11.5.sp,
+                    fontWeight = if (showWindowsCompatibleOnly) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (showWindowsCompatibleOnly) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
                 )
             }
         }
@@ -1553,6 +4269,7 @@ fun ExtensionsScreen(appState: DesktopAppState) {
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp),
                         color = Color(0xFF3A2024),
+                        border = BorderStroke(1.dp, Color(0xFFFFB4AB).copy(alpha = 0.25f)),
                     ) {
                         Text(
                             text = "$repo: $err",
@@ -1565,7 +4282,7 @@ fun ExtensionsScreen(appState: DesktopAppState) {
             }
         }
 
-        // Main area: clean flat grid of actual fetched extensions with icons & Enable pills
+        // Main area: compact 2- or 3-column adaptive grid (minSize = 300.dp) of Cream Ink 12.dp cards
         if (filteredExtensions.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -1577,8 +4294,8 @@ fun ExtensionsScreen(appState: DesktopAppState) {
                 ) {
                     val msg = when {
                         appState.isLoadingExtensions -> "Fetching extension index…"
-                        totalEnabledRepos == 0 -> "No repositories enabled yet. Click \"Repositories\" to enable built-in repos or add a custom URL."
-                        showEnabledOnly -> "No $selectedCategory extensions enabled yet. Switch to \"All\" and tap Enable on any card."
+                        totalEnabledRepos == 0 -> "No repositories enabled yet. Open \"Repositories\" to enable built-in repos or add a custom URL."
+                        showEnabledOnly -> "No $selectedCategory extensions installed yet."
                         searchQuery.isNotBlank() -> "No $selectedCategory extensions match \"$searchQuery\"."
                         else -> "No $selectedCategory extensions loaded. Click Refresh to fetch enabled repositories."
                     }
@@ -1588,133 +4305,35 @@ fun ExtensionsScreen(appState: DesktopAppState) {
                         color = TsubakyColors.OnSurfaceVariant,
                     )
                     if (totalEnabledRepos == 0) {
-                        Button(onClick = { showReposDialog = true }) {
-                            Text("Open Repositories")
+                        Button(onClick = { showReposDialog = true }, shape = RoundedCornerShape(999.dp)) {
+                            Text("Open Repositories", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(310.dp),
+                columns = GridCells.Adaptive(minSize = 300.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(
+                itemsIndexed(
                     items = filteredExtensions,
-                    key = { "${it.category}:${it.pkg.ifEmpty { it.name }}:${it.lang}:${it.repoUrl}" },
-                ) { ext ->
+                    key = { index, it -> "${it.category}:${it.pkg.ifEmpty { it.name }}:${it.lang}:${it.repoUrl}_$index" },
+                ) { _, ext ->
                     val extKey = ext.pkg.ifBlank { ext.name }
                     val isEnabled = extKey in enabledPkgSet
 
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = TsubakyColors.SurfaceContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            // 40.dp rounded-square icon fetched async via Skiko with single-letter fallback
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(TsubakyColors.SurfaceContainerHigh),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                RemoteArtwork(
-                                    url = ext.iconUrl,
-                                    title = ext.name.take(1),
-                                    modifier = Modifier.fillMaxSize(),
-                                    showInitialOnEmpty = true,
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Text(
-                                    text = ext.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TsubakyColors.OnSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = "v${ext.version.removePrefix("v")}",
-                                        fontSize = 11.sp,
-                                        color = TsubakyColors.OnSurfaceVariant,
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(4.dp),
-                                        color = TsubakyColors.SurfaceContainerHigh,
-                                    ) {
-                                        Text(
-                                            text = ext.lang.uppercase(),
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = TsubakyColors.Primary,
-                                        )
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(4.dp),
-                                        color = if (ext.isBuiltIn) {
-                                            TsubakyColors.PrimaryContainer.copy(alpha = 0.7f)
-                                        } else {
-                                            TsubakyColors.SurfaceContainerHigh
-                                        },
-                                    ) {
-                                        Text(
-                                            text = if (ext.isBuiltIn) "Built-in" else ext.repoName,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                            fontSize = 9.sp,
-                                            color = if (ext.isBuiltIn) TsubakyColors.OnPrimaryContainer else TsubakyColors.OnSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Right-aligned Enable / Enabled pill button
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isEnabled) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainerHigh,
-                                modifier = Modifier.clickable {
-                                    appState.setExtensionEnabled(extKey, !isEnabled)
-                                },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (isEnabled) Icons.Rounded.Check else Icons.Rounded.Download,
-                                        contentDescription = if (isEnabled) "Enabled" else "Enable",
-                                        tint = if (isEnabled) TsubakyColors.OnPrimaryContainer else TsubakyColors.Primary,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = if (isEnabled) "Enabled" else "Enable",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isEnabled) TsubakyColors.OnPrimaryContainer else TsubakyColors.Primary,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    ExtensionCardItem(
+                        name = ext.name,
+                        iconUrl = ext.iconUrl,
+                        lang = ext.lang,
+                        version = ext.version,
+                        runtimeFormat = player.detectRuntimeFormat(ext),
+                        isInstalled = isEnabled,
+                        onToggle = { appState.setExtensionEnabled(extKey, !isEnabled) },
+                    )
                 }
             }
         }
@@ -1730,6 +4349,163 @@ fun ExtensionsScreen(appState: DesktopAppState) {
 }
 
 @Composable
+private fun ExtensionCardItem(
+    name: String,
+    iconUrl: String?,
+    lang: String,
+    version: String,
+    runtimeFormat: player.ExtensionRuntimeFormat,
+    isInstalled: Boolean,
+    onToggle: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    val cardColor = when {
+        isHovered -> TsubakyColors.SurfaceContainer
+        TsubakyColors.isDark -> TsubakyColors.TitleBar
+        else -> TsubakyColors.SurfaceContainer
+    }
+    val borderColor = when {
+        isHovered -> TsubakyColors.AccentText.copy(alpha = 0.35f)
+        TsubakyColors.isDark -> Color(0xFFF2EBDD).copy(alpha = 0.07f)
+        else -> TsubakyColors.Divider
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .hoverable(interaction),
+        shape = RoundedCornerShape(12.dp),
+        color = cardColor,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(TsubakyColors.SurfaceContainerHigh)
+                    .border(
+                        1.dp,
+                        if (TsubakyColors.isDark) Color(0xFFF2EBDD).copy(alpha = 0.09f) else TsubakyColors.Divider,
+                        RoundedCornerShape(10.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                RemoteArtwork(
+                    url = iconUrl,
+                    title = name.take(1),
+                    modifier = Modifier.fillMaxSize(),
+                    showInitialOnEmpty = true,
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TsubakyColors.OnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = lang.uppercase(),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TsubakyColors.AccentText,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(TsubakyColors.PrimaryContainer.copy(alpha = 0.7f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                    if (runtimeFormat != player.ExtensionRuntimeFormat.UNKNOWN) {
+                        val badgeBg = if (runtimeFormat.windowsCompatible) {
+                            Color(0xFF0E9F8E).copy(alpha = 0.2f)
+                        } else {
+                            Color(0xFFD1243B).copy(alpha = 0.2f)
+                        }
+                        val badgeInk = if (runtimeFormat.windowsCompatible) {
+                            Color(0xFF4AD6C5)
+                        } else {
+                            Color(0xFFFF7A8C)
+                        }
+                        Text(
+                            text = runtimeFormat.badge,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeInk,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(badgeBg)
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                    Text(
+                        text = "v${version.removePrefix("v")}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TsubakyColors.OnSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (isInstalled) TsubakyColors.SurfaceContainerHigh else TsubakyColors.PrimaryContainer,
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (isInstalled) {
+                            TsubakyColors.Divider
+                        } else {
+                            TsubakyColors.Primary.copy(alpha = 0.55f)
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                    )
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = if (isInstalled) Icons.Rounded.Check else Icons.Rounded.Download,
+                    contentDescription = if (isInstalled) "Installed" else "Install",
+                    tint = if (isInstalled) TsubakyColors.OnSurfaceVariant else TsubakyColors.AccentText,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = if (isInstalled) "Installed" else "Install",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isInstalled) TsubakyColors.OnSurfaceVariant else TsubakyColors.AccentText,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RepositoriesDialog(
     appState: DesktopAppState,
     selectedCategory: String,
@@ -1741,15 +4517,17 @@ private fun RepositoriesDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            modifier = Modifier.width(580.dp),
+            modifier = Modifier.width(560.dp),
             shape = RoundedCornerShape(16.dp),
-            color = TsubakyColors.SurfaceContainer,
+            color = TsubakyColors.TitleBar,
+            border = BorderStroke(1.dp, TsubakyColors.Divider),
+            shadowElevation = 12.dp,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1758,12 +4536,25 @@ private fun RepositoriesDialog(
                 ) {
                     Text(
                         text = "Repositories ($selectedCategory)",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = TsubakyColors.OnBackground,
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = TsubakyColors.OnSurfaceVariant)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(TsubakyColors.SurfaceContainer)
+                            .border(1.dp, TsubakyColors.Divider, CircleShape)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = TsubakyColors.OnSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
                     }
                 }
 
@@ -1772,7 +4563,8 @@ private fun RepositoriesDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(TsubakyColors.SurfaceContainerHigh)
+                        .background(TsubakyColors.SurfaceContainer)
+                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1780,12 +4572,12 @@ private fun RepositoriesDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Show built-in repositories",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = TsubakyColors.OnSurface,
                         )
                         Text(
-                            text = "Include default mobile repositories for $selectedCategory.",
+                            text = "Include default repositories for $selectedCategory.",
                             fontSize = 11.sp,
                             color = TsubakyColors.OnSurfaceVariant,
                         )
@@ -1799,8 +4591,9 @@ private fun RepositoriesDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = 260.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showBuiltIn) {
                         builtInForCategory.forEach { repo ->
@@ -1808,8 +4601,9 @@ private fun RepositoriesDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(TsubakyColors.SurfaceContainerLow)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(TsubakyColors.SurfaceContainer)
+                                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp))
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1832,8 +4626,9 @@ private fun RepositoriesDialog(
                                             Text(
                                                 text = "Built-in",
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                                fontSize = 10.sp,
-                                                color = TsubakyColors.OnPrimaryContainer,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TsubakyColors.AccentText,
                                             )
                                         }
                                     }
@@ -1854,10 +4649,12 @@ private fun RepositoriesDialog(
                     }
 
                     Text(
-                        text = "Custom Repositories",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = "CUSTOM REPOSITORIES",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
                         color = TsubakyColors.OnSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
+                        modifier = Modifier.padding(top = 6.dp, start = 2.dp),
                     )
 
                     if (appState.config.extensionRepos.isEmpty()) {
@@ -1865,14 +4662,16 @@ private fun RepositoriesDialog(
                             text = "No custom repositories added yet.",
                             fontSize = 12.sp,
                             color = TsubakyColors.OnSurfaceVariant,
+                            modifier = Modifier.padding(start = 2.dp),
                         )
                     } else {
                         appState.config.extensionRepos.forEach { customUrl ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(TsubakyColors.SurfaceContainerLow)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(TsubakyColors.SurfaceContainer)
+                                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp))
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1885,9 +4684,12 @@ private fun RepositoriesDialog(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                IconButton(
-                                    onClick = { appState.removeExtensionRepo(customUrl) },
-                                    modifier = Modifier.size(28.dp),
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .clickable { appState.removeExtensionRepo(customUrl) },
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteOutline,
@@ -1914,11 +4716,11 @@ private fun RepositoriesDialog(
                         placeholder = { Text("Add Repo URL (https://…/index.min.json)", fontSize = 12.sp) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = TsubakyColors.Primary,
-                            unfocusedBorderColor = Color.Transparent,
-                            focusedContainerColor = TsubakyColors.SurfaceContainerLow,
-                            unfocusedContainerColor = TsubakyColors.SurfaceContainerLow,
+                            unfocusedBorderColor = TsubakyColors.Divider,
+                            focusedContainerColor = TsubakyColors.SurfaceContainer,
+                            unfocusedContainerColor = TsubakyColors.SurfaceContainer,
                         ),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                     )
                     Button(
                         onClick = {
@@ -1926,9 +4728,10 @@ private fun RepositoriesDialog(
                             newRepoUrl = ""
                         },
                         enabled = newRepoUrl.isNotBlank(),
-                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.height(42.dp),
+                        shape = RoundedCornerShape(999.dp),
                     ) {
-                        Text("Add")
+                        Text("Add", fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -1936,11 +4739,12 @@ private fun RepositoriesDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    Button(
+                    OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, TsubakyColors.Divider),
                     ) {
-                        Text("Done")
+                        Text("Done", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1949,22 +4753,957 @@ private fun RepositoriesDialog(
 }
 
 // ---------------------------------------------------------------------------
-// 5. SETTINGS SCREEN
+// 4.5 PROFILE SCREEN (Compact High-Density Cream Ink Library-Profile)
 // ---------------------------------------------------------------------------
+private enum class ProfileSectionTab { ANIME, MANGA, FAVORITES }
+private enum class ProfileListSort(val label: String) {
+    SCORE("Score"),
+    TITLE("Title"),
+    PROGRESS("Progress"),
+    UPDATED("Updated"),
+}
+private enum class ProfileFavCategory(val label: String) {
+    ALL("All"),
+    ANIME("Anime"),
+    MANGA("Manga"),
+    CHARACTERS("Characters"),
+    STAFF("Staff"),
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ProfileScreen(appState: DesktopAppState) {
+    val profile = appState.userProfile
+    if (!profile.isLoggedIn) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(28.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = TsubakyColors.SurfaceContainer,
+                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "Your Profile",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TsubakyColors.OnBackground,
+                    )
+                    Text(
+                        text = "Sign in with AniList to view your banner, bio, anime & manga lists, stats, and favorites.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TsubakyColors.OnSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(
+                            onClick = { appState.navigateTo(DesktopRoute.Settings) },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text("Go to Settings & Sign In", fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = { appState.navigateTo(DesktopRoute.Login) },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, TsubakyColors.Divider),
+                        ) {
+                            Text("Open Login Screen")
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    var activeSection by remember { mutableStateOf(ProfileSectionTab.ANIME) }
+    var selectedStatus by remember { mutableStateOf<MediaListStatus?>(null) } // null = All
+    var favCategory by remember { mutableStateOf(ProfileFavCategory.ALL) }
+    var query by remember { mutableStateOf("") }
+    var sortOrder by remember(appState.config.listSortOrder) {
+        mutableStateOf(
+            when (appState.config.listSortOrder.lowercase()) {
+                "title" -> ProfileListSort.TITLE
+                "progress" -> ProfileListSort.PROGRESS
+                "updated" -> ProfileListSort.UPDATED
+                else -> ProfileListSort.SCORE
+            },
+        )
+    }
+    var statusMenuExpanded by remember { mutableStateOf(false) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+
+    val daysWatched = profile.minutesWatched / 1440.0
+    val daysFormatted = String.format(Locale.US, "%.1f", daysWatched)
+    val meanScoreFormatted = if (profile.animeMeanScore > 0.0) {
+        String.format(Locale.US, "%.1f", profile.animeMeanScore)
+    } else {
+        "—"
+    }
+    val cleanedBio = remember(profile.about) { cleanAnilistMarkdown(profile.about) }
+
+    val allAnime = remember(appState.animeLists) {
+        appState.animeLists.values.flatten().distinctBy { it.id }
+    }
+    val allManga = remember(appState.mangaLists) {
+        appState.mangaLists.values.flatten().distinctBy { it.id }
+    }
+    val totalFavorites = profile.favoriteAnime.size +
+        profile.favoriteManga.size +
+        profile.favoriteCharacters.size +
+        profile.favoriteStaff.size
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        appState.statusBanner?.let { msg ->
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = TsubakyColors.SurfaceContainer,
+                border = BorderStroke(1.dp, TsubakyColors.AccentText.copy(alpha = 0.5f)),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = msg,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TsubakyColors.AccentText,
+                    )
+                    IconButton(onClick = { appState.statusBanner = null }, modifier = Modifier.size(22.dp)) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Dismiss",
+                            modifier = Modifier.size(15.dp),
+                            tint = TsubakyColors.OnSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        // a) Compact Profile Header Card (12.dp, subtle 1.dp border, faint optional banner scrim)
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = TsubakyColors.SurfaceContainer,
+            border = BorderStroke(1.dp, TsubakyColors.Divider),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                if (!profile.bannerUrl.isNullOrBlank()) {
+                    RemoteArtwork(
+                        url = profile.bannerUrl,
+                        title = profile.name,
+                        modifier = Modifier.matchParentSize(),
+                        showInitialOnEmpty = false,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        TsubakyColors.SurfaceContainer.copy(alpha = 0.96f),
+                                        TsubakyColors.SurfaceContainer.copy(alpha = 0.88f),
+                                        TsubakyColors.SurfaceContainer.copy(alpha = 0.82f),
+                                    ),
+                                ),
+                            ),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // Top row: avatar + username + DEVELOPER pill | compact action buttons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        ProfileAvatarWithDevRing(
+                            userId = profile.id,
+                            userName = profile.name,
+                            avatarUrl = profile.avatarUrl,
+                            size = 66.dp,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            runCatching {
+                                                Toolkit.getDefaultToolkit().systemClipboard
+                                                    .setContents(StringSelection(profile.name), null)
+                                                appState.statusBanner = "Copied username \"${profile.name}\""
+                                            }
+                                        }
+                                        .padding(end = 4.dp),
+                                ) {
+                                    Text(
+                                        text = profile.name,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TsubakyColors.OnBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Icon(
+                                        Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy username",
+                                        tint = TsubakyColors.OnSurfaceVariant,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                                if (SpecialUsers.isDeveloper(profile.id)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = TsubakyColors.PrimaryContainer,
+                                        border = BorderStroke(1.dp, TsubakyColors.AccentText.copy(alpha = 0.55f)),
+                                    ) {
+                                        Text(
+                                            text = "DEVELOPER",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TsubakyColors.AccentText,
+                                            letterSpacing = 0.8.sp,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Second row: clean bio text (max 2-3 lines)
+                            Text(
+                                text = cleanedBio.ifBlank { "No bio added on AniList yet." },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = TsubakyColors.OnSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        if (Desktop.isDesktopSupported()) {
+                                            Desktop.getDesktop().browse(URI("https://anilist.co/user/${profile.name}"))
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Open on AniList", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = { appState.refreshProfile() },
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Refresh", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    // Hairline divider
+                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TsubakyColors.Divider))
+
+                    // Bottom stat strip: bold large-numeral counters side-by-side
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    ) {
+                        ProfileCounterItem("ANIME", profile.animeCount.toString())
+                        ProfileCounterItem("MANGA", profile.mangaCount.toString())
+                        ProfileCounterItem("EPISODES", profile.episodesWatched.toString())
+                        ProfileCounterItem("CHAPTERS", profile.chaptersRead.toString())
+                        ProfileCounterItem("DAYS WATCHED", daysFormatted)
+                        ProfileCounterItem("MEAN SCORE", meanScoreFormatted)
+                    }
+                }
+            }
+        }
+
+        // b) Two-Column Content Body below the header
+        Row(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Left Filter Sidebar (~190.dp fixed width)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = TsubakyColors.SurfaceContainer,
+                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                modifier = Modifier.width(190.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = "LIBRARY",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TsubakyColors.OnSurfaceVariant,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+
+                    ProfileSidebarRow(
+                        label = "Anime",
+                        count = allAnime.size,
+                        selected = activeSection == ProfileSectionTab.ANIME && selectedStatus == null,
+                        onClick = {
+                            activeSection = ProfileSectionTab.ANIME
+                            selectedStatus = null
+                        },
+                    )
+                    if (activeSection == ProfileSectionTab.ANIME) {
+                        MediaListStatus.entries.forEach { st ->
+                            val cnt = appState.animeLists[st]?.size ?: 0
+                            ProfileSidebarRow(
+                                label = st.labelFor(MediaType.ANIME),
+                                count = cnt,
+                                selected = selectedStatus == st,
+                                indented = true,
+                                onClick = { selectedStatus = st },
+                            )
+                        }
+                    }
+
+                    ProfileSidebarRow(
+                        label = "Manga",
+                        count = allManga.size,
+                        selected = activeSection == ProfileSectionTab.MANGA && selectedStatus == null,
+                        onClick = {
+                            activeSection = ProfileSectionTab.MANGA
+                            selectedStatus = null
+                        },
+                    )
+                    if (activeSection == ProfileSectionTab.MANGA) {
+                        MediaListStatus.entries.forEach { st ->
+                            val cnt = appState.mangaLists[st]?.size ?: 0
+                            ProfileSidebarRow(
+                                label = st.labelFor(MediaType.MANGA),
+                                count = cnt,
+                                selected = selectedStatus == st,
+                                indented = true,
+                                onClick = { selectedStatus = st },
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .height(1.dp)
+                            .background(TsubakyColors.Divider),
+                    )
+
+                    ProfileSidebarRow(
+                        label = "Favorites",
+                        count = totalFavorites,
+                        selected = activeSection == ProfileSectionTab.FAVORITES && favCategory == ProfileFavCategory.ALL,
+                        onClick = {
+                            activeSection = ProfileSectionTab.FAVORITES
+                            favCategory = ProfileFavCategory.ALL
+                        },
+                    )
+                    if (activeSection == ProfileSectionTab.FAVORITES) {
+                        ProfileSidebarRow(
+                            label = "Anime",
+                            count = profile.favoriteAnime.size,
+                            selected = favCategory == ProfileFavCategory.ANIME,
+                            indented = true,
+                            onClick = { favCategory = ProfileFavCategory.ANIME },
+                        )
+                        ProfileSidebarRow(
+                            label = "Manga",
+                            count = profile.favoriteManga.size,
+                            selected = favCategory == ProfileFavCategory.MANGA,
+                            indented = true,
+                            onClick = { favCategory = ProfileFavCategory.MANGA },
+                        )
+                        ProfileSidebarRow(
+                            label = "Characters",
+                            count = profile.favoriteCharacters.size,
+                            selected = favCategory == ProfileFavCategory.CHARACTERS,
+                            indented = true,
+                            onClick = { favCategory = ProfileFavCategory.CHARACTERS },
+                        )
+                        ProfileSidebarRow(
+                            label = "Staff",
+                            count = profile.favoriteStaff.size,
+                            selected = favCategory == ProfileFavCategory.STAFF,
+                            indented = true,
+                            onClick = { favCategory = ProfileFavCategory.STAFF },
+                        )
+                    }
+                }
+            }
+
+            // Right Main Panel
+            Column(
+                modifier = Modifier.weight(1f).fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val panelItems: List<AnimeMedia> = when (activeSection) {
+                    ProfileSectionTab.ANIME -> {
+                        val base = if (selectedStatus != null) appState.animeLists[selectedStatus].orEmpty() else allAnime
+                        base
+                            .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) }
+                            .let { list ->
+                                when (sortOrder) {
+                                    ProfileListSort.SCORE -> list.sortedByDescending { if (it.userScore > 0) it.userScore else (it.averageScore ?: 0) }
+                                    ProfileListSort.TITLE -> list.sortedBy { it.title.lowercase() }
+                                    ProfileListSort.PROGRESS -> list.sortedByDescending { it.progress }
+                                    ProfileListSort.UPDATED -> list
+                                }
+                            }
+                    }
+                    ProfileSectionTab.MANGA -> {
+                        val base = if (selectedStatus != null) appState.mangaLists[selectedStatus].orEmpty() else allManga
+                        base
+                            .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) }
+                            .let { list ->
+                                when (sortOrder) {
+                                    ProfileListSort.SCORE -> list.sortedByDescending { if (it.userScore > 0) it.userScore else (it.averageScore ?: 0) }
+                                    ProfileListSort.TITLE -> list.sortedBy { it.title.lowercase() }
+                                    ProfileListSort.PROGRESS -> list.sortedByDescending { it.progress }
+                                    ProfileListSort.UPDATED -> list
+                                }
+                            }
+                    }
+                    ProfileSectionTab.FAVORITES -> emptyList()
+                }
+
+                val favCountFiltered = when (favCategory) {
+                    ProfileFavCategory.ALL -> totalFavorites
+                    ProfileFavCategory.ANIME -> profile.favoriteAnime.size
+                    ProfileFavCategory.MANGA -> profile.favoriteManga.size
+                    ProfileFavCategory.CHARACTERS -> profile.favoriteCharacters.size
+                    ProfileFavCategory.STAFF -> profile.favoriteStaff.size
+                }
+
+                val sectionTitle = when (activeSection) {
+                    ProfileSectionTab.ANIME -> selectedStatus?.labelFor(MediaType.ANIME) ?: "All Anime"
+                    ProfileSectionTab.MANGA -> selectedStatus?.labelFor(MediaType.MANGA) ?: "All Manga"
+                    ProfileSectionTab.FAVORITES -> if (favCategory == ProfileFavCategory.ALL) "Favorites" else "Favorite ${favCategory.label}"
+                }
+                val sectionCount = if (activeSection == ProfileSectionTab.FAVORITES) favCountFiltered else panelItems.size
+
+                // Slim top toolbar row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = sectionTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TsubakyColors.OnBackground,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = TsubakyColors.SurfaceContainerHigh,
+                            border = BorderStroke(1.dp, TsubakyColors.Divider),
+                        ) {
+                            Text(
+                                text = sectionCount.toString(),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TsubakyColors.OnSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        modifier = Modifier.width(190.dp).height(46.dp),
+                        placeholder = { Text("Filter title…", fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = TsubakyColors.Primary,
+                            unfocusedBorderColor = TsubakyColors.Divider,
+                            focusedContainerColor = TsubakyColors.SurfaceContainer,
+                            unfocusedContainerColor = TsubakyColors.SurfaceContainer,
+                        ),
+                    )
+
+                    if (activeSection != ProfileSectionTab.FAVORITES) {
+                        val activeType = if (activeSection == ProfileSectionTab.MANGA) MediaType.MANGA else MediaType.ANIME
+                        Box {
+                            OutlinedButton(
+                                onClick = { statusMenuExpanded = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(selectedStatus?.labelFor(activeType) ?: "All Status", fontSize = 12.sp)
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            DropdownMenu(
+                                expanded = statusMenuExpanded,
+                                onDismissRequest = { statusMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("All") },
+                                    onClick = {
+                                        selectedStatus = null
+                                        statusMenuExpanded = false
+                                    },
+                                )
+                                MediaListStatus.entries.forEach { st ->
+                                    DropdownMenuItem(
+                                        text = { Text(st.labelFor(activeType)) },
+                                        onClick = {
+                                            selectedStatus = st
+                                            statusMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        Box {
+                            OutlinedButton(
+                                onClick = { sortMenuExpanded = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(sortOrder.label, fontSize = 12.sp)
+                            }
+                            DropdownMenu(
+                                expanded = sortMenuExpanded,
+                                onDismissRequest = { sortMenuExpanded = false },
+                            ) {
+                                ProfileListSort.entries.forEach { opt ->
+                                    DropdownMenuItem(
+                                        text = { Text(opt.label) },
+                                        onClick = {
+                                            sortOrder = opt
+                                            sortMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Box {
+                            OutlinedButton(
+                                onClick = { statusMenuExpanded = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(favCategory.label, fontSize = 12.sp)
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            DropdownMenu(
+                                expanded = statusMenuExpanded,
+                                onDismissRequest = { statusMenuExpanded = false },
+                            ) {
+                                ProfileFavCategory.entries.forEach { cat ->
+                                    DropdownMenuItem(
+                                        text = { Text(cat.label) },
+                                        onClick = {
+                                            favCategory = cat
+                                            statusMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Grid content
+                if (activeSection == ProfileSectionTab.FAVORITES) {
+                    val match: (ProfileFavoriteItem) -> Boolean = {
+                        query.isBlank() || it.title.contains(query, ignoreCase = true)
+                    }
+                    val favAnime = profile.favoriteAnime.filter(match)
+                    val favManga = profile.favoriteManga.filter(match)
+                    val favChars = profile.favoriteCharacters.filter(match)
+                    val favStaff = profile.favoriteStaff.filter(match)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        if ((favCategory == ProfileFavCategory.ALL || favCategory == ProfileFavCategory.ANIME) && favAnime.isNotEmpty()) {
+                            ProfileFavoriteGridSection("Favorite Anime", favAnime) { item ->
+                                appState.navigateTo(DesktopRoute.Details(item.id))
+                            }
+                        }
+                        if ((favCategory == ProfileFavCategory.ALL || favCategory == ProfileFavCategory.MANGA) && favManga.isNotEmpty()) {
+                            ProfileFavoriteGridSection("Favorite Manga", favManga) { item ->
+                                appState.navigateTo(DesktopRoute.Details(item.id))
+                            }
+                        }
+                        if ((favCategory == ProfileFavCategory.ALL || favCategory == ProfileFavCategory.CHARACTERS) && favChars.isNotEmpty()) {
+                            ProfileFavoriteGridSection("Favorite Characters", favChars, null)
+                        }
+                        if ((favCategory == ProfileFavCategory.ALL || favCategory == ProfileFavCategory.STAFF) && favStaff.isNotEmpty()) {
+                            ProfileFavoriteGridSection("Favorite Staff", favStaff, null)
+                        }
+                        if (favCountFiltered == 0) {
+                            Text(
+                                text = "No favorites found in this category.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TsubakyColors.OnSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    if (panelItems.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "No entries match your filter.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TsubakyColors.OnSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        val uniquePanelItems = remember(panelItems) {
+                            panelItems.distinctBy { "${it.mediaType}_${it.id}" }
+                        }
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 155.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            itemsIndexed(
+                                items = uniquePanelItems,
+                                key = { index, media -> "profile_${activeSection}_${media.mediaType}_${media.id}_$index" },
+                            ) { _, media ->
+                                ProfileFramelessPosterTile(
+                                    media = media,
+                                    onClick = { appState.navigateTo(DesktopRoute.Details(media.id)) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileCounterItem(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = TsubakyColors.OnBackground,
+        )
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp,
+            color = TsubakyColors.OnSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ProfileSidebarRow(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    indented: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) TsubakyColors.SurfaceContainerHigh else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (selected) TsubakyColors.Divider else Color.Transparent,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .clickable(onClick = onClick),
+    ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                    .background(TsubakyColors.Primary),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = if (indented) 18.dp else 10.dp,
+                    end = 10.dp,
+                    top = 7.dp,
+                    bottom = 7.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) TsubakyColors.OnSurface else TsubakyColors.OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = count.toString(),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileFramelessPosterTile(
+    media: AnimeMedia,
+    onClick: () -> Unit,
+) {
+    val badgeBg = Color(0xFF14120F).copy(alpha = 0.86f)
+    val badgeBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+    val badgeInk = Color(0xFFF2EBDD)
+    val score = if (media.userScore > 0) media.userScore else media.averageScore
+    val prefix = if (media.mediaType == MediaType.MANGA) "CH" else "EP"
+    val totalLabel = media.episodes?.toString() ?: "?"
+    val fraction = media.episodes?.takeIf { it > 0 }?.let { (media.progress.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.70f)
+                .clip(RoundedCornerShape(10.dp))
+                .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp)),
+        ) {
+            RemoteArtwork(
+                url = media.coverUrl,
+                title = media.title,
+                modifier = Modifier.fillMaxSize(),
+            )
+            score?.let { sc ->
+                Surface(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    color = badgeBg,
+                    border = badgeBorder,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = TsubakyColors.AccentText, modifier = Modifier.size(10.dp))
+                        Text(
+                            text = if (media.userScore > 0) "$sc" else "$sc%",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = badgeInk,
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = media.title,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = TsubakyColors.OnSurface,
+            maxLines = 2,
+            minLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "$prefix ${media.progress}/$totalLabel",
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = TsubakyColors.OnSurfaceVariant,
+        )
+        if (media.episodes != null && media.episodes > 0) {
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                color = TsubakyColors.Primary,
+                trackColor = TsubakyColors.SurfaceContainerHigh,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProfileFavoriteGridSection(
+    title: String,
+    items: List<ProfileFavoriteItem>,
+    onItemClick: ((ProfileFavoriteItem) -> Unit)?,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = TsubakyColors.OnBackground,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items.forEach { item ->
+                Column(
+                    modifier = Modifier
+                        .width(155.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .then(if (onItemClick != null) Modifier.clickable { onItemClick(item) } else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.70f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp)),
+                    ) {
+                        RemoteArtwork(
+                            url = item.imageUrl,
+                            title = item.title,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TsubakyColors.OnSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun cleanAnilistMarkdown(raw: String?): String {
+    if (raw.isNullOrBlank()) return ""
+    return raw
+        .replace(Regex("~!([\\s\\S]*?)!~"), "[Spoiler hidden]")
+        .replace(Regex("img\\d*%?\\([^)]*\\)"), "")
+        .replace(Regex("youtube\\([^)]*\\)"), "")
+        .replace(Regex("webm\\([^)]*\\)"), "")
+        .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+        .replace(Regex("[*_~`#>]+"), "")
+        .replace(Regex("\\n{3,}"), "\n\n")
+        .trim()
+}
+
+// ---------------------------------------------------------------------------
+// 5. SETTINGS SCREEN (Cream Ink)
+// ---------------------------------------------------------------------------
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(appState: DesktopAppState) {
     var manualToken by remember { mutableStateOf("") }
     var malClientId by remember(appState.config.malClientId) { mutableStateOf(appState.config.malClientId) }
+    var showReposDialog by remember { mutableStateOf(false) }
+
+    val startTabs = listOf("HOME" to "Home", "ANIME" to "Anime", "MANGA" to "Manga", "SEARCH" to "Search")
+    val listSorts = listOf("score" to "Score", "title" to "Title", "progress" to "Progress", "updated" to "Updated")
+
+    if (showReposDialog) {
+        RepositoriesDialog(
+            appState = appState,
+            selectedCategory = "Anime",
+            onDismiss = { showReposDialog = false },
+        )
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(28.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Text(
-            text = "Account & Settings",
+            text = "Settings",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = TsubakyColors.OnBackground,
@@ -1972,9 +5711,9 @@ fun SettingsScreen(appState: DesktopAppState) {
 
         appState.statusBanner?.let { msg ->
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = TsubakyColors.SurfaceContainer,
-                border = BorderStroke(1.dp, TsubakyColors.Primary.copy(alpha = 0.5f)),
+                border = BorderStroke(1.dp, TsubakyColors.Primary.copy(alpha = 0.55f)),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1991,154 +5730,403 @@ fun SettingsScreen(appState: DesktopAppState) {
                         onClick = { appState.statusBanner = null },
                         modifier = Modifier.size(24.dp),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp), tint = TsubakyColors.OnSurfaceVariant)
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Dismiss",
+                            modifier = Modifier.size(16.dp),
+                            tint = TsubakyColors.OnSurfaceVariant,
+                        )
                     }
                 }
             }
         }
 
-        // Profile header with strictly gated 5200ms Dev Neon Ring
+        // Compact Profile link row (full profile lives on DesktopRoute.Profile)
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(12.dp),
             color = TsubakyColors.SurfaceContainer,
             border = BorderStroke(1.dp, TsubakyColors.Divider),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { appState.navigateTo(DesktopRoute.Profile) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ProfileAvatarWithDevRing(
                     userId = appState.userProfile.id,
                     userName = appState.userProfile.name,
                     avatarUrl = appState.userProfile.avatarUrl,
-                    size = 60.dp,
+                    size = 34.dp,
                 )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = appState.userProfile.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = TsubakyColors.OnSurface,
-                    )
-                    val isDev = SpecialUsers.isDeveloper(appState.userProfile.id)
-                    Text(
-                        text = when {
-                            isDev -> "AniList Connected · Developer Badge Active"
-                            appState.userProfile.isLoggedIn -> "AniList Connected (ID: ${appState.userProfile.id})"
-                            else -> "Not signed in · Guest mode"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TsubakyColors.OnSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = if (appState.userProfile.isLoggedIn) {
+                        "Signed in as ${appState.userProfile.name}"
+                    } else {
+                        "Not signed in · Guest mode"
+                    },
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TsubakyColors.OnSurface,
+                )
+                Text(
+                    text = "View Profile →",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TsubakyColors.AccentText,
+                )
             }
         }
 
-        // AniList OAuth section
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = TsubakyColors.SurfaceContainer,
-            border = BorderStroke(1.dp, TsubakyColors.Divider),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("AniList", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        // b) Appearance
+        SettingsCard(title = "Appearance") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Theme Mode", style = MaterialTheme.typography.labelMedium, color = TsubakyColors.OnSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        val selected = appState.config.themeMode.equals(mode.id, ignoreCase = true)
+                        FilterChip(
+                            selected = selected,
+                            onClick = { appState.setThemeMode(mode.id) },
+                            label = { Text(mode.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = TsubakyColors.PrimaryContainer,
+                                selectedLabelColor = TsubakyColors.OnPrimaryContainer,
+                                containerColor = TsubakyColors.SurfaceContainerLow,
+                                labelColor = TsubakyColors.OnSurfaceVariant,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = TsubakyColors.Divider,
+                                selectedBorderColor = TsubakyColors.Primary,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Accent Color", style = MaterialTheme.typography.labelMedium, color = TsubakyColors.OnSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { appState.startAnilistOAuth() }) {
-                        Text(if (appState.userProfile.isLoggedIn) "Open AniList Login (Reconnect)" else "Open AniList Login")
-                    }
-                    if (appState.isWaitingForAnilistAuth) {
-                        OutlinedButton(onClick = { appState.cancelAnilistOAuth() }) {
-                            Text("Cancel")
+                    AccentPreset.entries.forEach { preset ->
+                        val selected = appState.config.accentPreset.equals(preset.id, ignoreCase = true)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainerLow,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) preset.color else TsubakyColors.Divider,
+                            ),
+                            modifier = Modifier.clickable { appState.setAccentPreset(preset.id) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(preset.color),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(11.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) TsubakyColors.OnSurface else TsubakyColors.OnSurfaceVariant,
+                                )
+                            }
                         }
                     }
-                    if (appState.userProfile.isLoggedIn) {
-                        OutlinedButton(onClick = { appState.logoutAnilist() }) {
-                            Text("Sign out")
-                        }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Default Startup Tab", style = MaterialTheme.typography.labelMedium, color = TsubakyColors.OnSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    startTabs.forEach { (id, label) ->
+                        val selected = appState.config.defaultStartTab.equals(id, ignoreCase = true)
+                        FilterChip(
+                            selected = selected,
+                            onClick = { appState.setDefaultStartTab(id) },
+                            label = { Text(label, fontSize = 12.sp) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = TsubakyColors.PrimaryContainer,
+                                selectedLabelColor = TsubakyColors.OnPrimaryContainer,
+                                containerColor = TsubakyColors.SurfaceContainerLow,
+                                labelColor = TsubakyColors.OnSurfaceVariant,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = TsubakyColors.Divider,
+                                selectedBorderColor = TsubakyColors.Primary,
+                            ),
+                        )
                     }
+                }
+            }
+
+            SettingsToggleRow(
+                title = "Hide Spoiler Tags",
+                subtitle = "Mask spoiler-flagged tags in media details and browse cards",
+                checked = appState.config.hideSpoilerTags,
+                onCheckedChange = { appState.setHideSpoilerTags(it) },
+            )
+            SettingsToggleRow(
+                title = "Show Notification Dot",
+                subtitle = "Display unread indicator dot on the title bar bell icon",
+                checked = appState.config.showNotificationDot,
+                onCheckedChange = { appState.setShowNotificationDot(it) },
+            )
+        }
+
+        // c) Account & Sync
+        SettingsCard(title = "Account & Sync") {
+            Text("AniList", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = TsubakyColors.OnSurface)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { appState.startAnilistOAuth() }) {
+                    Text(if (appState.userProfile.isLoggedIn) "Open AniList Login (Reconnect)" else "Open AniList Login")
                 }
                 if (appState.isWaitingForAnilistAuth) {
+                    OutlinedButton(onClick = { appState.cancelAnilistOAuth() }) {
+                        Text("Cancel")
+                    }
+                }
+                if (appState.userProfile.isLoggedIn) {
+                    OutlinedButton(onClick = { appState.logoutAnilist() }) {
+                        Text("Sign out")
+                    }
+                }
+            }
+            if (appState.isWaitingForAnilistAuth) {
+                Text(
+                    text = "Waiting for AniList redirect… If Firefox/browser shows \"The address wasn't understood\", copy the redirected URL (with #access_token=...) and paste it below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TsubakyColors.Primary,
+                )
+            } else {
+                Text(
+                    text = "Paste either the raw AniList access token or the full redirected URL containing #access_token=…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TsubakyColors.OnSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = manualToken,
+                    onValueChange = { manualToken = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text("Paste token or redirected URL (#access_token=…)", fontSize = 13.sp) },
+                )
+                Button(
+                    onClick = {
+                        appState.saveAnilistToken(manualToken)
+                        manualToken = ""
+                    },
+                    enabled = manualToken.isNotBlank() && !appState.isLoading,
+                ) {
+                    Text("Save & Sign In")
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Text("MyAnimeList (PKCE Loopback)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = TsubakyColors.OnSurface)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = malClientId,
+                    onValueChange = { malClientId = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text("MAL Client ID (redirect: http://127.0.0.1:<port>/callback)", fontSize = 13.sp) },
+                )
+                Button(onClick = { appState.startMalOAuth(malClientId) }) {
+                    Text(if (appState.config.malAccessToken != null) "Reconnect MAL" else "Sign in with MAL")
+                }
+                if (appState.config.malAccessToken != null) {
+                    OutlinedButton(onClick = { appState.logoutMal() }) {
+                        Text("Disconnect")
+                    }
+                }
+            }
+
+            SettingsToggleRow(
+                title = "Adult Content (18+)",
+                subtitle = "Include adult-only entries in search and lists",
+                checked = appState.config.adultOnly,
+                onCheckedChange = { appState.setAdultOnly(it) },
+            )
+        }
+
+        // d) Extensions & Repos
+        SettingsCard(title = "Extensions & Repos") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Manage Repositories", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = TsubakyColors.OnSurface)
                     Text(
-                        text = "Waiting for AniList redirect… If Firefox/browser shows \"The address wasn't understood\", copy the redirected URL (with #access_token=...) and paste it below.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TsubakyColors.Primary,
-                    )
-                } else {
-                    Text(
-                        text = "Paste either the raw AniList access token or the full redirected URL containing #access_token=…",
+                        text = "${appState.config.extensionRepos.size} custom repo(s) configured",
                         style = MaterialTheme.typography.bodySmall,
                         color = TsubakyColors.OnSurfaceVariant,
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                OutlinedButton(
+                    onClick = { showReposDialog = true },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, TsubakyColors.Divider),
                 ) {
-                    OutlinedTextField(
-                        value = manualToken,
-                        onValueChange = { manualToken = it },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text("Paste token or redirected URL (#access_token=…)", fontSize = 13.sp) },
-                    )
-                    Button(
-                        onClick = {
-                            appState.saveAnilistToken(manualToken)
-                            manualToken = ""
-                        },
-                        enabled = manualToken.isNotBlank() && !appState.isLoading,
-                    ) {
-                        Text("Save & Sign In")
+                    Text("Manage Repos")
+                }
+            }
+
+            SettingsToggleRow(
+                title = "Skip Extension Icons",
+                subtitle = "Avoid loading remote icons on the extensions screen",
+                checked = appState.config.skipExtensionIcons,
+                onCheckedChange = { appState.setSkipExtensionIcons(it) },
+            )
+        }
+
+        // e) Data & About
+        SettingsCard(title = "Data & About") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Default List Sort", style = MaterialTheme.typography.labelMedium, color = TsubakyColors.OnSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listSorts.forEach { (id, label) ->
+                        val selected = appState.config.listSortOrder.equals(id, ignoreCase = true)
+                        FilterChip(
+                            selected = selected,
+                            onClick = { appState.setListSortOrder(id) },
+                            label = { Text(label, fontSize = 12.sp) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = TsubakyColors.PrimaryContainer,
+                                selectedLabelColor = TsubakyColors.OnPrimaryContainer,
+                                containerColor = TsubakyColors.SurfaceContainerLow,
+                                labelColor = TsubakyColors.OnSurfaceVariant,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = TsubakyColors.Divider,
+                                selectedBorderColor = TsubakyColors.Primary,
+                            ),
+                        )
                     }
                 }
             }
-        }
 
-        // MAL OAuth section
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = TsubakyColors.SurfaceContainer,
-            border = BorderStroke(1.dp, TsubakyColors.Divider),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("MyAnimeList (PKCE Loopback)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = malClientId,
-                        onValueChange = { malClientId = it },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text("MAL Client ID (redirect: http://127.0.0.1:<port>/callback)", fontSize = 13.sp) },
-                    )
-                    Button(onClick = { appState.startMalOAuth(malClientId) }) {
-                        Text(if (appState.config.malAccessToken != null) "Reconnect MAL" else "Sign in with MAL")
-                    }
-                    if (appState.config.malAccessToken != null) {
-                        OutlinedButton(onClick = { appState.logoutMal() }) {
-                            Text("Disconnect")
-                        }
-                    }
-                }
+            SettingsToggleRow(
+                title = "Check Updates on Launch",
+                subtitle = "Notify when a new desktop release is available",
+                checked = appState.config.checkUpdatesOnLaunch,
+                onCheckedChange = { appState.setCheckUpdatesOnLaunch(it) },
+            )
+
+            Spacer(Modifier.height(4.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "About Tsubaky-Media Desktop",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TsubakyColors.OnSurface,
+                )
+                Text(
+                    "Version 1.1.5 · Compose Multiplatform JVM",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TsubakyColors.OnSurfaceVariant,
+                )
+                Text(
+                    "Config: ${DesktopConfigStore.configFile.absolutePath}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TsubakyColors.OnSurfaceVariant,
+                )
             }
         }
+    }
+}
 
-        // App info
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = TsubakyColors.SurfaceContainer,
-            border = BorderStroke(1.dp, TsubakyColors.Divider),
+@Composable
+private fun SettingsCard(
+    title: String? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = TsubakyColors.SurfaceContainer,
+        border = BorderStroke(1.dp, TsubakyColors.Divider),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("About Tsubaky-Media Desktop", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("Version 1.1.5 · Compose Multiplatform JVM", style = MaterialTheme.typography.bodySmall, color = TsubakyColors.OnSurfaceVariant)
+            if (title != null) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TsubakyColors.OnSurface,
+                )
             }
+            content()
         }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = TsubakyColors.OnSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = TsubakyColors.OnSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -2151,17 +6139,31 @@ fun AnimePosterCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    val badgeBg = Color(0xFF14120F).copy(alpha = 0.86f)
+    val badgeBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+    val badgeInk = Color(0xFFF2EBDD)
+
     Card(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .hoverable(interaction)
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = TsubakyColors.SurfaceContainer),
-        border = BorderStroke(1.dp, TsubakyColors.Divider),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isHovered) TsubakyColors.AccentText.copy(alpha = 0.7f) else TsubakyColors.Divider,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.70f),
+                    .aspectRatio(0.70f)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(10.dp)),
             ) {
                 RemoteArtwork(
                     url = media.coverUrl,
@@ -2171,54 +6173,71 @@ fun AnimePosterCard(
 
                 media.averageScore?.let { score ->
                     Surface(
-                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        color = TsubakyColors.TitleBar.copy(alpha = 0.88f),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        color = badgeBg,
+                        border = badgeBorder,
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Icon(Icons.Rounded.Star, contentDescription = null, tint = TsubakyColors.Primary, modifier = Modifier.size(12.dp))
-                            Text("$score%", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TsubakyColors.OnSurface)
+                            Icon(
+                                Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = TsubakyColors.AccentText,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Text(
+                                "$score%",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeInk,
+                            )
                         }
                     }
                 }
 
                 if (media.listStatus != null) {
                     Surface(
-                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        color = TsubakyColors.TitleBar.copy(alpha = 0.88f),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        color = badgeBg,
+                        border = badgeBorder,
                     ) {
                         Text(
                             text = media.progressDisplay(),
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = TsubakyColors.Primary,
+                            color = badgeInk,
                         )
                     }
                 }
             }
 
             Column(
-                modifier = Modifier.padding(10.dp),
+                modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = media.title,
                     style = MaterialTheme.typography.bodyMedium,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TsubakyColors.OnSurface,
+                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = listOfNotNull(media.format, media.seasonYear?.toString()).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
                     color = TsubakyColors.OnSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

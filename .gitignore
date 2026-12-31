@@ -30,6 +30,11 @@ output.json
 !native/libmpv-vulkan/lib/arm64-v8a/libmpv.so
 **/jniLibs/
 
+# Desktop libmpv binaries & archives (downloaded locally, never committed)
+desktop/libs/*.dll
+desktop/libs/*.7z
+desktop/libs/*.zip
+
 
 
 # IntelliJ

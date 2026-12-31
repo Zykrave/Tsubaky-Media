@@ -20,17 +20,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FilterNone
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
@@ -41,21 +42,28 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +74,8 @@ import androidx.compose.ui.window.WindowState
 import theme.ProfileAvatarWithDevRing
 import theme.TsubakyColors
 
+val LocalDesktopWindowState = staticCompositionLocalOf<WindowState?> { null }
+
 @Composable
 fun WindowScope.AppShell(
     windowState: WindowState,
@@ -73,34 +83,39 @@ fun WindowScope.AppShell(
     onClose: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(TsubakyColors.Background),
-    ) {
-        DarkTitleBar(
-            windowState = windowState,
-            appState = appState,
-            onClose = onClose,
-        )
+    val isPlayerRoute = appState.currentRoute is DesktopRoute.Player
+    CompositionLocalProvider(LocalDesktopWindowState provides windowState) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(TsubakyColors.Background),
+        ) {
+            if (!isPlayerRoute) {
+                DarkTitleBar(
+                    windowState = windowState,
+                    appState = appState,
+                    onClose = onClose,
+                )
 
-        if (appState.isLoading) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = TsubakyColors.Primary,
-                trackColor = TsubakyColors.TitleBar,
-            )
-        } else {
-            HorizontalDivider(thickness = 1.dp, color = TsubakyColors.Divider)
-        }
-
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (appState.currentRoute !is DesktopRoute.Login) {
-                LeftIconRail(appState = appState)
-                VerticalDivider(thickness = 1.dp, color = TsubakyColors.Divider)
+                if (appState.isLoading) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.dp),
+                        color = TsubakyColors.Primary,
+                        trackColor = TsubakyColors.TitleBar,
+                    )
+                } else {
+                    HorizontalDivider(thickness = 1.dp, color = TsubakyColors.Divider)
+                }
             }
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                content()
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (appState.currentRoute !is DesktopRoute.Login && !isPlayerRoute) {
+                    LeftIconRail(appState = appState)
+                    VerticalDivider(thickness = 1.dp, color = TsubakyColors.Divider)
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    content()
+                }
             }
         }
     }
@@ -121,7 +136,7 @@ private fun WindowScope.DarkTitleBar(
     WindowDraggableArea(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .height(42.dp),
     ) {
         Row(
             modifier = Modifier
@@ -182,60 +197,106 @@ private fun WindowScope.DarkTitleBar(
             // Draggable spacer left of search pill
             Spacer(Modifier.weight(1f))
 
-            // Center: Search anime pill with Ctrl+K shortcut hint (only clicks inside the pill)
+            // Center: Single global Search bar pill with Ctrl+K shortcut hint
+            val searchFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(appState.searchFocusTrigger) {
+                if (appState.searchFocusTrigger > 0) {
+                    runCatching { searchFocusRequester.requestFocus() }
+                }
+            }
+            val currentQuery = appState.browseFilter.query
+            val placeholderLabel = "Search ${appState.browseFilter.mediaType.label.lowercase()}"
+
             Row(
                 modifier = Modifier
-                    .width(340.dp)
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .width(360.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(TsubakyColors.SurfaceContainer)
-                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(16.dp))
+                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(14.dp))
                     .clickable { appState.triggerSearchFocus() }
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = TsubakyColors.OnSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                        tint = TsubakyColors.OnSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = appState.browseFilter.query.ifBlank { "Search anime" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (appState.browseFilter.query.isBlank()) {
-                            TsubakyColors.OnSurfaceVariant
-                        } else {
-                            TsubakyColors.OnSurface
+                    if (currentQuery.isEmpty()) {
+                        Text(
+                            text = placeholderLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TsubakyColors.OnSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = currentQuery,
+                        onValueChange = { next ->
+                            if (appState.currentRoute !is DesktopRoute.Search) {
+                                appState.navigateTo(DesktopRoute.Search)
+                            }
+                            appState.applyBrowseFilter(appState.browseFilter.copy(query = next))
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = TsubakyColors.OnSurface,
+                            fontSize = 12.5.sp,
+                            fontFamily = MaterialTheme.typography.bodySmall.fontFamily,
+                        ),
+                        cursorBrush = SolidColor(TsubakyColors.Primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester),
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(TsubakyColors.SurfaceContainerHigh)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = "Ctrl K",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TsubakyColors.OnSurfaceVariant,
-                    )
+                if (currentQuery.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                appState.applyBrowseFilter(appState.browseFilter.copy(query = ""))
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear search",
+                            tint = TsubakyColors.OnSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(TsubakyColors.SurfaceContainerHigh)
+                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "Ctrl K",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TsubakyColors.OnSurfaceVariant,
+                        )
+                    }
                 }
             }
 
             // Draggable spacer right of search pill
             Spacer(Modifier.weight(1f))
 
-            // Right: Notification, Settings, Minimize, Maximize/Restore, Close
+            // Right: Notification, Minimize, Maximize/Restore, Close
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     TitleBarIconButton(
@@ -246,7 +307,7 @@ private fun WindowScope.DarkTitleBar(
                             appState.statusBanner = "All caught up — no new alerts."
                         },
                     )
-                    if (appState.unreadNotifications > 0) {
+                    if (appState.config.showNotificationDot && appState.unreadNotifications > 0) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -336,10 +397,10 @@ private fun LeftIconRail(appState: DesktopAppState) {
 
     Column(
         modifier = Modifier
-            .width(78.dp)
+            .width(56.dp)
             .fillMaxHeight()
             .background(TsubakyColors.TitleBar)
-            .padding(vertical = 12.dp),
+            .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Tabs: Anime, Manga, Home, Search, Extensions
@@ -350,7 +411,7 @@ private fun LeftIconRail(appState: DesktopAppState) {
             onClick = { appState.navigateTo(DesktopRoute.AnimeList()) },
         )
         RailNavItem(
-            icon = Icons.Rounded.MenuBook,
+            icon = Icons.AutoMirrored.Rounded.MenuBook,
             label = "Manga",
             selected = route is DesktopRoute.MangaList,
             onClick = { appState.navigateTo(DesktopRoute.MangaList()) },
@@ -376,26 +437,54 @@ private fun LeftIconRail(appState: DesktopAppState) {
 
         Spacer(Modifier.weight(1f))
 
-        // Single Settings entry point: bottom-left Profile avatar with 5200ms dev neon ring
-        val settingsSelected = route is DesktopRoute.Settings
+        // Bottom utility stack: Settings button above Profile avatar (with 5200ms dev neon ring)
+        RailNavItem(
+            icon = Icons.Rounded.Settings,
+            label = "Settings",
+            selected = route is DesktopRoute.Settings,
+            onClick = { appState.navigateTo(DesktopRoute.Settings) },
+        )
+        Spacer(Modifier.height(4.dp))
+
+        val profileSelected = route is DesktopRoute.Profile
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (settingsSelected) TsubakyColors.PrimaryContainer.copy(alpha = 0.6f) else Color.Transparent)
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (profileSelected) TsubakyColors.SurfaceContainer else Color.Transparent)
                 .border(
-                    width = if (settingsSelected) 1.5.dp else 0.dp,
-                    color = if (settingsSelected) TsubakyColors.Primary else Color.Transparent,
-                    shape = RoundedCornerShape(12.dp),
+                    width = 1.dp,
+                    color = if (profileSelected) TsubakyColors.Divider else Color.Transparent,
+                    shape = RoundedCornerShape(10.dp),
                 )
-                .clickable { appState.navigateTo(DesktopRoute.Settings) }
-                .padding(6.dp),
+                .clickable { appState.navigateTo(DesktopRoute.Profile) }
+                .padding(vertical = 5.dp),
             contentAlignment = Alignment.Center,
         ) {
+            if (profileSelected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(2.5.dp)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    TsubakyColors.Primary.copy(alpha = 0.65f),
+                                    TsubakyColors.Primary,
+                                    TsubakyColors.Primary.copy(alpha = 0.65f),
+                                ),
+                            ),
+                        ),
+                )
+            }
             ProfileAvatarWithDevRing(
                 userId = appState.userProfile.id,
                 userName = appState.userProfile.name,
                 avatarUrl = appState.userProfile.avatarUrl,
-                size = 38.dp,
+                size = 30.dp,
             )
         }
     }
@@ -408,30 +497,70 @@ private fun RailNavItem(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    Column(
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) TsubakyColors.PrimaryContainer.copy(alpha = 0.6f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .hoverable(interaction)
+            .background(
+                when {
+                    selected -> TsubakyColors.SurfaceContainer
+                    isHovered -> TsubakyColors.SurfaceContainerHigh.copy(alpha = 0.5f)
+                    else -> Color.Transparent
+                },
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) TsubakyColors.Divider else Color.Transparent,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .clickable(onClick = onClick),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (selected) TsubakyColors.Primary else TsubakyColors.OnSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            text = label,
-            fontSize = 10.sp,
-            maxLines = 1,
-            softWrap = false,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) TsubakyColors.Primary else TsubakyColors.OnSurfaceVariant,
-        )
+        if (selected) {
+            // Cream Ink notch plate: slim accent brush stroke on the left edge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(vertical = 8.dp)
+                    .width(2.5.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                TsubakyColors.Primary.copy(alpha = 0.65f),
+                                TsubakyColors.Primary,
+                                TsubakyColors.Primary.copy(alpha = 0.65f),
+                            ),
+                        ),
+                    ),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                softWrap = false,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) TsubakyColors.OnSurface else TsubakyColors.OnSurfaceVariant,
+            )
+        }
     }
 }

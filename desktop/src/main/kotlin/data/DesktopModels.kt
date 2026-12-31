@@ -31,6 +31,13 @@ enum class SortOption(val apiValue: String, val label: String) {
     UPDATED_AT_DESC("UPDATED_AT_DESC", "Recently Updated"),
 }
 
+data class EpisodePreview(
+    val number: Int,
+    val title: String? = null,
+    val thumbnailUrl: String? = null,
+    val url: String? = null,
+)
+
 data class AnimeMedia(
     val id: Int,
     val mediaType: MediaType = MediaType.ANIME,
@@ -42,6 +49,7 @@ data class AnimeMedia(
     val seasonYear: Int? = null,
     val season: String? = null,
     val episodes: Int? = null,
+    val nextAiringEpisode: Int? = null,
     val status: String = "RELEASING",
     val averageScore: Int? = null,
     val genres: List<String> = emptyList(),
@@ -51,6 +59,7 @@ data class AnimeMedia(
     val progress: Int = 0,
     val userScore: Int = 0,
     val seasonOffset: Int = 0,
+    val streamingEpisodes: List<EpisodePreview> = emptyList(),
 ) {
     fun progressDisplay(): String {
         val total = episodes?.toString() ?: "?"
@@ -69,18 +78,37 @@ data class EpisodeItem(
     val number: Int,
     val seasonalNumber: Int,
     val title: String,
+    val thumbnailUrl: String? = null,
     val durationMinutes: Int = 24,
     val watched: Boolean = false,
     val isCurrent: Boolean = false,
     val progressFraction: Float = 0f,
 )
 
+data class ProfileFavoriteItem(
+    val id: Int,
+    val title: String,
+    val imageUrl: String? = null,
+)
+
 data class UserProfile(
     val id: Int? = null,
     val name: String = "Guest",
     val avatarUrl: String? = null,
+    val bannerUrl: String? = null,
+    val about: String? = null,
     val episodesWatched: Int = 0,
     val animeCount: Int = 0,
+    val minutesWatched: Int = 0,
+    val animeMeanScore: Double = 0.0,
+    val mangaCount: Int = 0,
+    val chaptersRead: Int = 0,
+    val volumesRead: Int = 0,
+    val mangaMeanScore: Double = 0.0,
+    val favoriteAnime: List<ProfileFavoriteItem> = emptyList(),
+    val favoriteManga: List<ProfileFavoriteItem> = emptyList(),
+    val favoriteCharacters: List<ProfileFavoriteItem> = emptyList(),
+    val favoriteStaff: List<ProfileFavoriteItem> = emptyList(),
     val isLoggedIn: Boolean = false,
 )
 
@@ -116,6 +144,26 @@ data class DesktopConfig(
     val showBuiltInRepos: Boolean = false,
     val enabledBuiltInRepoIds: List<String> = emptyList(),
     val enabledExtensionPkgs: List<String> = emptyList(),
+    val themeMode: String = "DARK",
+    val accentPreset: String = "INDIGO",
+    val defaultStartTab: String = "HOME",
+    val hideSpoilerTags: Boolean = true,
+    val adultOnly: Boolean = false,
+    val skipExtensionIcons: Boolean = false,
+    val showNotificationDot: Boolean = true,
+    val checkUpdatesOnLaunch: Boolean = true,
+    val listSortOrder: String = "score",
+    val episodesViewMode: String = "GRID",
+    val episodesOldestFirst: Boolean = true,
+    val mediaListDefaultStatus: String = "CURRENT",
+    val searchMediaType: String = "ANIME",
+    val searchSortOption: String = "TRENDING_DESC",
+    val homeTopTrendingFormat: String = "All",
+    val extensionsCategory: String = "Anime",
+    val extensionsLangFilter: String = "All",
+    val selectedAnimeExtensionPkg: String? = null,
+    val playerSettings: DesktopPlayerSettings = DesktopPlayerSettings(),
+    val episodeResumePositions: Map<String, Long> = emptyMap(),
 ) {
     val hasSavedSession: Boolean
         get() = !anilistToken.isNullOrBlank() || !malAccessToken.isNullOrBlank()

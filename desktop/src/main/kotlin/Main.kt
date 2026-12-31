@@ -1,4 +1,3 @@
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -13,7 +12,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import org.jetbrains.skia.Image as SkiaImage
-import theme.TsubakyDarkColorScheme
+import theme.TsubakyTheme
 import ui.AppShell
 import ui.DesktopAppState
 import ui.DesktopScreenHost
@@ -48,7 +47,10 @@ fun main() = application {
             }
         },
     ) {
-        MaterialTheme(colorScheme = TsubakyDarkColorScheme) {
+        TsubakyTheme(
+            themeMode = appState.config.themeMode,
+            accentPreset = appState.config.accentPreset,
+        ) {
             AppShell(
                 windowState = windowState,
                 appState = appState,

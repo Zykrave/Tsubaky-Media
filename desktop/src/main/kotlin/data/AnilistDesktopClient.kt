@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -46,11 +47,13 @@ object AnilistDesktopClient {
         season
         episodes
         chapters
+        nextAiringEpisode { episode }
         status
         averageScore
         genres
         description(asHtml: false)
         studios(isMain: true) { nodes { name } }
+        streamingEpisodes { title thumbnail url site }
         mediaListEntry { status progress score }
     """
 
@@ -69,7 +72,42 @@ object AnilistDesktopClient {
                 id
                 name
                 avatar { large }
-                statistics { anime { count episodesWatched } }
+                bannerImage
+                about(asHtml: false)
+                statistics {
+                  anime { count episodesWatched minutesWatched meanScore }
+                  manga { count chaptersRead volumesRead meanScore }
+                }
+                favourites {
+                  anime(perPage: 10) {
+                    nodes {
+                      id
+                      title { userPreferred romaji english }
+                      coverImage { large }
+                    }
+                  }
+                  manga(perPage: 10) {
+                    nodes {
+                      id
+                      title { userPreferred romaji english }
+                      coverImage { large }
+                    }
+                  }
+                  characters(perPage: 10) {
+                    nodes {
+                      id
+                      name { full }
+                      image { large }
+                    }
+                  }
+                  staff(perPage: 10) {
+                    nodes {
+                      id
+                      name { full }
+                      image { large }
+                    }
+                  }
+                }
               }
             }
         """.trimIndent()
@@ -106,14 +144,56 @@ object AnilistDesktopClient {
                     System.err.println("[AnilistDesktopClient] $msg")
                     return@withContext ViewerResult.Error(msg)
                 }
-                val stats = viewer["statistics"]?.jsonObject?.get("anime")?.jsonObject
+                val statistics = viewer["statistics"]?.jsonObject
+                val animeStats = statistics?.get("anime")?.jsonObject
+                val mangaStats = statistics?.get("manga")?.jsonObject
+                val favourites = viewer["favourites"]?.jsonObject
+
+                fun parseMediaFavorites(key: String): List<ProfileFavoriteItem> {
+                    val nodes = favourites?.get(key)?.jsonObject?.get("nodes")?.jsonArray ?: return emptyList()
+                    return nodes.mapNotNull { el ->
+                        val obj = el as? JsonObject ?: return@mapNotNull null
+                        val id = obj["id"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                        val titleObj = obj["title"]?.jsonObject
+                        val title = titleObj?.get("userPreferred")?.strOrNull()
+                            ?: titleObj?.get("english")?.strOrNull()
+                            ?: titleObj?.get("romaji")?.strOrNull()
+                            ?: return@mapNotNull null
+                        val imageUrl = obj["coverImage"]?.jsonObject?.get("large")?.strOrNull()
+                        ProfileFavoriteItem(id = id, title = title, imageUrl = imageUrl)
+                    }
+                }
+
+                fun parsePeopleFavorites(key: String): List<ProfileFavoriteItem> {
+                    val nodes = favourites?.get(key)?.jsonObject?.get("nodes")?.jsonArray ?: return emptyList()
+                    return nodes.mapNotNull { el ->
+                        val obj = el as? JsonObject ?: return@mapNotNull null
+                        val id = obj["id"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                        val name = obj["name"]?.jsonObject?.get("full")?.strOrNull() ?: return@mapNotNull null
+                        val imageUrl = obj["image"]?.jsonObject?.get("large")?.strOrNull()
+                        ProfileFavoriteItem(id = id, title = name, imageUrl = imageUrl)
+                    }
+                }
+
                 ViewerResult.Success(
                     UserProfile(
                         id = viewer["id"]?.jsonPrimitive?.intOrNull,
                         name = viewer["name"]?.jsonPrimitive?.contentOrNull ?: "AniList User",
-                        avatarUrl = viewer["avatar"]?.jsonObject?.get("large")?.jsonPrimitive?.contentOrNull,
-                        episodesWatched = stats?.get("episodesWatched")?.jsonPrimitive?.intOrNull ?: 0,
-                        animeCount = stats?.get("count")?.jsonPrimitive?.intOrNull ?: 0,
+                        avatarUrl = viewer["avatar"]?.jsonObject?.get("large")?.strOrNull(),
+                        bannerUrl = viewer["bannerImage"]?.strOrNull(),
+                        about = viewer["about"]?.strOrNull(),
+                        episodesWatched = animeStats?.get("episodesWatched")?.jsonPrimitive?.intOrNull ?: 0,
+                        animeCount = animeStats?.get("count")?.jsonPrimitive?.intOrNull ?: 0,
+                        minutesWatched = animeStats?.get("minutesWatched")?.jsonPrimitive?.intOrNull ?: 0,
+                        animeMeanScore = animeStats?.get("meanScore")?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        mangaCount = mangaStats?.get("count")?.jsonPrimitive?.intOrNull ?: 0,
+                        chaptersRead = mangaStats?.get("chaptersRead")?.jsonPrimitive?.intOrNull ?: 0,
+                        volumesRead = mangaStats?.get("volumesRead")?.jsonPrimitive?.intOrNull ?: 0,
+                        mangaMeanScore = mangaStats?.get("meanScore")?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        favoriteAnime = parseMediaFavorites("anime"),
+                        favoriteManga = parseMediaFavorites("manga"),
+                        favoriteCharacters = parsePeopleFavorites("characters"),
+                        favoriteStaff = parsePeopleFavorites("staff"),
                         isLoggedIn = true,
                     ),
                 )
@@ -332,6 +412,27 @@ object AnilistDesktopClient {
         } else {
             obj["episodes"]?.jsonPrimitive?.intOrNull
         }
+        val nextAiringEpisode = (obj["nextAiringEpisode"] as? JsonObject)
+            ?.get("episode")?.jsonPrimitive?.intOrNull
+
+        val streamingEpisodes = obj["streamingEpisodes"]?.jsonArray?.mapIndexedNotNull { idx, elem ->
+            val se = elem as? JsonObject ?: return@mapIndexedNotNull null
+            val rawTitle = se["title"]?.strOrNull()?.trim()
+            val numMatch = rawTitle?.let {
+                Regex("""(?:Episode|Ep\.?)\s*(\d+)""", RegexOption.IGNORE_CASE).find(it)
+            }
+            val parsedNum = numMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: (idx + 1)
+            val cleanedTitle = rawTitle
+                ?.replace(Regex("""^(?:Episode|Ep\.?)\s*\d+\s*[-–—:]\s*""", RegexOption.IGNORE_CASE), "")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            EpisodePreview(
+                number = parsedNum,
+                title = cleanedTitle ?: rawTitle?.takeIf { it.isNotEmpty() },
+                thumbnailUrl = se["thumbnail"]?.strOrNull(),
+                url = se["url"]?.strOrNull(),
+            )
+        }.orEmpty().sortedBy { it.number }
 
         return AnimeMedia(
             id = id,
@@ -344,6 +445,7 @@ object AnilistDesktopClient {
             seasonYear = obj["seasonYear"]?.jsonPrimitive?.intOrNull,
             season = obj["season"]?.strOrNull(),
             episodes = count,
+            nextAiringEpisode = nextAiringEpisode,
             status = obj["status"]?.strOrNull() ?: "FINISHED",
             averageScore = obj["averageScore"]?.jsonPrimitive?.intOrNull,
             genres = genres,
@@ -352,6 +454,7 @@ object AnilistDesktopClient {
             listStatus = entryStatus,
             progress = progress,
             userScore = userScore,
+            streamingEpisodes = streamingEpisodes,
         )
     }
 

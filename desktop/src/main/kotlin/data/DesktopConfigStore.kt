@@ -1,5 +1,6 @@
 package data
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -7,6 +8,51 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Instant
+
+@Serializable
+data class DesktopPlayerSettings(
+    // Playback
+    val defaultSpeed: Float = 1.0f,
+    val seekTimeSec: Int = 10,
+    val skipTimeSec: Int = 85,
+    val watchPercentage: Float = 0.8f,
+    val autoPlayNext: Boolean = true,
+    val autoSkipOpEd: Boolean = false,
+    val autoSkipRecap: Boolean = false,
+    val autoSkipFiller: Boolean = false,
+    val resizeMode: String = "FIT",
+    val hardwareDecode: Boolean = true,
+    val preferDub: Boolean = false,
+    // Audio & Sync
+    val volume: Int = 100,
+    val volumeBoostCap: Int = 130,
+    val audioNightMode: Boolean = false,
+    val audioDelayMs: Int = 0,
+    val subtitleDelayMs: Int = 0,
+    val subtitleSpeed: Float = 1.0f,
+    // Video Pipeline
+    val colorPreset: String = "Default",
+    val brightness: Int = 0,
+    val contrast: Int = 0,
+    val saturation: Int = 0,
+    val gamma: Int = 0,
+    val hue: Int = 0,
+    val sharpen: Float = 0f,
+    val debandMode: String = "None",
+    // Subtitles
+    val subFontSize: Int = 44,
+    val subBottomMargin: Float = 1.0f,
+    val subScale: Float = 1.0f,
+    val subStylingMode: String = "AUTO_BY_SOURCE",
+    val subOutlineStroke: Float = 8f,
+    val subColorHex: String = "#FFFFFF",
+    val subFontName: String = "Manrope",
+    val customStreamUseSource: Boolean = false,
+    val customLocalUseSource: Boolean = true,
+    // Network & Privacy
+    val bufferLevel: Int = 0,
+    val incognitoMode: Boolean = false,
+)
 
 object DesktopConfigStore {
     private val json = Json {

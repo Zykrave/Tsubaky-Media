@@ -58,6 +58,7 @@ fun RemoteArtwork(
     title: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
     showInitialOnEmpty: Boolean = true,
 ) {
     val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = url) {
@@ -70,6 +71,7 @@ fun RemoteArtwork(
             contentDescription = title,
             modifier = modifier,
             contentScale = contentScale,
+            alignment = alignment,
         )
     } else {
         val hash = title.hashCode()
