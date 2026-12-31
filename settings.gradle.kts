@@ -27,3 +27,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Tsubaky"
 include(":app")
+include(":desktop")

@@ -23,6 +23,7 @@ lottie = "6.7.1"
 # JVM screenshot tests (Robolectric + Roborazzi)
 robolectric = "4.17"
 roborazzi = "1.81.0"
+compose-multiplatform = "1.13.0"
 
 
 [libraries]
@@ -163,6 +164,9 @@ android = { id = "com.android.application", version.ref = "agp" }
 serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
 
 google = { id = "com.google.gms.google-services", version = "4.4.1" }
 crashlytics = { id = "com.google.firebase.crashlytics", version = "3.0.8" }
