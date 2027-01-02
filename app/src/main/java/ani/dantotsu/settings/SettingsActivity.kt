@@ -1,6 +1,8 @@
 package ani.dantotsu.settings
 
+import android.content.Intent
 import android.graphics.drawable.Animatable
+import androidx.core.net.toUri
 import android.os.Build.BRAND
 import android.os.Build.DEVICE
 import android.os.Build.SUPPORTED_ABIS
@@ -249,30 +251,49 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
             // Main scope: cancelled with the activity, and show() never runs after it stopped.
             val recreated = savedInstanceState != null
             if (!isDeveloper) {
-                lifecycleScope.launch {
-                    delay(2000)
-                    if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@launch
-                    run {
-                        val now = System.currentTimeMillis()
-                        val last = PrefManager.getVal<Long>(PrefName.DonatePromptShownAt)
-                        if (DonatePrompt.shouldShow(now, last, Random.nextInt(0, 100), recreated)) {
-                            PrefManager.setVal(PrefName.DonatePromptShownAt, now)
-                            CustomBottomDialog.newInstance().apply {
-                                title = this@SettingsActivity.getString(R.string.enjoying_app)
-                                addView(TextView(this@SettingsActivity).apply {
-                                    text = context.getString(R.string.consider_donating)
-                                })
+                val coldStarts = PrefManager.getVal<Int>(PrefName.AppColdStartCount)
+                val lastShownAtColdStart = PrefManager.getVal<Int>(PrefName.PcVersionPromptLastColdStart)
+                if (PcVersionPrompt.shouldShow(coldStarts, lastShownAtColdStart, isDeveloper, recreated)) {
+                    PcVersionPrompt.markShown(coldStarts)
+                    customAlertDialog().apply {
+                        setTitle(getString(R.string.pc_version_popup_title))
+                        setMessage(getString(R.string.pc_version_popup_message))
+                        setNegButton(getString(R.string.pc_version_popup_later)) {}
+                        setPosButton(getString(R.string.pc_version_popup_download)) {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, PcVersionPrompt.RELEASES_URL.toUri()))
+                            } catch (_: Exception) {
+                                openLinkInBrowser(PcVersionPrompt.RELEASES_URL)
+                            }
+                        }
+                        show()
+                    }
+                } else {
+                    lifecycleScope.launch {
+                        delay(2000)
+                        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@launch
+                        run {
+                            val now = System.currentTimeMillis()
+                            val last = PrefManager.getVal<Long>(PrefName.DonatePromptShownAt)
+                            if (DonatePrompt.shouldShow(now, last, Random.nextInt(0, 100), recreated)) {
+                                PrefManager.setVal(PrefName.DonatePromptShownAt, now)
+                                CustomBottomDialog.newInstance().apply {
+                                    title = this@SettingsActivity.getString(R.string.enjoying_app)
+                                    addView(TextView(this@SettingsActivity).apply {
+                                        text = context.getString(R.string.consider_donating)
+                                    })
 
-                                setNegativeButton(this@SettingsActivity.getString(R.string.no_moners)) {
-                                    snackString(R.string.you_be_rich)
-                                    dismiss()
-                                }
+                                    setNegativeButton(this@SettingsActivity.getString(R.string.no_moners)) {
+                                        snackString(R.string.you_be_rich)
+                                        dismiss()
+                                    }
 
-                                setPositiveButton(this@SettingsActivity.getString(R.string.donate)) {
-                                    settingBuyMeCoffee.performClick()
-                                    dismiss()
+                                    setPositiveButton(this@SettingsActivity.getString(R.string.donate)) {
+                                        settingBuyMeCoffee.performClick()
+                                        dismiss()
+                                    }
+                                    show(supportFragmentManager, "dialog")
                                 }
-                                show(supportFragmentManager, "dialog")
                             }
                         }
                     }

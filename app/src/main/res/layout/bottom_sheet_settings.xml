@@ -60,6 +60,7 @@
                         android:layout_height="44dp"
                         android:contentDescription="@string/username"
                         android:scaleType="center"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.App.Circle"
                         app:srcCompat="@drawable/ic_round_person_24"
                         tools:ignore="ImageContrastCheck" />
                 </com.google.android.material.card.MaterialCardView>

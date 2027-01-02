@@ -310,6 +310,8 @@ enum class PrefName(val data: Pref) {
     DonatePromptShownAt(Pref(Location.Irrelevant, Long::class, 0L)),
     FeedbackColdStartCount(Pref(Location.Irrelevant, Int::class, 0)),
     FeedbackPromptHandled(Pref(Location.Irrelevant, Boolean::class, false)),
+    AppColdStartCount(Pref(Location.Irrelevant, Int::class, 0)),
+    PcVersionPromptLastColdStart(Pref(Location.Irrelevant, Int::class, 0)),
     LogToFile(Pref(Location.Irrelevant, Boolean::class, false)),
     RecentGlobalNotification(Pref(Location.Irrelevant, Int::class, 0)),
     CommentNotificationStore(Pref(Location.Irrelevant, List::class, listOf<CommentStore>())),

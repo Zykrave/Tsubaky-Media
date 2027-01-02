@@ -73,6 +73,7 @@ class App : Application() {
         }
         ani.dantotsu.connections.discord.DiscordLegacyCleanup.cleanOnce(this)
         ani.dantotsu.settings.FeedbackHelper.recordColdStart()
+        ani.dantotsu.settings.PcVersionPrompt.recordColdStart()
 
         val crashlytics =
             ani.dantotsu.connections.crashlytics.CrashlyticsFactory.createCrashlytics()

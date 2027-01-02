@@ -2425,4 +2425,8 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="reset_login_browser">Reset login browser</string>
     <string name="reset_login_browser_desc">Ask which browser to use next time you log in</string>
     <string name="login_browser_cleared">Remembered login browser cleared</string>
+    <string name="pc_version_popup_title">PC Version Available</string>
+    <string name="pc_version_popup_message">Tsubaky Media is now available for Windows PC.</string>
+    <string name="pc_version_popup_later">Later</string>
+    <string name="pc_version_popup_download">Download</string>
 </resources>

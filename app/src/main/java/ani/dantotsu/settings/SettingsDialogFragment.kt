@@ -21,6 +21,7 @@ import ani.dantotsu.BottomSheetDialogFragment
 import ani.dantotsu.MainActivity
 import ani.dantotsu.R
 import ani.dantotsu.connections.anilist.Anilist
+import ani.dantotsu.connections.anilist.SpecialUsers
 import ani.dantotsu.connections.mal.MAL
 import ani.dantotsu.databinding.BottomSheetSettingsBinding
 import ani.dantotsu.download.anime.OfflineAnimeFragment
@@ -34,7 +35,9 @@ import ani.dantotsu.incognitoNotification
 import ani.dantotsu.loadImage
 import ani.dantotsu.offline.LocalFragment
 import ani.dantotsu.openLinkInCustomTab
+import ani.dantotsu.others.GradientRingDrawable
 import ani.dantotsu.others.SpringInterpolator
+import ani.dantotsu.others.animatorsEnabled
 import ani.dantotsu.profile.ProfileActivity
 import ani.dantotsu.profile.activity.FeedActivity
 import ani.dantotsu.profile.notification.NotificationActivity
@@ -59,6 +62,9 @@ class SettingsDialogFragment : BottomSheetDialogFragment() {
     private var shownOffline = false
     private var leaving = false
     private val tileAnimators = HashMap<View, ValueAnimator>()
+    private var avatarRingDrawable: GradientRingDrawable? = null
+    private var hasAvatarPhoto = false
+    private var currentRescue = false
 
     private class ModeTile(
         val card: MaterialCardView,
@@ -248,13 +254,77 @@ class SettingsDialogFragment : BottomSheetDialogFragment() {
         binding.settingsLogout.isVisible = signedIn
         binding.settingsUsername.text = if (rescue) MAL.username ?: "MAL User" else Anilist.username
         val avatar = (if (rescue) MAL.avatar else Anilist.avatar).takeIf { signedIn }
-        if (avatar.isNullOrEmpty()) {
+        currentRescue = rescue
+        hasAvatarPhoto = !avatar.isNullOrEmpty()
+        if (!hasAvatarPhoto) {
             binding.settingsUserAvatar.scaleType = android.widget.ImageView.ScaleType.CENTER
             binding.settingsUserAvatar.setImageResource(R.drawable.ic_round_person_24)
         } else {
             binding.settingsUserAvatar.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             binding.settingsUserAvatar.loadImage(avatar)
         }
+        applyAvatarAppearance()
+    }
+
+    private fun isDevRingEnabled(): Boolean {
+        if (currentRescue) return false
+        val userId = Anilist.userid
+            ?: PrefManager.getNullableVal<String>(PrefName.AnilistUserId, null)?.toIntOrNull()
+        return SpecialUsers.isDeveloper(userId)
+    }
+
+    private fun applyAvatarAppearance() {
+        val avatarView = _binding?.settingsUserAvatar ?: return
+        if (hasAvatarPhoto && isDevRingEnabled()) {
+            val d = resources.displayMetrics.density
+            val pad = kotlin.math.ceil(2f * d).toInt()
+            avatarView.setPadding(pad, pad, pad, pad)
+            avatarView.strokeWidth = 0f
+            avatarView.background = null
+            val ring = avatarRingDrawable ?: GradientRingDrawable(1.5f * d).also {
+                avatarRingDrawable = it
+            }
+            avatarView.foreground = ring
+            updateAvatarRingAnimation()
+        } else {
+            avatarRingDrawable?.stop()
+            avatarView.foreground = null
+            avatarView.background = null
+            if (avatarView.layerType != View.LAYER_TYPE_NONE) {
+                avatarView.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+            avatarView.setPadding(0, 0, 0, 0)
+            avatarView.strokeWidth = 0f
+        }
+    }
+
+    private fun updateAvatarRingAnimation() {
+        val avatarView = _binding?.settingsUserAvatar ?: return
+        val ring = avatarRingDrawable
+        val active = ring != null && hasAvatarPhoto && isDevRingEnabled() && isResumed
+        if (active) {
+            val animate = animatorsEnabled(requireContext())
+            val targetLayer = if (animate) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+            if (avatarView.layerType != targetLayer) {
+                avatarView.setLayerType(targetLayer, null)
+            }
+            ring.start(animate = animate)
+        } else {
+            ring?.stop()
+            if (avatarView.layerType != View.LAYER_TYPE_NONE) {
+                avatarView.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateAvatarRingAnimation()
+    }
+
+    override fun onPause() {
+        avatarRingDrawable?.stop()
+        super.onPause()
     }
 
     private fun open(intent: Intent) {
@@ -351,6 +421,8 @@ class SettingsDialogFragment : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        avatarRingDrawable?.stop()
+        avatarRingDrawable = null
         tileAnimators.values.forEach { it.cancel() }
         tileAnimators.clear()
         super.onDestroyView()
