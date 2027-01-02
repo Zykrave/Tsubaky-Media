@@ -25,6 +25,15 @@ dependencies {
     implementation("org.jsoup:jsoup:1.18.3")
 }
 
+val stagedAppResourcesDir = layout.buildDirectory.dir("app-resources")
+
+val stageWindowsNativeLibs by tasks.registering(Sync::class) {
+    from(layout.projectDirectory.dir("libs")) {
+        include("*.dll")
+    }
+    into(stagedAppResourcesDir.map { it.dir("windows/libs") })
+}
+
 compose.desktop {
     application {
         mainClass = "MainKt"
@@ -34,6 +43,7 @@ compose.desktop {
             packageName = "Tsubaky-Media"
             packageVersion = "1.1.6"
             modules("java.instrument", "java.net.http", "jdk.httpserver", "jdk.unsupported")
+            appResourcesRootDir.set(stagedAppResourcesDir)
 
             windows {
                 iconFile.set(project.file("src/main/resources/icon.ico"))
@@ -45,4 +55,8 @@ compose.desktop {
             }
         }
     }
+}
+
+tasks.matching { it.name == "prepareAppResources" }.configureEach {
+    dependsOn(stageWindowsNativeLibs)
 }

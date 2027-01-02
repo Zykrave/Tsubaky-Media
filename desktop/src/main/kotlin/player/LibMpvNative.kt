@@ -56,10 +56,33 @@ object LibMpvLoader {
         }
 
         val searched = mutableListOf<String>()
+        val resourcesDirProp = System.getProperty("compose.application.resources.dir")?.takeIf { it.isNotBlank() }
+        val exeDir = runCatching {
+            val appPath = System.getProperty("jpackage.app-path")?.takeIf { it.isNotBlank() }
+                ?: ProcessHandle.current().info().command().orElse(null)
+            appPath?.let { File(it).parentFile }
+        }.getOrNull()
+
         val candidateDirs = buildList {
-            val userDir = File(System.getProperty("user.dir").orEmpty())
-            add(File(userDir, "desktop/libs"))
-            add(File(userDir, "libs"))
+            // 1. Compose Desktop bundled resources dir (<installDir>\app\resources)
+            if (resourcesDirProp != null) {
+                val resDir = File(resourcesDirProp)
+                add(File(resDir, "libs"))
+                add(resDir)
+            }
+            // 2. Executable directory (<exeDir>\libs, <exeDir>\app\libs, <exeDir>\app\resources\libs)
+            if (exeDir != null) {
+                add(File(exeDir, "libs"))
+                add(File(exeDir, "app/libs"))
+                add(File(exeDir, "app/resources/libs"))
+            }
+            // 3. Dev working directory & user config fallbacks
+            val userDirProp = System.getProperty("user.dir")?.takeIf { it.isNotBlank() }
+            if (userDirProp != null) {
+                val userDir = File(userDirProp)
+                add(File(userDir, "desktop/libs"))
+                add(File(userDir, "libs"))
+            }
             add(File(DesktopConfigStore.configDir, "libs"))
         }.distinctBy { dir -> runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath } }
 
@@ -96,7 +119,11 @@ object LibMpvLoader {
             }
         }
 
-        val dropFolder = File(System.getProperty("user.dir").orEmpty(), "desktop/libs").absolutePath
+        val dropFolder = when {
+            resourcesDirProp != null -> File(resourcesDirProp, "libs").absolutePath
+            exeDir != null -> File(exeDir, "libs").absolutePath
+            else -> File(DesktopConfigStore.configDir, "libs").absolutePath
+        }
         val result = LibMpvLoadResult.Missing(
             searchedLocations = searched,
             message = "libmpv (mpv-2.dll / libmpv-2.dll) was not found. " +
