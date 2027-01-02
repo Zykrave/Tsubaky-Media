@@ -33,6 +33,7 @@ compose.desktop {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Tsubaky-Media"
             packageVersion = "1.1.6"
+            modules("java.instrument", "java.net.http", "jdk.httpserver", "jdk.unsupported")
 
             windows {
                 iconFile.set(project.file("src/main/resources/icon.ico"))
