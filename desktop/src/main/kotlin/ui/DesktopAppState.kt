@@ -10,6 +10,7 @@ import data.AnilistDesktopClient
 import data.AnimeMedia
 import data.BrowseFilterState
 import data.BuiltInExtensionRepos
+import data.DesktopConfig
 import data.DesktopConfigStore
 import data.DesktopExtensionEntry
 import data.DesktopOAuth
@@ -56,8 +57,11 @@ sealed class DesktopRoute {
     ) : DesktopRoute()
 }
 
-class DesktopAppState(private val scope: CoroutineScope) {
-    var config by mutableStateOf(DesktopConfigStore.load())
+class DesktopAppState(
+    private val scope: CoroutineScope,
+    initialConfig: DesktopConfig = DesktopConfigStore.load(),
+) {
+    var config by mutableStateOf(initialConfig)
         private set
 
     private val backStack = mutableStateListOf<DesktopRoute>(

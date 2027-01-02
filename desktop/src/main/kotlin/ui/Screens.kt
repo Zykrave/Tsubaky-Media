@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -359,13 +360,23 @@ private fun QuickEditMediaPopup(
                 popupContentSize: IntSize,
             ): IntOffset {
                 val margin = 8
-                val rawX = anchorBounds.left + anchorOffset.x
-                val rawY = anchorBounds.top + anchorOffset.y
+                val anchorX = anchorBounds.left + anchorOffset.x
+                val anchorY = anchorBounds.top + anchorOffset.y
                 val maxX = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
                 val maxY = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
+                val preferredX = if (anchorX + popupContentSize.width <= windowSize.width - margin) {
+                    anchorX
+                } else {
+                    anchorX - popupContentSize.width
+                }
+                val preferredY = if (anchorY + popupContentSize.height <= windowSize.height - margin) {
+                    anchorY
+                } else {
+                    anchorY - popupContentSize.height
+                }
                 return IntOffset(
-                    x = rawX.coerceIn(margin, maxX),
-                    y = rawY.coerceIn(margin, maxY),
+                    x = preferredX.coerceIn(margin, maxX),
+                    y = preferredY.coerceIn(margin, maxY),
                 )
             }
         }
@@ -381,89 +392,87 @@ private fun QuickEditMediaPopup(
         ),
     ) {
         Surface(
-            modifier = Modifier.width(296.dp).desktopPopIn(),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.width(230.dp).desktopPopIn(),
+            shape = RoundedCornerShape(10.dp),
             color = TsubakyColors.SurfaceContainer,
             border = BorderStroke(1.dp, TsubakyColors.Divider),
             shadowElevation = 12.dp,
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // Header: Thumbnail + title
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 40.dp, height = 56.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp)),
-                    ) {
-                        RemoteArtwork(
-                            url = media.coverUrl,
-                            title = media.displayTitle(LocalEnglishOnlyTitles.current),
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = media.displayTitle(LocalEnglishOnlyTitles.current),
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TsubakyColors.OnSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val metaText = listOfNotNull(
-                            resolvedMedia.format,
-                            resolvedMedia.seasonYear?.toString(),
-                            if (resolvedMedia.listStatus == null && selectedKey == null) "Not in list" else null,
-                        ).joinToString(" · ")
-                        Text(
-                            text = metaText,
-                            fontSize = 10.5.sp,
-                            color = TsubakyColors.OnSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(26.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = TsubakyColors.OnSurfaceVariant, modifier = Modifier.size(16.dp))
-                    }
+                // Compact metadata header (replaces repeated thumbnail + title + close button)
+                val metaParts = buildList {
+                    resolvedMedia.format?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    resolvedMedia.seasonYear?.let { add(it.toString()) }
+                    val unitCount = resolvedMedia.episodes?.let { if (isManga) "$it ch" else "$it ep" }
+                    if (unitCount != null) add(unitCount)
+                    resolvedMedia.averageScore?.let { add("★ $it%") }
+                    if (resolvedMedia.listStatus == null && selectedKey == null) add("Not in list")
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString(" · "),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TsubakyColors.OnSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
+                    )
                 }
 
-                // Status chips
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                // Vertical top-down status list with checkmark highlight
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     statusChoices.forEach { (key, pair) ->
                         val label = pair.first
                         val selected = selectedKey == key
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainerLow)
-                                .border(1.dp, if (selected) TsubakyColors.Primary else TsubakyColors.Divider, RoundedCornerShape(999.dp))
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(
+                                    if (selected) {
+                                        TsubakyColors.PrimaryContainer.copy(alpha = 0.92f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) TsubakyColors.Primary.copy(alpha = 0.85f) else Color.Transparent,
+                                    shape = RoundedCornerShape(7.dp),
+                                )
                                 .clickable { selectedKey = key }
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
                                 text = label,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
                             )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = TsubakyColors.AccentText,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                     }
                 }
 
                 // Progress + Score row
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -580,15 +589,15 @@ private fun QuickEditMediaPopup(
                         },
                         enabled = resolvedMedia.listStatus != null,
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(7.dp))
                             .background(if (resolvedMedia.listStatus != null) Color(0xFF3A1E20) else TsubakyColors.SurfaceContainerLow),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "Delete from list",
                             tint = if (resolvedMedia.listStatus != null) Color(0xFFFF7A7A) else TsubakyColors.OnSurfaceVariant.copy(alpha = 0.45f),
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                     Button(
@@ -604,9 +613,9 @@ private fun QuickEditMediaPopup(
                             onDismiss()
                         },
                         enabled = selectedKey != null,
-                        modifier = Modifier.height(30.dp),
+                        modifier = Modifier.height(28.dp),
                         shape = RoundedCornerShape(999.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = TsubakyColors.Primary,
                             contentColor = TsubakyColors.OnPrimary,
@@ -2009,18 +2018,22 @@ private fun HomeContinueWatchingCarousel(
                     isShift && scrollDelta.y != 0f -> scrollDelta.y
                     else -> return@onPointerEvent
                 }
-                val deltaPx = rawDelta * 48f
+                val deltaPx = rawDelta * 48f * DesktopMotion.SCROLL_DAMPING_FACTOR
                 val hasHorizontalRange = listState.canScrollForward || listState.canScrollBackward
-                val canScroll = (deltaPx > 0f && listState.canScrollForward) ||
-                    (deltaPx < 0f && listState.canScrollBackward)
-                if (canScroll) {
-                    scope.launch { listState.scrollBy(deltaPx) }
-                    event.changes.forEach { it.consume() }
-                } else if (hasHorizontalRange) {
-                    // Always consume horizontal swipes over a scrollable carousel so AppShell
-                    // never triggers Back/Forward navigation when hitting the row's edge.
-                    event.changes.forEach { it.consume() }
+                if ((deltaPx > 0f && !listState.canScrollForward) ||
+                    (deltaPx < 0f && !listState.canScrollBackward)
+                ) {
+                    if (hasHorizontalRange) {
+                        // Consume horizontal swipes at carousel edges so neither Compose
+                        // nor AppShell twitches or triggers Back/Forward navigation.
+                        event.changes.forEach { it.consume() }
+                    }
+                    return@onPointerEvent
                 }
+                scope.launch {
+                    listState.animateScrollBy(deltaPx, tween(durationMillis = DesktopMotion.WHEEL_SCROLL_MS, easing = FastOutSlowInEasing))
+                }
+                event.changes.forEach { it.consume() }
             },
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -2028,11 +2041,20 @@ private fun HomeContinueWatchingCarousel(
             val onQuickEdit = LocalQuickEditMedia.current
             val playZoneInteraction = remember { MutableInteractionSource() }
             val playZoneHovered by playZoneInteraction.collectIsHoveredAsState()
-            val overlayFraction by animateFloatAsState(
-                targetValue = if (playZoneHovered) 0.45f else 0.30f,
-                animationSpec = tween(durationMillis = 180),
+            val overlayFraction = animateFloatAsState(
+                targetValue = if (playZoneHovered) 1f else 0.65f,
+                animationSpec = tween(durationMillis = 150),
                 label = "cwPlayZoneHeight",
             )
+            val cwScrimBrush = remember(playZoneHovered) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.88f else 0.62f),
+                        Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.96f else 0.82f),
+                    ),
+                )
+            }
 
             Column(
                 modifier = Modifier
@@ -2089,16 +2111,13 @@ private fun HomeContinueWatchingCarousel(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .fillMaxHeight(overlayFraction)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.88f else 0.62f),
-                                            Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.96f else 0.82f),
-                                        ),
-                                    ),
-                                )
+                                .fillMaxHeight(0.45f)
+                                .graphicsLayer {
+                                    val f = overlayFraction.value
+                                    alpha = f.coerceIn(0f, 1f)
+                                    translationY = (1f - f) * 18f
+                                }
+                                .background(cwScrimBrush)
                                 .hoverable(playZoneInteraction)
                                 .clickable(
                                     interactionSource = playZoneInteraction,
@@ -2624,10 +2643,20 @@ fun SearchScreen(appState: DesktopAppState) {
                             else -> return@onPointerEvent
                         }
                         if (searchChipScroll.maxValue > 0) {
-                            val target = (searchChipScroll.value + rawDelta * 48f)
-                                .roundToInt()
-                                .coerceIn(0, searchChipScroll.maxValue)
-                            searchChipScope.launch { searchChipScroll.scrollTo(target) }
+                            if ((rawDelta > 0f && !searchChipScroll.canScrollForward) ||
+                                (rawDelta < 0f && !searchChipScroll.canScrollBackward)
+                            ) {
+                                event.changes.forEach { it.consume() }
+                                return@onPointerEvent
+                            }
+                            val stepPx = rawDelta * 48f * DesktopMotion.SCROLL_DAMPING_FACTOR
+                            val target = (searchChipScroll.value + stepPx).coerceIn(0f, searchChipScroll.maxValue.toFloat())
+                            val clamped = target - searchChipScroll.value
+                            if (clamped != 0f) {
+                                searchChipScope.launch {
+                                    searchChipScroll.animateScrollBy(clamped, tween(durationMillis = DesktopMotion.WHEEL_SCROLL_MS, easing = FastOutSlowInEasing))
+                                }
+                            }
                             event.changes.forEach { it.consume() }
                         }
                     },
@@ -2919,11 +2948,15 @@ fun SearchScreen(appState: DesktopAppState) {
             }
 
             else -> {
+                val searchGridState = rememberLazyGridState()
                 LazyVerticalGrid(
+                    state = searchGridState,
                     columns = GridCells.Adaptive(minSize = 152.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .smoothWheelGridScroll(searchGridState),
                 ) {
                     itemsIndexed(
                         items = uniqueBrowseResults,
@@ -3163,13 +3196,34 @@ fun MediaListScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val statusChipScroll = rememberScrollState()
+            val statusChipScope = rememberCoroutineScope()
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(statusChipScroll)
                     .onPointerEvent(PointerEventType.Scroll) { event ->
                         val sd = event.changes.firstOrNull()?.scrollDelta ?: return@onPointerEvent
-                        if (statusChipScroll.maxValue > 0 && abs(sd.x) > abs(sd.y)) {
+                        val isShift = event.keyboardModifiers.isShiftPressed
+                        val rawDelta = when {
+                            abs(sd.x) > abs(sd.y) && sd.x != 0f -> sd.x
+                            isShift && sd.y != 0f -> sd.y
+                            else -> return@onPointerEvent
+                        }
+                        if (statusChipScroll.maxValue > 0) {
+                            if ((rawDelta > 0f && !statusChipScroll.canScrollForward) ||
+                                (rawDelta < 0f && !statusChipScroll.canScrollBackward)
+                            ) {
+                                event.changes.forEach { it.consume() }
+                                return@onPointerEvent
+                            }
+                            val stepPx = rawDelta * 48f * DesktopMotion.SCROLL_DAMPING_FACTOR
+                            val target = (statusChipScroll.value + stepPx).coerceIn(0f, statusChipScroll.maxValue.toFloat())
+                            val clamped = target - statusChipScroll.value
+                            if (clamped != 0f) {
+                                statusChipScope.launch {
+                                    statusChipScroll.animateScrollBy(clamped, tween(durationMillis = DesktopMotion.WHEEL_SCROLL_MS, easing = FastOutSlowInEasing))
+                                }
+                            }
                             event.changes.forEach { it.consume() }
                         }
                     },
@@ -3331,11 +3385,15 @@ fun MediaListScreen(
                 )
             }
         } else {
+            val mediaListGridState = rememberLazyGridState()
             LazyVerticalGrid(
+                state = mediaListGridState,
                 columns = GridCells.Adaptive(minSize = 152.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .smoothWheelGridScroll(mediaListGridState),
             ) {
                 itemsIndexed(
                     items = filteredItems,
@@ -3428,25 +3486,31 @@ private fun MediaListFramelessPosterTile(
             if (onPlayClick != null) {
                 val playZoneInteraction = remember { MutableInteractionSource() }
                 val playZoneHovered by playZoneInteraction.collectIsHoveredAsState()
-                val overlayFraction by animateFloatAsState(
-                    targetValue = if (playZoneHovered) 0.45f else 0.30f,
-                    animationSpec = tween(durationMillis = 180),
+                val overlayFraction = animateFloatAsState(
+                    targetValue = if (playZoneHovered) 1f else 0.65f,
+                    animationSpec = tween(durationMillis = 150),
                     label = "listPlayZoneHeight",
                 )
+                val listScrimBrush = remember(playZoneHovered) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.88f else 0.62f),
+                            Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.96f else 0.82f),
+                        ),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .fillMaxHeight(overlayFraction)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.88f else 0.62f),
-                                    Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.96f else 0.82f),
-                                ),
-                            ),
-                        )
+                        .fillMaxHeight(0.45f)
+                        .graphicsLayer {
+                            val f = overlayFraction.value
+                            alpha = f.coerceIn(0f, 1f)
+                            translationY = (1f - f) * 18f
+                        }
+                        .background(listScrimBrush)
                         .hoverable(playZoneInteraction)
                         .clickable(
                             interactionSource = playZoneInteraction,
@@ -3701,8 +3765,12 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
         }
     }
 
+    val detailsListState = rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = detailsListState,
+        modifier = Modifier
+            .fillMaxSize()
+            .smoothWheelListScroll(detailsListState),
         contentPadding = PaddingValues(bottom = 32.dp),
     ) {
         // 1) Compact Full-Bleed Backdrop Hero
@@ -4061,13 +4129,34 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
                                     color = TsubakyColors.OnBackground,
                                 )
                                 val relatedScroll = rememberScrollState()
+                                val relatedScope = rememberCoroutineScope()
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .horizontalScroll(relatedScroll)
                                         .onPointerEvent(PointerEventType.Scroll) { event ->
                                             val sd = event.changes.firstOrNull()?.scrollDelta ?: return@onPointerEvent
-                                            if (relatedScroll.maxValue > 0 && abs(sd.x) > abs(sd.y)) {
+                                            val isShift = event.keyboardModifiers.isShiftPressed
+                                            val rawDelta = when {
+                                                abs(sd.x) > abs(sd.y) && sd.x != 0f -> sd.x
+                                                isShift && sd.y != 0f -> sd.y
+                                                else -> return@onPointerEvent
+                                            }
+                                            if (relatedScroll.maxValue > 0) {
+                                                if ((rawDelta > 0f && !relatedScroll.canScrollForward) ||
+                                                    (rawDelta < 0f && !relatedScroll.canScrollBackward)
+                                                ) {
+                                                    event.changes.forEach { it.consume() }
+                                                    return@onPointerEvent
+                                                }
+                                                val stepPx = rawDelta * 48f * DesktopMotion.SCROLL_DAMPING_FACTOR
+                                                val target = (relatedScroll.value + stepPx).coerceIn(0f, relatedScroll.maxValue.toFloat())
+                                                val clamped = target - relatedScroll.value
+                                                if (clamped != 0f) {
+                                                    relatedScope.launch {
+                                                        relatedScroll.animateScrollBy(clamped, tween(durationMillis = DesktopMotion.WHEEL_SCROLL_MS, easing = FastOutSlowInEasing))
+                                                    }
+                                                }
                                                 event.changes.forEach { it.consume() }
                                             }
                                         },
@@ -4213,11 +4302,12 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
                                         containerColor = TsubakyColors.SurfaceContainer,
                                         border = BorderStroke(1.dp, TsubakyColors.Divider),
                                     ) {
+                                        val epDropdownScroll = rememberScrollState()
                                         Column(
                                             modifier = Modifier
                                                 .widthIn(min = 190.dp)
                                                 .heightIn(max = 280.dp)
-                                                .verticalScroll(rememberScrollState())
+                                                .verticalScroll(epDropdownScroll)
                                                 .padding(vertical = 4.dp),
                                         ) {
                                             Text(
@@ -5615,11 +5705,15 @@ fun ExtensionsScreen(appState: DesktopAppState) {
                 }
             }
         } else {
+            val extGridState = rememberLazyGridState()
             LazyVerticalGrid(
+                state = extGridState,
                 columns = GridCells.Adaptive(minSize = 300.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .smoothWheelGridScroll(extGridState),
             ) {
                 itemsIndexed(
                     items = filteredExtensions,
@@ -5891,11 +5985,12 @@ private fun RepositoriesDialog(
                     )
                 }
 
+                val reposScroll = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(reposScroll),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showBuiltIn) {
@@ -6374,10 +6469,11 @@ fun ProfileScreen(appState: DesktopAppState) {
                 border = BorderStroke(1.dp, TsubakyColors.Divider),
                 modifier = Modifier.width(190.dp),
             ) {
+                val profileNavScroll = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(profileNavScroll)
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -6683,10 +6779,12 @@ fun ProfileScreen(appState: DesktopAppState) {
                     val favChars = profile.favoriteCharacters.filter(match)
                     val favStaff = profile.favoriteStaff.filter(match)
 
+                    val profileFavScroll = rememberScrollState()
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
+                            .smoothWheelVerticalScroll(profileFavScroll)
+                            .verticalScroll(profileFavScroll),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         if ((favCategory == ProfileFavCategory.ALL || favCategory == ProfileFavCategory.ANIME) && favAnime.isNotEmpty()) {
@@ -6729,11 +6827,15 @@ fun ProfileScreen(appState: DesktopAppState) {
                         val uniquePanelItems = remember(panelItems) {
                             panelItems.distinctBy { "${it.mediaType}_${it.id}" }
                         }
+                        val profilePanelGridState = rememberLazyGridState()
                         LazyVerticalGrid(
+                            state = profilePanelGridState,
                             columns = GridCells.Adaptive(minSize = 155.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .smoothWheelGridScroll(profilePanelGridState),
                         ) {
                             itemsIndexed(
                                 items = uniquePanelItems,
@@ -6999,10 +7101,12 @@ fun SettingsScreen(appState: DesktopAppState) {
         )
     }
 
+    val settingsScroll = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .smoothWheelVerticalScroll(settingsScroll)
+            .verticalScroll(settingsScroll)
             .padding(28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {

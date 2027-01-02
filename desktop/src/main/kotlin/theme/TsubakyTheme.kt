@@ -20,9 +20,13 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,7 +34,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -199,16 +205,20 @@ object TsubakyColors {
     val CloseHover: Color = Color(0xFFE81123)
 }
 
+private val manropeFontBytesCache = ConcurrentHashMap<String, ByteArray>()
+
 /**
  * Loads bundled static Manrope TTF weights from `desktop/src/main/resources/font/`
  * with safe fallback to [FontFamily.SansSerif] if a resource is missing.
  */
 private fun loadManropeFont(resourcePath: String, weight: FontWeight): androidx.compose.ui.text.font.Font? {
     return runCatching {
-        val bytes = Thread.currentThread().contextClassLoader
-            .getResourceAsStream(resourcePath)
-            ?.use { it.readBytes() }
-            ?: return null
+        val bytes = manropeFontBytesCache.computeIfAbsent(resourcePath) { path ->
+            Thread.currentThread().contextClassLoader
+                .getResourceAsStream(path)
+                ?.use { it.readBytes() }
+                ?: throw IllegalStateException("Missing font resource: $path")
+        }
         androidx.compose.ui.text.platform.Font(
             identity = resourcePath,
             data = bytes,
@@ -217,7 +227,7 @@ private fun loadManropeFont(resourcePath: String, weight: FontWeight): androidx.
     }.getOrNull()
 }
 
-val TsubakyFontFamily: FontFamily = run {
+val TsubakyFontFamily: FontFamily by lazy {
     val fonts = listOfNotNull(
         loadManropeFont("font/Manrope-Regular.ttf", FontWeight.Normal),
         loadManropeFont("font/Manrope-Medium.ttf", FontWeight.Medium),
@@ -227,82 +237,91 @@ val TsubakyFontFamily: FontFamily = run {
     if (fonts.isNotEmpty()) FontFamily(fonts) else FontFamily.SansSerif
 }
 
-val TsubakyTypography = Typography(
+private var activeFontFamily by mutableStateOf<FontFamily>(FontFamily.SansSerif)
+@Volatile
+private var fontLoadStarted = false
+
+private fun buildTypography(fontFamily: FontFamily) = Typography(
     displaySmall = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.4).sp,
     ),
     headlineSmall = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
         letterSpacing = (-0.3).sp,
     ),
     titleLarge = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
         letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
         letterSpacing = 0.sp,
     ),
     titleSmall = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp,
     ),
     bodyLarge = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         lineHeight = 22.sp,
     ),
     bodyMedium = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 13.5.sp,
         lineHeight = 19.sp,
     ),
     bodySmall = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 17.sp,
     ),
     labelLarge = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
         letterSpacing = 0.1.sp,
     ),
     labelMedium = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.2.sp,
     ),
     labelSmall = TextStyle(
-        fontFamily = TsubakyFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 15.sp,
         letterSpacing = 0.2.sp,
     ),
 )
+
+private var activeTypography by mutableStateOf(buildTypography(FontFamily.SansSerif))
+
+val TsubakyTypography: Typography
+    get() = activeTypography
 
 private fun buildColorScheme(palette: CreamInkPalette) = if (palette.isDark) {
     darkColorScheme(
@@ -352,6 +371,16 @@ fun TsubakyTheme(
     accentPreset: String = AccentPreset.INDIGO.id,
     content: @Composable () -> Unit,
 ) {
+    LaunchedEffect(Unit) {
+        if (!fontLoadStarted) {
+            fontLoadStarted = true
+            val loaded = withContext(Dispatchers.IO) { TsubakyFontFamily }
+            if (loaded !== activeFontFamily) {
+                activeFontFamily = loaded
+                activeTypography = buildTypography(loaded)
+            }
+        }
+    }
     val palette = paletteFor(ThemeMode.fromId(themeMode), AccentPreset.fromId(accentPreset))
     TsubakyColors.update(palette)
     MaterialTheme(
@@ -374,38 +403,50 @@ fun ProfileAvatarWithDevRing(
     modifier: Modifier = Modifier,
 ) {
     val isDev = SpecialUsers.isDeveloper(userId)
+    val windowInfo = LocalWindowInfo.current
+    val devRingBrush = remember {
+        Brush.sweepGradient(
+            colors = listOf(
+                Color(0xFF00F0FF),
+                Color(0xFF8B2AFA),
+                Color(0xFFFF3D9A),
+                Color(0xFF84CFFF),
+                Color(0xFF00F0FF),
+            ),
+        )
+    }
 
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
         if (isDev) {
-            val transition = rememberInfiniteTransition(label = "devNeonRing")
-            val angle by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 5200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "devNeonAngle",
-            )
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            val angleState = if (windowInfo.isWindowFocused) {
+                val transition = rememberInfiniteTransition(label = "devNeonRing")
+                transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 5200, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "devNeonAngle",
+                )
+            } else {
+                null
+            }
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationZ = angleState?.value ?: 0f
+                    },
+            ) {
                 val strokeWidth = 2.5.dp.toPx()
-                rotate(degrees = angle) {
-                    drawCircle(
-                        brush = Brush.sweepGradient(
-                            colors = listOf(
-                                Color(0xFF00F0FF),
-                                Color(0xFF8B2AFA),
-                                Color(0xFFFF3D9A),
-                                Color(0xFF84CFFF),
-                                Color(0xFF00F0FF),
-                            ),
-                        ),
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                    )
-                }
+                drawCircle(
+                    brush = devRingBrush,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                )
             }
         }
 

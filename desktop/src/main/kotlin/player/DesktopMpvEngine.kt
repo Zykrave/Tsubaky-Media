@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.security.MessageDigest
 import kotlin.math.roundToInt
 
 data class ExternalTrack(
@@ -222,6 +223,7 @@ class DesktopMpvEngine(
                 )
                 native.mpv_set_option_string(handle, "keep-open", "yes")
                 native.mpv_set_option_string(handle, "terminal", "yes")
+                runCatching { mpvLogFile.writeText("") }
                 native.mpv_set_option_string(handle, "log-file", mpvLogFile.absolutePath)
                 native.mpv_set_option_string(handle, "msg-level", "ffmpeg=warn,network=info,all=info")
                 log("libmpv log file -> ${mpvLogFile.absolutePath}")
@@ -499,7 +501,11 @@ class DesktopMpvEngine(
         return runCatching {
             val dir = File(System.getProperty("java.io.tmpdir"), "tsubaky_subs").apply { mkdirs() }
             val ext = if (trimmed.startsWith("WEBVTT", ignoreCase = true)) "vtt" else "srt"
-            val out = File(dir, "inline_${trimmed.hashCode().toUInt()}.$ext")
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(trimmed.toByteArray(Charsets.UTF_8))
+                .take(8)
+                .joinToString("") { "%02x".format(it) }
+            val out = File(dir, "inline_$digest.$ext")
             if (!out.isFile || out.length() == 0L) {
                 out.writeText(trimmed, Charsets.UTF_8)
             }
@@ -890,39 +896,42 @@ class DesktopMpvEngine(
         pollJob?.cancel()
         pollJob = engineScope.launch {
             var tick = 0
+            var lastTrackCount = -1
             while (isActive && !released) {
-                synchronized(lock) {
-                    val native = lib
-                    val handle = ctx
-                    if (native != null && handle != null) {
-                        val timePos = native.getPropertyStringSafe(handle, "time-pos")?.toDoubleOrNull()
-                        val duration = native.getPropertyStringSafe(handle, "duration")?.toDoubleOrNull()
-                        val pauseStr = native.getPropertyStringSafe(handle, "pause")
-                        val eofStr = native.getPropertyStringSafe(handle, "eof-reached")
-                        val cacheBuf = native.getPropertyStringSafe(handle, "cache-buffering-state")?.toFloatOrNull()
-                        val demuxCache = native.getPropertyStringSafe(handle, "demuxer-cache-time")?.toDoubleOrNull()
-                        val volumeStr = native.getPropertyStringSafe(handle, "volume")?.toDoubleOrNull()
-                        val muteStr = native.getPropertyStringSafe(handle, "mute")
-                        val speedStr = native.getPropertyStringSafe(handle, "speed")?.toFloatOrNull()
+                val (native, handle) = synchronized(lock) { lib to ctx }
+                if (native != null && handle != null && !released) {
+                    val timePos = native.getPropertyStringSafe(handle, "time-pos")?.toDoubleOrNull()
+                    val duration = native.getPropertyStringSafe(handle, "duration")?.toDoubleOrNull()
+                    val pauseStr = native.getPropertyStringSafe(handle, "pause")
+                    val eofStr = native.getPropertyStringSafe(handle, "eof-reached")
+                    val cacheBuf = native.getPropertyStringSafe(handle, "cache-buffering-state")?.toFloatOrNull()
+                    val demuxCache = native.getPropertyStringSafe(handle, "demuxer-cache-time")?.toDoubleOrNull()
 
-                        val isPaused = pauseStr == "yes"
-                        val eofReached = eofStr == "yes"
-                        val isBuffering = (cacheBuf != null && cacheBuf < 99f)
-                        val bufferedPct = when {
-                            duration != null && duration > 0.0 && demuxCache != null ->
-                                (demuxCache / duration).toFloat().coerceIn(0f, 1f)
-                            cacheBuf != null -> (cacheBuf / 100f).coerceIn(0f, 1f)
-                            else -> 0f
-                        }
+                    val pollSlow = tick % 4 == 0
+                    val volumeStr = if (pollSlow) native.getPropertyStringSafe(handle, "volume")?.toDoubleOrNull() else null
+                    val muteStr = if (pollSlow) native.getPropertyStringSafe(handle, "mute") else null
+                    val speedStr = if (pollSlow) native.getPropertyStringSafe(handle, "speed")?.toFloatOrNull() else null
 
-                        var audioTracks = _state.value.audioTracks
-                        var subTracks = _state.value.subtitleTracks
-                        var selAid = _state.value.selectedAudioTrackId
-                        var selSid = _state.value.selectedSubtitleTrackId
+                    val isPaused = pauseStr == "yes"
+                    val eofReached = eofStr == "yes"
+                    val isBuffering = (cacheBuf != null && cacheBuf < 99f)
+                    val bufferedPct = when {
+                        duration != null && duration > 0.0 && demuxCache != null ->
+                            (demuxCache / duration).toFloat().coerceIn(0f, 1f)
+                        cacheBuf != null -> (cacheBuf / 100f).coerceIn(0f, 1f)
+                        else -> 0f
+                    }
 
-                        // Poll tracks every ~1s to keep IPC light
-                        if (tick % 4 == 0) {
-                            val trackCount = native.getPropertyStringSafe(handle, "track-list/count")?.toIntOrNull() ?: 0
+                    var audioTracks = _state.value.audioTracks
+                    var subTracks = _state.value.subtitleTracks
+                    var selAid = _state.value.selectedAudioTrackId
+                    var selSid = _state.value.selectedSubtitleTrackId
+
+                    // Poll tracks every ~1s and only re-scan when track-list/count changes
+                    if (pollSlow) {
+                        val trackCount = native.getPropertyStringSafe(handle, "track-list/count")?.toIntOrNull() ?: 0
+                        if (trackCount != lastTrackCount) {
+                            lastTrackCount = trackCount
                             val parsedAudio = mutableListOf<MpvTrack>()
                             val parsedSubs = mutableListOf<MpvTrack>()
                             for (i in 0 until trackCount) {
@@ -949,30 +958,30 @@ class DesktopMpvEngine(
                             audioTracks = parsedAudio
                             subTracks = parsedSubs
                         }
+                    }
 
-                        if ((timePos ?: 0.0) > 0.0 || (duration ?: 0.0) > 0.0) {
-                            stallWatchJob?.cancel()
-                            stallWatchJob = null
-                        }
+                    if ((timePos ?: 0.0) > 0.0 || (duration ?: 0.0) > 0.0) {
+                        stallWatchJob?.cancel()
+                        stallWatchJob = null
+                    }
 
-                        _state.update {
-                            it.copy(
-                                isPaused = isPaused,
-                                isPlaying = !isPaused && !eofReached,
-                                eofReached = eofReached,
-                                isBuffering = isBuffering,
-                                positionMs = ((timePos ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L),
-                                durationMs = ((duration ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L),
-                                bufferedPercent = bufferedPct,
-                                volume = volumeStr?.roundToInt() ?: it.volume,
-                                isMuted = muteStr == "yes",
-                                speed = speedStr ?: it.speed,
-                                audioTracks = audioTracks,
-                                subtitleTracks = subTracks,
-                                selectedAudioTrackId = selAid,
-                                selectedSubtitleTrackId = selSid,
-                            )
-                        }
+                    _state.update {
+                        it.copy(
+                            isPaused = isPaused,
+                            isPlaying = !isPaused && !eofReached,
+                            eofReached = eofReached,
+                            isBuffering = isBuffering,
+                            positionMs = ((timePos ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L),
+                            durationMs = ((duration ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L),
+                            bufferedPercent = bufferedPct,
+                            volume = if (pollSlow) (volumeStr?.roundToInt() ?: it.volume) else it.volume,
+                            isMuted = if (pollSlow) (muteStr == "yes") else it.isMuted,
+                            speed = if (pollSlow) (speedStr ?: it.speed) else it.speed,
+                            audioTracks = audioTracks,
+                            subtitleTracks = subTracks,
+                            selectedAudioTrackId = selAid,
+                            selectedSubtitleTrackId = selSid,
+                        )
                     }
                 }
                 tick++

@@ -7,15 +7,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -32,7 +33,7 @@ import kotlin.math.abs
  * Pure graphicsLayer / non-blocking animations — never animate or resize the libmpv surface.
  */
 object DesktopMotion {
-    const val PAGE_DURATION_MS = 320
+    const val PAGE_DURATION_MS = 180
     const val PAGE_SLIDE_DP = 24f
 
     const val CARD_HOVER_MS = 160
@@ -44,7 +45,11 @@ object DesktopMotion {
 
     const val TAB_DURATION_MS = 250
     const val EXPAND_DURATION_MS = 300
-    const val WHEEL_SCROLL_MS = 160
+    const val WHEEL_SCROLL_MS = 85
+
+    /** Multiplier applied to raw mouse-wheel/trackpad scroll deltas for a heavier, weighted feel. */
+    const val SCROLL_DAMPING_FACTOR = 0.275f
+    internal const val BASE_WHEEL_STEP_PX = 96f
 }
 
 /**
@@ -109,48 +114,69 @@ fun Modifier.desktopPopIn(): Modifier = composed {
 @OptIn(ExperimentalComposeUiApi::class)
 fun Modifier.smoothWheelVerticalScroll(
     state: ScrollState,
-    scope: CoroutineScope,
-): Modifier = onPointerEvent(PointerEventType.Scroll) { event ->
-    val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: return@onPointerEvent
-    if (abs(deltaY) < 0.8f) return@onPointerEvent
-    val stepPx = deltaY * 96f
-    val target = (state.value + stepPx).toInt().coerceIn(0, state.maxValue)
-    if (target != state.value) {
-        event.changes.forEach { it.consume() }
-        scope.launch {
-            state.animateScrollTo(target, tween(durationMillis = DesktopMotion.WHEEL_SCROLL_MS, easing = FastOutSlowInEasing))
+    @Suppress("UNUSED_PARAMETER") scope: CoroutineScope? = null,
+    dampingFactor: Float = DesktopMotion.SCROLL_DAMPING_FACTOR,
+): Modifier = composed {
+    val internalScope = rememberCoroutineScope()
+    onPointerEvent(PointerEventType.Scroll) { event ->
+        val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: return@onPointerEvent
+        if (abs(deltaY) < 0.01f) return@onPointerEvent
+        if ((deltaY > 0f && !state.canScrollForward) || (deltaY < 0f && !state.canScrollBackward)) {
+            event.changes.forEach { it.consume() }
+            return@onPointerEvent
         }
+        val stepPx = deltaY * DesktopMotion.BASE_WHEEL_STEP_PX * dampingFactor
+        val target = (state.value + stepPx).coerceIn(0f, state.maxValue.toFloat())
+        val clamped = target - state.value
+        if (clamped != 0f) {
+            internalScope.launch {
+                state.animateScrollBy(clamped, tween(durationMillis = DesktopMotion.WHEEL_SCROLL_MS, easing = FastOutSlowInEasing))
+            }
+        }
+        event.changes.forEach { it.consume() }
     }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun Modifier.smoothWheelGridScroll(
     state: LazyGridState,
-    scope: CoroutineScope,
-): Modifier = onPointerEvent(PointerEventType.Scroll) { event ->
-    val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: return@onPointerEvent
-    if (abs(deltaY) < 0.8f) return@onPointerEvent
-    val stepPx = deltaY * 110f
-    if ((deltaY > 0f && state.canScrollForward) || (deltaY < 0f && state.canScrollBackward)) {
-        event.changes.forEach { it.consume() }
-        scope.launch {
+    @Suppress("UNUSED_PARAMETER") scope: CoroutineScope? = null,
+    dampingFactor: Float = DesktopMotion.SCROLL_DAMPING_FACTOR,
+): Modifier = composed {
+    val internalScope = rememberCoroutineScope()
+    onPointerEvent(PointerEventType.Scroll) { event ->
+        val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: return@onPointerEvent
+        if (abs(deltaY) < 0.01f) return@onPointerEvent
+        if ((deltaY > 0f && !state.canScrollForward) || (deltaY < 0f && !state.canScrollBackward)) {
+            event.changes.forEach { it.consume() }
+            return@onPointerEvent
+        }
+        val stepPx = deltaY * DesktopMotion.BASE_WHEEL_STEP_PX * dampingFactor
+        internalScope.launch {
             state.animateScrollBy(stepPx, tween(durationMillis = DesktopMotion.WHEEL_SCROLL_MS, easing = FastOutSlowInEasing))
         }
+        event.changes.forEach { it.consume() }
     }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun Modifier.smoothWheelListScroll(
     state: LazyListState,
-    scope: CoroutineScope,
-): Modifier = onPointerEvent(PointerEventType.Scroll) { event ->
-    val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: return@onPointerEvent
-    if (abs(deltaY) < 0.8f) return@onPointerEvent
-    val stepPx = deltaY * 110f
-    if ((deltaY > 0f && state.canScrollForward) || (deltaY < 0f && state.canScrollBackward)) {
-        event.changes.forEach { it.consume() }
-        scope.launch {
+    @Suppress("UNUSED_PARAMETER") scope: CoroutineScope? = null,
+    dampingFactor: Float = DesktopMotion.SCROLL_DAMPING_FACTOR,
+): Modifier = composed {
+    val internalScope = rememberCoroutineScope()
+    onPointerEvent(PointerEventType.Scroll) { event ->
+        val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: return@onPointerEvent
+        if (abs(deltaY) < 0.01f) return@onPointerEvent
+        if ((deltaY > 0f && !state.canScrollForward) || (deltaY < 0f && !state.canScrollBackward)) {
+            event.changes.forEach { it.consume() }
+            return@onPointerEvent
+        }
+        val stepPx = deltaY * DesktopMotion.BASE_WHEEL_STEP_PX * dampingFactor
+        internalScope.launch {
             state.animateScrollBy(stepPx, tween(durationMillis = DesktopMotion.WHEEL_SCROLL_MS, easing = FastOutSlowInEasing))
         }
+        event.changes.forEach { it.consume() }
     }
 }

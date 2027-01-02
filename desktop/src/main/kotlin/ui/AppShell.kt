@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -49,8 +48,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -66,6 +71,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -75,14 +81,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -106,7 +117,9 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowScope
 import androidx.compose.ui.window.WindowState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import theme.ProfileAvatarWithDevRing
 import theme.TsubakyColors
 import java.awt.Frame
@@ -266,32 +279,25 @@ fun WindowScope.AppShell(
         LocalDesktopWindowState provides windowState,
         LocalEnglishOnlyTitles provides appState.config.englishOnly,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(TsubakyColors.Background),
-        ) {
-            if (!isFullscreenPlayer) {
-                DarkTitleBar(
-                    windowState = windowState,
-                    appState = appState,
-                    isMaximized = isMaximizedState,
-                    lastWindowedBounds = lastWindowedBounds.value,
-                    onMaximize = maximizeWindow,
-                    onRestore = restoreWindow,
-                    onClose = onClose,
-                )
-
-                if (appState.isLoading) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(2.dp),
-                        color = TsubakyColors.Primary,
-                        trackColor = TsubakyColors.TitleBar,
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(TsubakyColors.Background),
+            ) {
+                if (!isFullscreenPlayer) {
+                    DarkTitleBar(
+                        windowState = windowState,
+                        appState = appState,
+                        isMaximized = isMaximizedState,
+                        lastWindowedBounds = lastWindowedBounds.value,
+                        onMaximize = maximizeWindow,
+                        onRestore = restoreWindow,
+                        onClose = onClose,
                     )
-                } else {
+
                     HorizontalDivider(thickness = 1.dp, color = TsubakyColors.Divider)
                 }
-            }
 
             val showFloatingRail = appState.currentRoute !is DesktopRoute.Login &&
                 appState.currentRoute !is DesktopRoute.Player &&
@@ -318,28 +324,33 @@ fun WindowScope.AppShell(
             ) {
                 var swipeAccumX by remember { mutableFloatStateOf(0f) }
                 var swipeDirection by remember { mutableIntStateOf(0) } // -1 = Back (left), +1 = Forward (right)
-                var swipeTargetProgress by remember { mutableFloatStateOf(0f) }
-                var swipeAnimToken by remember { mutableIntStateOf(0) }
                 var lastSwipeEventMs by remember { mutableLongStateOf(0L) }
                 var lastSwipeNavMs by remember { mutableLongStateOf(0L) }
-                val swipeThreshold = 1.6f
+                val swipeProgress = remember { Animatable(0f) }
+                val swipeScope = rememberCoroutineScope()
+                var swipeSpringJob by remember { mutableStateOf<Job?>(null) }
+                val swipeThreshold = 1.1f
                 val swipeCooldownMs = 450L
 
-                // Crisp one-shot slide-in-and-out arrow feedback on each triggered swipe
-                LaunchedEffect(swipeAnimToken) {
-                    if (swipeAnimToken == 0) return@LaunchedEffect
-                    swipeTargetProgress = 1f
-                    delay(200L)
-                    swipeTargetProgress = 0f
-                    delay(190L)
-                    if (swipeTargetProgress == 0f) swipeDirection = 0
+                fun springSwipeBack(idleResetMs: Long = 0L) {
+                    swipeSpringJob?.cancel()
+                    swipeSpringJob = swipeScope.launch {
+                        if (idleResetMs > 0L) {
+                            delay(idleResetMs)
+                            swipeAccumX = 0f
+                        }
+                        swipeProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                stiffness = Spring.StiffnessHigh,
+                                dampingRatio = 0.85f,
+                            ),
+                        )
+                        if (swipeProgress.value <= 0.01f && swipeAccumX == 0f) {
+                            swipeDirection = 0
+                        }
+                    }
                 }
-
-                val animatedSwipeProgress by animateFloatAsState(
-                    targetValue = swipeTargetProgress,
-                    animationSpec = tween(durationMillis = if (swipeTargetProgress == 0f) 180 else 110),
-                    label = "swipeEdgeProgress",
-                )
 
                 Box(
                     modifier = Modifier
@@ -350,7 +361,10 @@ fun WindowScope.AppShell(
                             val change = event.changes.firstOrNull() ?: return@onPointerEvent
                             // Strict priority for child horizontal carousels / scrollers
                             if (change.isConsumed) {
-                                swipeAccumX = 0f
+                                if (swipeAccumX != 0f || swipeDirection != 0) {
+                                    swipeAccumX = 0f
+                                    springSwipeBack()
+                                }
                                 return@onPointerEvent
                             }
                             val dx = change.scrollDelta.x
@@ -370,14 +384,20 @@ fun WindowScope.AppShell(
                             val dir = if (dx < 0f) -1 else 1
                             val canNav = if (dir < 0) appState.canGoBack else appState.canGoForward
                             if (!canNav) {
-                                swipeAccumX = 0f
+                                if (swipeAccumX != 0f || swipeDirection != 0) {
+                                    swipeAccumX = 0f
+                                    springSwipeBack()
+                                }
                                 return@onPointerEvent
                             }
 
                             swipeAccumX += dx
+                            swipeDirection = dir
+                            swipeSpringJob?.cancel()
+                            val liveProgress = (abs(swipeAccumX) / swipeThreshold).coerceIn(0f, 1f)
+                            swipeScope.launch { swipeProgress.snapTo(liveProgress) }
+
                             if (abs(swipeAccumX) >= swipeThreshold) {
-                                swipeDirection = dir
-                                swipeAnimToken += 1
                                 if (dir < 0) {
                                     appState.goBack()
                                 } else {
@@ -386,27 +406,31 @@ fun WindowScope.AppShell(
                                 lastSwipeNavMs = now
                                 swipeAccumX = 0f
                                 event.changes.forEach { it.consume() }
+                                springSwipeBack()
+                            } else {
+                                // Only cancel partial swipes that never reached threshold
+                                springSwipeBack(idleResetMs = 140L)
                             }
                         },
                 ) {
                     content()
 
-                    // Crisp floating edge arrow feedback for triggered Back / Forward swipe
-                    if (!isFullscreenPlayer && animatedSwipeProgress > 0.02f && swipeDirection != 0) {
+                    // Live 1:1 edge arrow feedback for Back / Forward swipe
+                    if (!isFullscreenPlayer && swipeDirection != 0) {
                         val isBack = swipeDirection < 0
                         val edgeAlign = if (isBack) Alignment.CenterStart else Alignment.CenterEnd
-                        val slideOffset = if (isBack) {
-                            (-48f + animatedSwipeProgress * 64f)
-                        } else {
-                            (48f - animatedSwipeProgress * 64f)
-                        }
 
                         Box(
                             modifier = Modifier
                                 .align(edgeAlign)
                                 .graphicsLayer {
-                                    translationX = slideOffset
-                                    alpha = animatedSwipeProgress.coerceIn(0f, 1f)
+                                    val progress = swipeProgress.value
+                                    translationX = if (isBack) {
+                                        (-48f + progress * 64f)
+                                    } else {
+                                        (48f - progress * 64f)
+                                    }
+                                    alpha = progress.coerceIn(0f, 1f)
                                 }
                                 .size(40.dp)
                                 .clip(CircleShape)
@@ -436,7 +460,85 @@ fun WindowScope.AppShell(
                     )
                 }
             }
+            }
+            PerimeterLoadingBorder(
+                isLoading = appState.isLoading,
+                color = TsubakyColors.Primary,
+                strokeWidth = 2.dp,
+                cornerRadius = 0.dp,
+            )
         }
+    }
+}
+
+/**
+ * Thin, continuous animated loading indicator that travels around all 4 outer
+ * edges of the window. Renders nothing and schedules zero frames when [isLoading]
+ * is false.
+ */
+@Composable
+fun PerimeterLoadingBorder(
+    isLoading: Boolean,
+    color: Color = MaterialTheme.colorScheme.primary,
+    strokeWidth: Dp = 2.dp,
+    cornerRadius: Dp = 0.dp,
+) {
+    if (!isLoading) return
+
+    val infiniteTransition = rememberInfiniteTransition(label = "perimeterLoading")
+    val progress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "perimeterProgress",
+    )
+    val perimeterPath = remember { Path() }
+    val segmentPath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val strokePx = strokeWidth.toPx()
+        val inset = strokePx / 2f
+        val rPx = cornerRadius.toPx().coerceAtLeast(0f)
+        val rectWidth = (size.width - strokePx).coerceAtLeast(0f)
+        val rectHeight = (size.height - strokePx).coerceAtLeast(0f)
+        if (rectWidth <= 0f || rectHeight <= 0f) return@Canvas
+
+        perimeterPath.reset()
+        perimeterPath.addRoundRect(
+            RoundRect(
+                left = inset,
+                top = inset,
+                right = inset + rectWidth,
+                bottom = inset + rectHeight,
+                cornerRadius = CornerRadius(rPx, rPx),
+            ),
+        )
+
+        pathMeasure.setPath(perimeterPath, forceClosed = true)
+        val totalLength = pathMeasure.length
+        if (totalLength <= 0f) return@Canvas
+
+        val segmentLength = totalLength * 0.22f
+        val start = progress * totalLength
+        val end = start + segmentLength
+
+        segmentPath.reset()
+        if (end <= totalLength) {
+            pathMeasure.getSegment(start, end, segmentPath, startWithMoveTo = true)
+        } else {
+            pathMeasure.getSegment(start, totalLength, segmentPath, startWithMoveTo = true)
+            pathMeasure.getSegment(0f, end - totalLength, segmentPath, startWithMoveTo = true)
+        }
+
+        drawPath(
+            path = segmentPath,
+            color = color,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+        )
     }
 }
 

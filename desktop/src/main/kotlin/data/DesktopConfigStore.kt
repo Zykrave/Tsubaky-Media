@@ -1,5 +1,9 @@
 package data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -60,6 +64,11 @@ object DesktopConfigStore {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+
+    private val writerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val pendingLock = Any()
+    private var pendingConfig: DesktopConfig? = null
+    private var writeScheduled = false
 
     private val legacyConfigFile: File by lazy {
         File(System.getProperty("user.home"), ".tsubaky-media/config.json")
@@ -136,6 +145,33 @@ object DesktopConfigStore {
     }
 
     fun save(config: DesktopConfig) {
+        val shouldLaunch = synchronized(pendingLock) {
+            pendingConfig = config
+            if (writeScheduled) {
+                false
+            } else {
+                writeScheduled = true
+                true
+            }
+        }
+        if (shouldLaunch) {
+            writerScope.launch {
+                while (true) {
+                    val toWrite = synchronized(pendingLock) {
+                        val next = pendingConfig
+                        pendingConfig = null
+                        if (next == null) {
+                            writeScheduled = false
+                        }
+                        next
+                    } ?: break
+                    writeConfigToDisk(toWrite)
+                }
+            }
+        }
+    }
+
+    private fun writeConfigToDisk(config: DesktopConfig) {
         try {
             configFile.parentFile?.mkdirs()
             val encoded = json.encodeToString(config)

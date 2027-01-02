@@ -96,6 +96,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -110,7 +111,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposePanel
 import androidx.compose.ui.awt.SwingPanel
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -271,6 +275,13 @@ private class PlayerOverlayController {
     private var skipWindow: JWindow? = null
     private var gearPopupWindow: JWindow? = null
     private var callbacks: BarCallbacks? = null
+    private var lastBarX = Int.MIN_VALUE
+    private var lastBarY = Int.MIN_VALUE
+    private var lastBarW = -1
+    private var lastBarH = -1
+    private var lastSkipX = Int.MIN_VALUE
+    private var lastSkipY = Int.MIN_VALUE
+    private var lastSkipVisible = false
 
     // Cached fonts, colors, and RenderingHints (avoid per-frame allocations)
     private val bgColor = java.awt.Color(0x0E, 0x0D, 0x14)
@@ -308,6 +319,7 @@ private class PlayerOverlayController {
     private var resizeLabel: String = "FIT"
     private var isFullscreen: Boolean = false
     private var isMiniplayer: Boolean = false
+    private var scrollClippedOut: Boolean = false
     private var subtitlesEnabled: Boolean = false
     private var hasSubtitleTracks: Boolean = false
     private var preferDub: Boolean = false
@@ -446,8 +458,14 @@ private class PlayerOverlayController {
         return false
     }
 
+    fun setScrollClippedOut(clipped: Boolean) {
+        if (scrollClippedOut == clipped) return
+        scrollClippedOut = clipped
+        syncBoundsAndVisibility()
+    }
+
     private fun isAppWindowReady(): Boolean {
-        if (disposed || !overlayEnabled) return false
+        if (disposed || !overlayEnabled || scrollClippedOut) return false
         val c = canvas ?: return false
         val own = owner ?: return false
         if (!c.isDisplayable || !c.isShowing || c.width <= 0 || c.height <= 0) return false
@@ -545,6 +563,7 @@ private class PlayerOverlayController {
                 w.isVisible = false
             }
         }
+        lastSkipVisible = false
     }
 
     private fun closeGearMenu() {
@@ -1823,7 +1842,11 @@ private class PlayerOverlayController {
             val barH = CONTROL_BAR_HEIGHT_PX.coerceAtMost(ch)
             val barX = loc.x
             val barY = loc.y + ch - barH
-            if (bw.x != barX || bw.y != barY || bw.width != cw || bw.height != barH) {
+            if (barX != lastBarX || barY != lastBarY || cw != lastBarW || barH != lastBarH) {
+                lastBarX = barX
+                lastBarY = barY
+                lastBarW = cw
+                lastBarH = barH
                 bw.setBounds(barX, barY, cw, barH)
                 bw.contentPane.revalidate()
                 bw.contentPane.repaint()
@@ -1854,17 +1877,23 @@ private class PlayerOverlayController {
                     } else {
                         (loc.y + ch - skipH - 16).coerceAtLeast(loc.y + 8)
                     }
-                    if (sw.x != skipX || sw.y != skipY) {
+                    if (skipX != lastSkipX || skipY != lastSkipY) {
+                        lastSkipX = skipX
+                        lastSkipY = skipY
                         sw.setLocation(skipX, skipY)
                     }
-                    if (!sw.isVisible) {
+                    if (!lastSkipVisible) {
+                        lastSkipVisible = true
                         sw.isAlwaysOnTop = true
                         sw.isVisible = true
                         sw.toFront()
                     }
                 } else {
-                    sw.isAlwaysOnTop = false
-                    if (sw.isVisible) sw.isVisible = false
+                    if (lastSkipVisible) {
+                        lastSkipVisible = false
+                        sw.isAlwaysOnTop = false
+                        sw.isVisible = false
+                    }
                 }
             }
         }
@@ -1903,6 +1932,13 @@ private class PlayerOverlayController {
             runCatching { w.dispose() }
         }
         barWindow = null
+        lastBarX = Int.MIN_VALUE
+        lastBarY = Int.MIN_VALUE
+        lastBarW = -1
+        lastBarH = -1
+        lastSkipX = Int.MIN_VALUE
+        lastSkipY = Int.MIN_VALUE
+        lastSkipVisible = false
         barContentRef = null
         seekSlider = null
         volumePanel = null
@@ -2885,26 +2921,45 @@ fun PlayerScreen(
                 },
             ),
     ) {
+        val mainScrollState = rememberScrollState()
+        var videoBottomInScrollPx by remember { mutableStateOf(Float.MAX_VALUE) }
+        val isClipped by remember {
+            derivedStateOf { mainScrollState.value >= (videoBottomInScrollPx - 56f).coerceAtLeast(1f) }
+        }
+        LaunchedEffect(isClipped, isFullscreen) {
+            overlayController.setScrollClippedOut(isClipped && !isFullscreen)
+            overlayController.syncBoundsAndVisibility()
+        }
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(if (isFullscreen) PaddingValues(0.dp) else PaddingValues(horizontal = 16.dp, vertical = 12.dp)),
             horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 0.dp else 16.dp),
         ) {
-            // LEFT / MAIN COLUMN (~73%): pinned 16:9 player + utility strip, scrollable episode/server/details below
+            // LEFT / MAIN COLUMN (~73%): scrollable in non-fullscreen watch mode; locked in fullscreen
             Column(
                 modifier = Modifier
                     .weight(if (isFullscreen) 1f else 0.73f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .then(
+                        if (!isFullscreen) {
+                            Modifier
+                                .smoothWheelVerticalScroll(mainScrollState)
+                                .verticalScroll(mainScrollState)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(if (isFullscreen) 0.dp else 6.dp),
             ) {
                 // Slim top player panel bar (outside the gear popup & outside Win32 HWND)
                 if (!isFullscreen) {
+                    val topPanelScroll = rememberScrollState()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .horizontalScroll(topPanelScroll),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -3025,6 +3080,11 @@ fun PlayerScreen(
                                     .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp))
                             },
                         )
+                        .onGloballyPositioned { coords ->
+                            if (!isFullscreen) {
+                                videoBottomInScrollPx = coords.positionInParent().y + coords.size.height
+                            }
+                        }
                         .background(Color.Black),
                 ) {
         when {
@@ -3515,14 +3575,11 @@ fun PlayerScreen(
                         }
                     }
 
-                    // 2) Independently scrollable bottom section (episode/audio/server bar + real anime details)
-                    // Redundant playback/utility buttons now live inside the unified player UI & settings gear.
-                    // Keeps the top SwingPanel / Win32 HWND completely stationary while scrolling.
+                    // 2) Bottom section scrolls naturally with the watch page in non-fullscreen mode
                     Column(
                         modifier = Modifier
-                            .weight(1f)
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
+                            .padding(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         // Current Episode Info Card
@@ -3585,9 +3642,16 @@ fun PlayerScreen(
                             }
                         }
 
-                        // Full Real Anime Details Section (NO placeholders, NO Related section)
+                        // Full Real Anime Details Section
                         if (media != null) {
                             WatchPageMediaDetailsCard(media = media)
+                            WatchPageRelatedSeriesSection(
+                                media = media,
+                                appState = appState,
+                                onMediaClick = { target ->
+                                    appState.navigateTo(DesktopRoute.Details(target.id))
+                                },
+                            )
                         }
                     }
                 }
@@ -4014,13 +4078,15 @@ private fun OnlineSubtitleSearchDialog(
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (results.isNotEmpty()) {
+                        val subResultsScroll = rememberScrollState()
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(TsubakyColors.SurfaceContainerLow.copy(alpha = 0.72f))
                                 .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
-                                .verticalScroll(rememberScrollState())
+                                .smoothWheelVerticalScroll(subResultsScroll)
+                                .verticalScroll(subResultsScroll)
                                 .padding(4.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
@@ -4348,6 +4414,319 @@ private fun WatchPageMediaDetailsCard(media: data.AnimeMedia) {
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchPageRelatedSeriesSection(
+    media: data.AnimeMedia,
+    appState: DesktopAppState,
+    onMediaClick: (data.AnimeMedia) -> Unit,
+) {
+    val englishOnly = LocalEnglishOnlyTitles.current
+    val (seasonItems, relatedItems) = remember(media.id, appState.trendingAnime, appState.browseResults, appState.animeLists) {
+        val stopWords = setOf(
+            "season", "part", "cour", "movie", "special", "final", "second", "third",
+            "fourth", "fifth", "chapter", "edition", "series", "story", "with", "from",
+            "that", "this", "into", "over", "after", "before", "when", "what", "your",
+            "will", "have", "been", "more", "like", "just", "only", "also", "then",
+            "animated", "animation", "original", "version", "remake", "reboot",
+        )
+        fun titleTokensOf(m: data.AnimeMedia): Set<String> {
+            val raw = listOfNotNull(m.title, m.titleEnglish, m.titleRomaji).joinToString(" ")
+            return raw.lowercase()
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.length >= 4 && it !in stopWords }
+                .toSet()
+        }
+
+        val pool = (
+            appState.trendingAnime +
+                appState.browseResults +
+                appState.animeLists.values.flatten()
+            )
+            .filter { it.id != media.id }
+            .distinctBy { it.id }
+
+        val baseTokens = titleTokensOf(media)
+        val seasons = mutableListOf<data.AnimeMedia>()
+        val others = mutableListOf<data.AnimeMedia>()
+
+        for (candidate in pool) {
+            val candTokens = titleTokensOf(candidate)
+            val shared = candTokens.count { it in baseTokens }
+            val isSeasonMatch = if (baseTokens.size <= 1) {
+                shared >= 1
+            } else {
+                shared >= 2 || (candTokens.isNotEmpty() && shared == candTokens.size)
+            }
+            if (isSeasonMatch) {
+                seasons += candidate
+            } else {
+                others += candidate
+            }
+        }
+
+        val sortedSeasons = seasons.sortedWith(
+            compareBy<data.AnimeMedia> { it.seasonYear ?: Int.MAX_VALUE }
+                .thenBy { it.displayTitle(englishOnly) },
+        )
+        val sortedRelated = others
+            .sortedByDescending { candidate -> candidate.genres.count { it in media.genres } }
+            .take(12)
+
+        sortedSeasons to sortedRelated
+    }
+
+    if (seasonItems.isEmpty() && relatedItems.isEmpty()) return
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (seasonItems.isNotEmpty()) {
+            MediaRelationSectionCard(
+                title = "Seasons",
+                items = seasonItems,
+                mediaIdKey = media.id,
+                englishOnly = englishOnly,
+                onMediaClick = onMediaClick,
+            )
+        }
+        if (relatedItems.isNotEmpty()) {
+            MediaRelationSectionCard(
+                title = "Related",
+                items = relatedItems,
+                mediaIdKey = media.id,
+                englishOnly = englishOnly,
+                onMediaClick = onMediaClick,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MediaRelationSectionCard(
+    title: String,
+    items: List<data.AnimeMedia>,
+    mediaIdKey: Int,
+    englishOnly: Boolean,
+    onMediaClick: (data.AnimeMedia) -> Unit,
+) {
+    var expanded by remember(mediaIdKey, title) { mutableStateOf(false) }
+    val visibleItems = if (expanded || items.size <= 5) items else items.take(5)
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = PlayerPalette.Card,
+        border = BorderStroke(1.dp, PlayerPalette.Border),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+                .animateContentSize(tween(DesktopMotion.EXPAND_DURATION_MS)),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(16.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(PlayerPalette.Accent),
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = PlayerPalette.Ink,
+                )
+                Text(
+                    text = "${items.size}",
+                    fontSize = 11.sp,
+                    color = PlayerPalette.Muted,
+                )
+            }
+
+            visibleItems.forEach { rel ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(PlayerPalette.CardHigh)
+                        .border(1.dp, PlayerPalette.Border, RoundedCornerShape(10.dp))
+                        .clickable { onMediaClick(rel) },
+                ) {
+                    // Subtle faded artwork backdrop on the right
+                    RemoteArtwork(
+                        url = rel.bannerUrl ?: rel.coverUrl,
+                        title = rel.displayTitle(englishOnly),
+                        showInitialOnEmpty = false,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxWidth(0.65f)
+                            .fillMaxHeight()
+                            .alpha(0.24f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    0.0f to PlayerPalette.CardHigh,
+                                    0.45f to PlayerPalette.CardHigh.copy(alpha = 0.92f),
+                                    1.0f to PlayerPalette.CardHigh.copy(alpha = 0.35f),
+                                ),
+                            ),
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(60.dp)
+                                .aspectRatio(0.70f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(1.dp, PlayerPalette.Border, RoundedCornerShape(6.dp)),
+                        ) {
+                            RemoteArtwork(
+                                url = rel.coverUrl,
+                                title = rel.displayTitle(englishOnly),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                text = rel.displayTitle(englishOnly),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PlayerPalette.Ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                rel.format?.takeIf { it.isNotBlank() }?.let { fmt ->
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = PlayerPalette.Bg.copy(alpha = 0.85f),
+                                        border = BorderStroke(1.dp, PlayerPalette.Border),
+                                    ) {
+                                        Text(
+                                            text = fmt,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = PlayerPalette.Accent,
+                                        )
+                                    }
+                                }
+                                rel.seasonYear?.let { year ->
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = PlayerPalette.Bg.copy(alpha = 0.75f),
+                                        border = BorderStroke(1.dp, PlayerPalette.Border),
+                                    ) {
+                                        Text(
+                                            text = "$year",
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            fontSize = 10.sp,
+                                            color = PlayerPalette.Muted,
+                                        )
+                                    }
+                                }
+                                rel.episodes?.let { epCount ->
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = PlayerPalette.Bg.copy(alpha = 0.75f),
+                                        border = BorderStroke(1.dp, PlayerPalette.Border),
+                                    ) {
+                                        Text(
+                                            text = "$epCount ep",
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            fontSize = 10.sp,
+                                            color = PlayerPalette.Muted,
+                                        )
+                                    }
+                                }
+                                rel.averageScore?.let { score ->
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = PlayerPalette.Bg.copy(alpha = 0.75f),
+                                        border = BorderStroke(1.dp, PlayerPalette.Border),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Star,
+                                                contentDescription = null,
+                                                tint = Color(0xFFFBBF24),
+                                                modifier = Modifier.size(10.dp),
+                                            )
+                                            Text(
+                                                text = String.format(java.util.Locale.US, "%.1f", score / 10f),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = PlayerPalette.Ink,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (items.size > 5) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(PlayerPalette.CardHigh)
+                        .border(1.dp, PlayerPalette.Border, RoundedCornerShape(8.dp))
+                        .clickable { expanded = !expanded }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = if (expanded) "Show less" else "Show more (${items.size - 5})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PlayerPalette.Accent,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = PlayerPalette.Accent,
+                        modifier = Modifier.size(15.dp),
+                    )
                 }
             }
         }
@@ -5388,10 +5767,12 @@ private fun PlayerSettingsDrawer(
 
             HorizontalDivider(color = PlayerPalette.Border, modifier = Modifier.padding(top = 8.dp))
 
+            val settingsTabScroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .smoothWheelVerticalScroll(settingsTabScroll)
+                    .verticalScroll(settingsTabScroll)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -6110,6 +6491,42 @@ private fun WatchPageEpisodeSidebar(
                                 .size(13.dp)
                                 .clickable { filterQuery = "" },
                         )
+                    }
+                }
+
+                if (totalRanges > 1) {
+                    val rangeBarScroll = rememberScrollState()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rangeBarScroll),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        repeat(totalRanges) { idx ->
+                            val rStart = idx * rangeSize + 1
+                            val rEnd = ((idx + 1) * rangeSize).coerceAtMost(totalEps)
+                            val selected = idx == selectedRangeIdx
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (selected) PlayerPalette.SelectedBg else PlayerPalette.CardHigh)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected) PlayerPalette.Accent.copy(alpha = 0.85f) else PlayerPalette.Border,
+                                        shape = RoundedCornerShape(7.dp),
+                                    )
+                                    .clickable { selectedRangeIdx = idx }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "$rStart–$rEnd",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) PlayerPalette.Accent else PlayerPalette.Muted,
+                                )
+                            }
+                        }
                     }
                 }
 

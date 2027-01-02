@@ -31,14 +31,29 @@ import java.util.concurrent.TimeUnit
 
 object DesktopImageCache {
     private const val MAX_CACHE_ENTRIES = 260
+    private const val MAX_CACHE_BYTES = 160L * 1024L * 1024L // 160 MB
 
     private val lock = Any()
-    private val lruCache = object : LinkedHashMap<String, ImageBitmap>(MAX_CACHE_ENTRIES, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean {
-            return size > MAX_CACHE_ENTRIES
-        }
-    }
+    private var currentCacheBytes = 0L
+    private val lruCache = LinkedHashMap<String, ImageBitmap>(MAX_CACHE_ENTRIES, 0.75f, true)
     private val inFlight = HashMap<String, Deferred<ImageBitmap?>>()
+
+    private fun estimateBytes(bitmap: ImageBitmap): Long =
+        bitmap.width.toLong() * bitmap.height.toLong() * 4L
+
+    private fun putInCacheLocked(url: String, bitmap: ImageBitmap) {
+        lruCache.put(url, bitmap)?.let { previous ->
+            currentCacheBytes -= estimateBytes(previous)
+        }
+        currentCacheBytes += estimateBytes(bitmap)
+        val iterator = lruCache.entries.iterator()
+        while (iterator.hasNext() && (currentCacheBytes > MAX_CACHE_BYTES || lruCache.size > MAX_CACHE_ENTRIES)) {
+            val eldest = iterator.next()
+            currentCacheBytes -= estimateBytes(eldest.value)
+            iterator.remove()
+        }
+        if (currentCacheBytes < 0L) currentCacheBytes = 0L
+    }
 
     // Dedicated scope so cancelling one caller's composition NEVER cancels another caller waiting on the same URL.
     private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -64,7 +79,7 @@ object DesktopImageCache {
                     }
                     if (decoded != null) {
                         synchronized(lock) {
-                            lruCache[url] = decoded
+                            putInCacheLocked(url, decoded)
                         }
                     }
                     decoded

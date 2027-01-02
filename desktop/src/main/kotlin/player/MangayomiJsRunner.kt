@@ -18,6 +18,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.graalvm.polyglot.Context
+import org.graalvm.polyglot.Engine
 import org.graalvm.polyglot.HostAccess
 import org.graalvm.polyglot.Value
 import org.graalvm.polyglot.proxy.ProxyExecutable
@@ -25,6 +26,8 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.io.File
+import java.util.Collections
+import java.util.LinkedHashMap
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -63,13 +66,25 @@ object MangayomiJsRunner {
         val jsonResponse: String,
     )
 
+    private fun <K, V> lruCache(maxEntries: Int): MutableMap<K, V> =
+        Collections.synchronizedMap(
+            object : LinkedHashMap<K, V>(maxEntries, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>): Boolean =
+                    size > maxEntries
+            },
+        )
+
+    private val sharedEngine: Engine = Engine.newBuilder()
+        .option("engine.WarnInterpreterOnly", "false")
+        .build()
+
     private val json = Json { ignoreUnknownKeys = true }
     private val indexCache = ConcurrentHashMap<String, List<MangayomiIndexItem>>()
     private val prefsStore = ConcurrentHashMap<String, String>()
     private val inFlightResolutions = ConcurrentHashMap<String, CompletableDeferred<Result<List<ResolvedStream>>>>()
-    private val recentResolutions = ConcurrentHashMap<String, CachedResolution>()
-    private val m3u8ResponseCache = ConcurrentHashMap<String, CachedHttpResponse>()
-    private val sessionEndpointCache = ConcurrentHashMap<String, String>()
+    private val recentResolutions = lruCache<String, CachedResolution>(50)
+    private val m3u8ResponseCache = lruCache<String, CachedHttpResponse>(100)
+    private val sessionEndpointCache = lruCache<String, String>(100)
     private val activeEpisodeCalls = ConcurrentHashMap<String, MutableSet<okhttp3.Call>>()
     private val cancelledSessions = ConcurrentHashMap.newKeySet<String>()
 
@@ -87,7 +102,9 @@ object MangayomiJsRunner {
 
     fun cancelEpisodeCalls(sessionKey: String) {
         cancelledSessions.add(sessionKey)
-        sessionEndpointCache.keys.removeIf { it.startsWith("$sessionKey|") }
+        synchronized(sessionEndpointCache) {
+            sessionEndpointCache.keys.removeIf { it.startsWith("$sessionKey|") }
+        }
         val calls = activeEpisodeCalls.remove(sessionKey) ?: return
         var cancelledCount = 0
         synchronized(calls) {
@@ -533,9 +550,9 @@ object MangayomiJsRunner {
         skipNonEnglishSubs: Boolean = true,
     ): Result<List<ResolvedStream>> {
         val builder = Context.newBuilder("js")
+            .engine(sharedEngine)
             .allowHostAccess(HostAccess.ALL)
             .option("js.ecmascript-version", "latest")
-            .option("engine.WarnInterpreterOnly", "false")
 
         builder.build().use { cx ->
             val bindings = cx.getBindings("js")
