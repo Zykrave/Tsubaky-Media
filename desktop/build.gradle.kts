@@ -32,7 +32,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Tsubaky-Media"
-            packageVersion = "1.1.5"
+            packageVersion = "1.1.6"
 
             windows {
                 iconFile.set(project.file("src/main/resources/icon.ico"))

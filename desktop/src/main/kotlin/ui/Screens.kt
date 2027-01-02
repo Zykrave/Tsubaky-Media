@@ -7480,7 +7480,7 @@ fun SettingsScreen(appState: DesktopAppState) {
                     color = TsubakyColors.OnSurface,
                 )
                 Text(
-                    "Version 1.1.5 · Compose Multiplatform JVM",
+                    "Version 1.1.6 · Compose Multiplatform JVM",
                     style = MaterialTheme.typography.bodySmall,
                     color = TsubakyColors.OnSurfaceVariant,
                 )

@@ -89,7 +89,7 @@ object ExtensionIndexFetcher {
                 .uri(URI.create(cleanUrl))
                 .timeout(Duration.ofSeconds(25))
                 .header("Accept", "application/json")
-                .header("User-Agent", "Tsubaky-Media-Desktop/1.1.5")
+                .header("User-Agent", "Tsubaky-Media-Desktop/1.1.6")
                 .GET()
                 .build()
 
