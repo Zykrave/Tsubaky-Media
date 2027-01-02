@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.roundToInt
 
 data class ExternalTrack(
@@ -128,6 +129,8 @@ class DesktopMpvEngine(
     private var lib: LibMpvNative? = null
     private var ctx: Pointer? = null
     private var pollJob: Job? = null
+    private var stallWatchJob: Job? = null
+    private val mpvLogFile: File = File(System.getProperty("java.io.tmpdir"), "tsubaky_mpv.log")
     private var currentSettings: DesktopPlayerSettings = initialSettings
     private var currentSourceClass: PlaybackSourceClass = PlaybackSourceClass.LOCAL_FILE
     private var pendingLoad: PendingLoadRequest? = null
@@ -219,13 +222,18 @@ class DesktopMpvEngine(
                 )
                 native.mpv_set_option_string(handle, "keep-open", "yes")
                 native.mpv_set_option_string(handle, "terminal", "yes")
-                native.mpv_set_option_string(handle, "msg-level", "all=warn")
+                native.mpv_set_option_string(handle, "log-file", mpvLogFile.absolutePath)
+                native.mpv_set_option_string(handle, "msg-level", "ffmpeg=warn,network=info,all=info")
+                log("libmpv log file -> ${mpvLogFile.absolutePath}")
                 native.mpv_set_option_string(handle, "input-default-bindings", "no")
                 native.mpv_set_option_string(handle, "input-vo-keyboard", "no")
                 native.mpv_set_option_string(handle, "osc", "no")
                 native.mpv_set_option_string(handle, "osd-level", "0")
                 native.mpv_set_option_string(handle, "sub-auto", "fuzzy")
                 native.mpv_set_option_string(handle, "ytdl", "no")
+                // Mitigate HTTP 429 HLS segment rate-limits with mild reconnect/backoff & bounded readahead
+                native.mpv_set_option_string(handle, "demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=2")
+                native.mpv_set_option_string(handle, "demuxer-readahead-secs", "10")
                 native.mpv_request_log_messages(handle, "warn")
 
                 val initStatus = native.mpv_initialize(handle)
@@ -297,6 +305,23 @@ class DesktopMpvEngine(
             return
         }
 
+        // Immediately cancel any previous stall guard & clear stale playback position/duration
+        // so episode switches reset Canvas/loading state cleanly before loadfile executes.
+        stallWatchJob?.cancel()
+        stallWatchJob = null
+        _state.update {
+            it.copy(
+                lastAttemptedUrl = url,
+                lastError = null,
+                eofReached = false,
+                isPaused = false,
+                isPlaying = true,
+                isBuffering = true,
+                positionMs = 0L,
+                durationMs = 0L,
+            )
+        }
+
         val request = PendingLoadRequest(
             url = url,
             headers = headers,
@@ -351,6 +376,10 @@ class DesktopMpvEngine(
         val extOpts = ExtensionMpvArgs.toFileOptions(sanitizedExtArgs)
         val combinedOpts = listOf(baseOpts, extOpts).filter { it.isNotBlank() }.joinToString(",")
 
+        // Cancel any in-flight stall guard before replacing the stream
+        stallWatchJob?.cancel()
+        stallWatchJob = null
+
         // Safely set user-agent / referrer properties when provided
         MpvNetworkOptions.extractUserAgent(req.headers)?.let {
             native.mpv_set_property_string(handle, "user-agent", it)
@@ -386,27 +415,20 @@ class DesktopMpvEngine(
         applySubtitleStylingLocked(native, handle, currentSettings, sourceClass)
         native.mpv_set_property_string(handle, "pause", "no")
 
-        for (sub in req.externalSubtitles) {
-            val subHeaders = sub.headers.ifEmpty { req.headers }
-            log(MpvNetworkOptions.auxAttachLogLine("sub", sub.url, subHeaders))
-            val subOpts = MpvNetworkOptions.buildPerFilePerformanceOptions(
-                sourceClass = classifySourceUrl(sub.url),
-                headers = subHeaders,
-            )
-            if (subOpts.isNotBlank()) {
-                native.mpv_set_property_string(handle, "http-header-fields", MpvNetworkOptions.formatHeaderFields(subHeaders))
-                MpvNetworkOptions.extractUserAgent(subHeaders)?.let {
-                    native.mpv_set_property_string(handle, "user-agent", it)
-                }
-                MpvNetworkOptions.extractReferrer(subHeaders)?.let {
-                    native.mpv_set_property_string(handle, "referrer", it)
-                }
-            }
-            if (sub.title.isNullOrBlank()) {
-                native.commandAsync(handle, 0L, "sub-add", sub.url, "auto")
-            } else {
-                native.commandAsync(handle, 0L, "sub-add", sub.url, "auto", sub.title)
-            }
+        // Attach ONLY the first preferred/English subtitle eagerly on initial load
+        // (avoids firing 18+ parallel sub-add requests & mutating global headers per track).
+        // Remaining subtitle tracks stay as lazy metadata until explicitly selected.
+        val initialSub = req.externalSubtitles.firstOrNull { sub ->
+            val tag = "${sub.lang.orEmpty()} ${sub.title.orEmpty()}".lowercase()
+            tag.contains("en") || tag.contains("english")
+        } ?: req.externalSubtitles.firstOrNull()
+        if (initialSub != null) {
+            val resolvedSubTarget = materializeSubtitlePath(initialSub.url)
+            log(MpvNetworkOptions.auxAttachLogLine("sub-initial", resolvedSubTarget, initialSub.headers.ifEmpty { req.headers }))
+            native.mpv_set_property_string(handle, "sub-visibility", "yes")
+            val safeTitle = initialSub.title?.trim().orEmpty()
+            val safeLang = initialSub.lang?.trim().orEmpty()
+            native.commandAsync(handle, 0L, "sub-add", resolvedSubTarget, "select", safeTitle, safeLang)
         }
         for (audio in req.externalAudioTracks) {
             val audioHeaders = audio.headers.ifEmpty { req.headers }
@@ -426,9 +448,63 @@ class DesktopMpvEngine(
                 isPaused = false,
                 isPlaying = true,
                 isBuffering = true,
-                positionMs = req.startPositionMs,
+                positionMs = 0L,
+                durationMs = 0L,
             )
         }
+
+        // 12-second buffer stall guard when stuck at 00:00 / 00:00
+        stallWatchJob?.cancel()
+        val watchedUrl = req.url
+        stallWatchJob = engineScope.launch {
+            delay(12_000L)
+            val st = _state.value
+            if (!released && st.lastAttemptedUrl == watchedUrl && st.positionMs == 0L && st.durationMs == 0L && st.lastError == null) {
+                val idle = synchronized(lock) {
+                    val n = lib
+                    val h = ctx
+                    if (n != null && h != null) n.getPropertyStringSafe(h, "idle-active") else null
+                }
+                val msg = "Video buffer stalled (12s at 00:00). Retry or try another server. Log: ${mpvLogFile.absolutePath}"
+                log("$msg (idle-active=$idle, url=${watchedUrl.substringBefore('?')})")
+                _state.update {
+                    it.copy(
+                        lastError = msg,
+                        isBuffering = false,
+                        isPlaying = false,
+                        isPaused = true,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun materializeSubtitlePath(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return trimmed
+        val lower = trimmed.lowercase()
+        val isRemoteOrFile = lower.startsWith("http://") ||
+            lower.startsWith("https://") ||
+            lower.startsWith("file://")
+        if (isRemoteOrFile) return trimmed
+        val maybeFile = runCatching { File(trimmed) }.getOrNull()
+        if (maybeFile != null && !trimmed.contains('\n') && maybeFile.isFile) return maybeFile.absolutePath
+
+        // Some extensions pass raw WEBVTT/SRT subtitle text instead of a URL or file path.
+        val looksLikeRawSubtitle = trimmed.startsWith("WEBVTT", ignoreCase = true) ||
+            trimmed.contains("-->") ||
+            trimmed.contains('\n')
+        if (!looksLikeRawSubtitle) return trimmed
+
+        return runCatching {
+            val dir = File(System.getProperty("java.io.tmpdir"), "tsubaky_subs").apply { mkdirs() }
+            val ext = if (trimmed.startsWith("WEBVTT", ignoreCase = true)) "vtt" else "srt"
+            val out = File(dir, "inline_${trimmed.hashCode().toUInt()}.$ext")
+            if (!out.isFile || out.length() == 0L) {
+                out.writeText(trimmed, Charsets.UTF_8)
+            }
+            out.absolutePath
+        }.getOrElse { trimmed }
     }
 
     private fun isLikelyWebPageUrl(rawUrl: String): Boolean {
@@ -717,8 +793,73 @@ class DesktopMpvEngine(
         val value = id?.toString() ?: "no"
         withMpv { native, handle ->
             native.mpv_set_property_string(handle, "sid", value)
+            if (id != null) {
+                native.mpv_set_property_string(handle, "sub-visibility", "yes")
+            }
         }
         _state.update { it.copy(selectedSubtitleTrackId = id) }
+    }
+
+    fun addSubtitleTrack(path: String, title: String? = null, lang: String? = null) {
+        val cleanPath = path.trim()
+        if (cleanPath.isEmpty()) return
+        engineScope.launch {
+            val prevIds = _state.value.subtitleTracks.map { it.id }.toSet()
+            val prevCount = prevIds.size
+            synchronized(lock) {
+                val native = lib ?: return@launch
+                val handle = ctx ?: return@launch
+                val safeTitle = title?.trim().orEmpty()
+                val safeLang = lang?.trim().orEmpty()
+                native.mpv_set_property_string(handle, "sub-visibility", "yes")
+                native.commandAsync(handle, 0L, "sub-add", cleanPath, "select", safeTitle, safeLang)
+            }
+            // Short retry loop waits for async sub-add to appear in mpv's track-list
+            // so the UI and CC button light up immediately instead of waiting for the 1s poll.
+            repeat(6) { attempt ->
+                delay(80L)
+                var foundNew = false
+                synchronized(lock) {
+                    val native = lib ?: return@launch
+                    val handle = ctx ?: return@launch
+                    val trackCount = native.getPropertyStringSafe(handle, "track-list/count")?.toIntOrNull() ?: 0
+                    val parsedSubs = mutableListOf<MpvTrack>()
+                    var selSid = _state.value.selectedSubtitleTrackId
+                    for (i in 0 until trackCount) {
+                        val type = native.getPropertyStringSafe(handle, "track-list/$i/type") ?: continue
+                        if (type != "sub") continue
+                        val id = native.getPropertyStringSafe(handle, "track-list/$i/id")?.toIntOrNull() ?: continue
+                        val track = MpvTrack(
+                            id = id,
+                            type = type,
+                            title = native.getPropertyStringSafe(handle, "track-list/$i/title"),
+                            lang = native.getPropertyStringSafe(handle, "track-list/$i/lang"),
+                            codec = native.getPropertyStringSafe(handle, "track-list/$i/codec"),
+                            isDefault = native.getPropertyStringSafe(handle, "track-list/$i/default") == "yes",
+                            isSelected = native.getPropertyStringSafe(handle, "track-list/$i/selected") == "yes",
+                        )
+                        parsedSubs.add(track)
+                        if (track.isSelected) selSid = id
+                    }
+                    if (parsedSubs.isNotEmpty() && (parsedSubs.size > prevCount || parsedSubs.any { it.id !in prevIds } || attempt == 5)) {
+                        val newTrack = parsedSubs.firstOrNull { it.id !in prevIds } ?: parsedSubs.last()
+                        val targetSid = selSid ?: newTrack.id
+                        native.mpv_set_property_string(handle, "sub-visibility", "yes")
+                        if (selSid == null) {
+                            native.mpv_set_property_string(handle, "sid", targetSid.toString())
+                        }
+                        _state.update {
+                            it.copy(
+                                subtitleTracks = parsedSubs,
+                                selectedSubtitleTrackId = targetSid,
+                            )
+                        }
+                        foundNew = parsedSubs.size > prevCount || parsedSubs.any { it.id !in prevIds }
+                    }
+                }
+                if (foundNew) return@launch
+            }
+        }
     }
 
     fun cycleResizeMode(): PlayerResizeMode {
@@ -809,6 +950,11 @@ class DesktopMpvEngine(
                             subTracks = parsedSubs
                         }
 
+                        if ((timePos ?: 0.0) > 0.0 || (duration ?: 0.0) > 0.0) {
+                            stallWatchJob?.cancel()
+                            stallWatchJob = null
+                        }
+
                         _state.update {
                             it.copy(
                                 isPaused = isPaused,
@@ -841,6 +987,8 @@ class DesktopMpvEngine(
             released = true
             pollJob?.cancel()
             pollJob = null
+            stallWatchJob?.cancel()
+            stallWatchJob = null
             val native = lib
             val handle = ctx
             lib = null

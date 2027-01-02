@@ -16,39 +16,25 @@ data class DesktopBuiltInRepo(
 object BuiltInExtensionRepos {
     val all: List<DesktopBuiltInRepo> = listOf(
         DesktopBuiltInRepo(
-            id = "anime_main",
-            name = "Yuzono Anime Repo",
+            id = "anime_js_main",
+            name = "Mangayomi Anime Extensions (JS)",
             category = "Anime",
-            url = "https://raw.githubusercontent.com/yuzono/anime-repo/repo/index.min.json",
-            description = "Primary built-in Anime extension repository (GitHub raw).",
+            url = "https://raw.githubusercontent.com/Mallyd11/mangayomi-anime-extensions/main/anime_index.json",
+            description = "PC-compatible JavaScript Anime extension index (Mangayomi).",
         ),
         DesktopBuiltInRepo(
-            id = "anime_backup",
-            name = "Yuzono Anime Repo (CDN Backup)",
-            category = "Anime",
-            url = "https://cdn.jsdelivr.net/gh/yuzono/anime-repo@repo/index.min.json",
-            description = "jsDelivr CDN mirror for the built-in Anime repository.",
-        ),
-        DesktopBuiltInRepo(
-            id = "manga_main",
-            name = "Keiyoushi Manga Repo",
+            id = "manga_js_main",
+            name = "Mangayomi Manga Extensions (JS)",
             category = "Manga",
-            url = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb",
-            description = "Primary built-in Manga extension repository (GitHub raw).",
-        ),
-        DesktopBuiltInRepo(
-            id = "manga_backup",
-            name = "Keiyoushi Manga Repo (CDN Backup)",
-            category = "Manga",
-            url = "https://cdn.jsdelivr.net/gh/keiyoushi/extensions@repo/index.pb",
-            description = "jsDelivr CDN mirror for the built-in Manga repository.",
+            url = "https://raw.githubusercontent.com/Swakshan/mangayomi-swak-extensions/refs/heads/main/index.json",
+            description = "PC-compatible JavaScript Manga extension index (Mangayomi).",
         ),
         DesktopBuiltInRepo(
             id = "novel_main",
-            name = "LNReader Plugins",
+            name = "LNReader Plugins (JS)",
             category = "Novel",
             url = "https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json",
-            description = "Built-in Novel plugins index (v3.0.0).",
+            description = "Built-in JavaScript Novel plugins index (LNReader v3.0.0).",
         ),
     )
 

@@ -49,6 +49,7 @@ object MangayomiJsRunner {
 
     private const val STEP_TIMEOUT_SEC = 20L
     private const val RESULT_CACHE_TTL_MS = 60_000L
+    private const val M3U8_CACHE_TTL_MS = 45_000L
     private const val DEFAULT_MANGAYOMI_INDEX =
         "https://raw.githubusercontent.com/Mallyd11/mangayomi-anime-extensions/main/anime_index.json"
 
@@ -57,11 +58,72 @@ object MangayomiJsRunner {
         val result: Result<List<ResolvedStream>>,
     )
 
+    private data class CachedHttpResponse(
+        val timestampMs: Long,
+        val jsonResponse: String,
+    )
+
     private val json = Json { ignoreUnknownKeys = true }
     private val indexCache = ConcurrentHashMap<String, List<MangayomiIndexItem>>()
     private val prefsStore = ConcurrentHashMap<String, String>()
     private val inFlightResolutions = ConcurrentHashMap<String, CompletableDeferred<Result<List<ResolvedStream>>>>()
     private val recentResolutions = ConcurrentHashMap<String, CachedResolution>()
+    private val m3u8ResponseCache = ConcurrentHashMap<String, CachedHttpResponse>()
+    private val sessionEndpointCache = ConcurrentHashMap<String, String>()
+    private val activeEpisodeCalls = ConcurrentHashMap<String, MutableSet<okhttp3.Call>>()
+    private val cancelledSessions = ConcurrentHashMap.newKeySet<String>()
+
+    @Volatile
+    private var activeSessionKey: String? = null
+
+    @Volatile
+    private var preferEnglishSubOnly: Boolean = true
+
+    fun beginEpisodeSession(sessionKey: String, englishSubOnly: Boolean = true) {
+        activeSessionKey = sessionKey
+        preferEnglishSubOnly = englishSubOnly
+        cancelledSessions.remove(sessionKey)
+    }
+
+    fun cancelEpisodeCalls(sessionKey: String) {
+        cancelledSessions.add(sessionKey)
+        sessionEndpointCache.keys.removeIf { it.startsWith("$sessionKey|") }
+        val calls = activeEpisodeCalls.remove(sessionKey) ?: return
+        var cancelledCount = 0
+        synchronized(calls) {
+            for (call in calls) {
+                if (!call.isCanceled()) {
+                    call.cancel()
+                    cancelledCount++
+                }
+            }
+            calls.clear()
+        }
+        if (cancelledCount > 0) {
+            log("Cancelled $cancelledCount stale HTTP call(s) for session $sessionKey")
+        }
+    }
+
+    fun cancelAllOtherEpisodes(currentSessionKey: String) {
+        val keys = activeEpisodeCalls.keys.toList()
+        for (key in keys) {
+            if (key != currentSessionKey) {
+                cancelEpisodeCalls(key)
+            }
+        }
+    }
+
+    private fun isNonEnglishSubtitleUrl(rawUrl: String): Boolean {
+        val lower = rawUrl.lowercase()
+        val pathOnly = lower.substringBefore('?')
+        val isSub = pathOnly.endsWith(".vtt") || pathOnly.endsWith(".srt") || pathOnly.endsWith(".ass") || pathOnly.endsWith(".ssa")
+        if (!isSub) return false
+        val fileName = pathOnly.substringAfterLast('/')
+        val isEnglish = Regex("""(^|[^a-z])(en|eng|english)([^a-z]|$)""").containsMatchIn(fileName) ||
+            Regex("""[?&](lang|language)=(en|eng|english)(&|$)""").containsMatchIn(lower)
+        if (isEnglish) return false
+        return Regex("""(^|[^a-z])(es|spa|fr|fra|fre|de|deu|ger|pt|por|pob|ru|rus|ar|ara|it|ita|pl|pol|tr|tur|id|ind|vi|vie|th|tha|ko|kor|zh|chi|hi|hin|nl|dut|ja|jpn)([^a-z]|$)""").containsMatchIn(fileName)
+    }
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -86,7 +148,10 @@ object MangayomiJsRunner {
         System.err.println("[MangayomiJS] $message")
     }
 
-    class HttpBridge {
+    class HttpBridge(
+        private val sessionKey: String? = null,
+        private val skipNonEnglishSubs: Boolean = true,
+    ) {
         @HostAccess.Export
         fun get(url: String, headersJson: String?): String = execute("GET", url, headersJson, null)
 
@@ -95,6 +160,44 @@ object MangayomiJsRunner {
             execute("POST", url, headersJson, body ?: "")
 
         private fun execute(method: String, url: String, headersJson: String?, body: String?): String {
+            if (sessionKey != null && sessionKey in cancelledSessions) {
+                log("Aborted HTTP $method (session $sessionKey cancelled): ${url.substringBefore('?')}")
+                return buildJsonResponse(0, "", emptyMap())
+            }
+            val cleanUrl = url.substringBefore('?')
+            val lowerClean = cleanUrl.lowercase()
+
+            // Skip eager non-English subtitle downloads during initial resolution
+            if (method == "GET" && skipNonEnglishSubs && isNonEnglishSubtitleUrl(url)) {
+                log("Skipped non-English subtitle GET: $cleanUrl")
+                return buildJsonResponse(200, "", emptyMap())
+            }
+
+            // Short-TTL cache for master/variant .m3u8 playlist GETs
+            val isM3u8 = method == "GET" && lowerClean.endsWith(".m3u8")
+            if (isM3u8) {
+                m3u8ResponseCache[url]?.let { cached ->
+                    if (System.currentTimeMillis() - cached.timestampMs < M3U8_CACHE_TTL_MS) {
+                        log("HTTP GET [CACHE] $cleanUrl")
+                        return cached.jsonResponse
+                    } else {
+                        m3u8ResponseCache.remove(url)
+                    }
+                }
+            }
+
+            // Per-session cache for watch/ and ajax/episode/list/ GETs so they aren't fetched twice
+            val isSessionCacheable = method == "GET" && sessionKey != null &&
+                (lowerClean.contains("/watch/") || lowerClean.contains("/ajax/episode/list/"))
+            val sessionCacheKey = if (isSessionCacheable) "$sessionKey|$url" else null
+            if (sessionCacheKey != null) {
+                sessionEndpointCache[sessionCacheKey]?.let { cached ->
+                    log("HTTP GET [SESSION-CACHE] $cleanUrl")
+                    return cached
+                }
+            }
+
+            var callRef: okhttp3.Call? = null
             return try {
                 val headers = parseHeaders(headersJson)
                 val reqBuilder = Request.Builder().url(url)
@@ -112,19 +215,42 @@ object MangayomiJsRunner {
                 } else {
                     reqBuilder.get()
                 }
-                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    val respBody = resp.body?.string().orEmpty()
+                val call = httpClient.newCall(reqBuilder.build())
+                callRef = call
+                if (sessionKey != null) {
+                    val bucket = activeEpisodeCalls.getOrPut(sessionKey) { mutableSetOf() }
+                    synchronized(bucket) { bucket.add(call) }
+                    if (sessionKey in cancelledSessions) {
+                        call.cancel()
+                        return buildJsonResponse(0, "", emptyMap())
+                    }
+                }
+                call.execute().use { resp ->
+                    val respBody = resp.body.string()
                     val hdrMap = resp.headers.toMultimap().mapValues { it.value.joinToString(", ") }
                     if (resp.code == 403 || resp.code == 503) {
-                        log("HTTP ${resp.code} (possible Cloudflare/WAF) for ${url.substringBefore('?')}")
+                        log("HTTP ${resp.code} (possible Cloudflare/WAF) for $cleanUrl")
                     } else {
-                        log("HTTP $method ${resp.code} (${respBody.length} bytes) ${url.substringBefore('?')}")
+                        log("HTTP $method ${resp.code} (${respBody.length} bytes) $cleanUrl")
                     }
-                    buildJsonResponse(resp.code, respBody, hdrMap)
+                    val jsonResp = buildJsonResponse(resp.code, respBody, hdrMap)
+                    if (isM3u8 && resp.isSuccessful && respBody.isNotBlank()) {
+                        m3u8ResponseCache[url] = CachedHttpResponse(System.currentTimeMillis(), jsonResp)
+                    }
+                    if (sessionCacheKey != null && resp.isSuccessful && respBody.isNotBlank()) {
+                        sessionEndpointCache[sessionCacheKey] = jsonResp
+                    }
+                    jsonResp
                 }
             } catch (e: Exception) {
-                log("HTTP $method failed for ${url.substringBefore('?')}: ${e.message}")
+                log("HTTP $method failed for $cleanUrl: ${e.message}")
                 buildJsonResponse(0, "", emptyMap())
+            } finally {
+                if (sessionKey != null && callRef != null) {
+                    activeEpisodeCalls[sessionKey]?.let { bucket ->
+                        synchronized(bucket) { bucket.remove(callRef) }
+                    }
+                }
             }
         }
 
@@ -284,8 +410,10 @@ object MangayomiJsRunner {
         entry: DesktopExtensionEntry,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String? = null,
     ): Result<List<ResolvedStream>> {
-        val dedupKey = "${entry.pkg.ifBlank { entry.name }}|${animeTitle.trim().lowercase()}|$episodeNumber"
+        val altNorm = alternateTitle?.trim()?.takeIf { it.isNotEmpty() && !it.equals(animeTitle.trim(), ignoreCase = true) }
+        val dedupKey = "${entry.pkg.ifBlank { entry.name }}|${animeTitle.trim().lowercase()}|${altNorm?.lowercase().orEmpty()}|$episodeNumber"
 
         // Short-lived cache prevents repeat Play clicks from re-scraping
         recentResolutions[dedupKey]?.let { cached ->
@@ -311,6 +439,8 @@ object MangayomiJsRunner {
             return raced.await()
         }
 
+        val sessionKey = activeSessionKey
+        val skipNonEnglish = preferEnglishSubOnly
         return try {
             val result = withContext(Dispatchers.IO) {
                 try {
@@ -330,19 +460,35 @@ object MangayomiJsRunner {
                     log("Starting GraalJS resolution for \"${matched.name}\" v${matched.version} :: \"$animeTitle\" EP $episodeNumber")
                     val jsFile = downloadAndCacheJs(matched)
                     val rawJs = jsFile.readText(Charsets.UTF_8)
-                    executeLifecycle(matched, rawJs, animeTitle, episodeNumber)
-                } catch (e: Exception) {
-                    val msg = "GraalJS error in \"${entry.name}\": ${e.message ?: e::class.simpleName}"
+                    executeLifecycle(matched, rawJs, animeTitle, episodeNumber, altNorm, sessionKey, skipNonEnglish)
+                } catch (_: java.util.concurrent.TimeoutException) {
+                    val msg = "Extension \"${entry.name}\" timed out while resolving \"$animeTitle\" EP $episodeNumber."
                     log(msg)
                     Result.failure(
                         ExtensionResolutionException(
                             message = msg,
-                            kind = ResolutionErrorKind.INVALID_STREAM_URL,
+                            kind = ResolutionErrorKind.TIMEOUT,
+                        ),
+                    )
+                } catch (e: Exception) {
+                    val isTimeout = e.cause is java.util.concurrent.TimeoutException ||
+                        e.message?.contains("timed out", ignoreCase = true) == true
+                    val msg = if (isTimeout) {
+                        "Extension \"${entry.name}\" timed out while resolving \"$animeTitle\" EP $episodeNumber."
+                    } else {
+                        "GraalJS error in \"${entry.name}\": ${e.message ?: e::class.simpleName}"
+                    }
+                    log(msg)
+                    Result.failure(
+                        ExtensionResolutionException(
+                            message = msg,
+                            kind = if (isTimeout) ResolutionErrorKind.TIMEOUT else ResolutionErrorKind.EXTENSION_ERROR,
                         ),
                     )
                 }
             }
-            if (result.isSuccess) {
+            val wasCancelled = sessionKey != null && sessionKey in cancelledSessions
+            if (result.isSuccess && !wasCancelled) {
                 recentResolutions[dedupKey] = CachedResolution(System.currentTimeMillis(), result)
             }
             deferred.complete(result)
@@ -382,6 +528,9 @@ object MangayomiJsRunner {
         rawJs: String,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String? = null,
+        sessionKey: String? = null,
+        skipNonEnglishSubs: Boolean = true,
     ): Result<List<ResolvedStream>> {
         val builder = Context.newBuilder("js")
             .allowHostAccess(HostAccess.ALL)
@@ -390,7 +539,7 @@ object MangayomiJsRunner {
 
         builder.build().use { cx ->
             val bindings = cx.getBindings("js")
-            bindings.putMember("__tsubaky_http", HttpBridge())
+            bindings.putMember("__tsubaky_http", HttpBridge(sessionKey, skipNonEnglishSubs))
             bindings.putMember("__tsubaky_dom", DomBridge())
             bindings.putMember("__tsubaky_prefs", PrefsBridge(item.name))
             bindings.putMember("__tsubaky_log", LogBridge())
@@ -404,7 +553,6 @@ object MangayomiJsRunner {
                 .replace(Regex("""(?m)^\s*export\s+"""), "")
             cx.eval("js", adaptedJs)
 
-            val safeTitle = jsonStr(animeTitle)
             val safeName = jsonStr(item.name)
             val safeBase = jsonStr(item.baseUrl)
             val safeApi = jsonStr(item.apiUrl)
@@ -433,34 +581,52 @@ object MangayomiJsRunner {
                 return failure("${item.name}: failed to instantiate DefaultExtension.")
             }
 
-            // Step 1: search(query, page, filters)
-            log("search(\"$animeTitle\", 1, [])")
-            val searchPromise = cx.eval("js", "globalThis.__ext.search($safeTitle, 1, [])")
-            val searchVal = awaitPromise(searchPromise, "search")
-            bindings.putMember("__searchRes", searchVal)
+            // Step 1: search(query, page, filters) with optional alternate title fallback
+            fun runSearch(query: String): String {
+                val safeQuery = jsonStr(query)
+                log("search(\"$query\", 1, [])")
+                val searchPromise = cx.eval("js", "globalThis.__ext.search($safeQuery, 1, [])")
+                val searchVal = awaitPromise(searchPromise, "search")
+                bindings.putMember("__searchRes", searchVal)
+                return cx.eval(
+                    "js",
+                    """
+                    (() => {
+                        const sr = globalThis.__searchRes;
+                        const list = (sr && sr.list) ? sr.list : (Array.isArray(sr) ? sr : []);
+                        if (!list || list.length === 0) return '';
+                        const q = $safeQuery.toLowerCase();
+                        let target = list[0];
+                        for (const item of list) {
+                            const nm = String(item?.name ?? '').toLowerCase();
+                            if (nm === q) { target = item; break; }
+                        }
+                        return String(target?.link ?? target?.url ?? '');
+                    })()
+                    """.trimIndent(),
+                ).asString()
+            }
 
-            val animeUrl = cx.eval(
-                "js",
-                """
-                (() => {
-                    const sr = globalThis.__searchRes;
-                    const list = (sr && sr.list) ? sr.list : (Array.isArray(sr) ? sr : []);
-                    if (!list || list.length === 0) return '';
-                    const q = $safeTitle.toLowerCase();
-                    let target = list[0];
-                    for (const item of list) {
-                        const nm = String(item?.name ?? '').toLowerCase();
-                        if (nm === q) { target = item; break; }
-                    }
-                    return String(target?.link ?? target?.url ?? '');
-                })()
-                """.trimIndent(),
-            ).asString()
+            var matchedTitle = animeTitle
+            var animeUrl = runSearch(animeTitle)
+            if (animeUrl.isBlank() && !alternateTitle.isNullOrBlank() && !alternateTitle.equals(animeTitle, ignoreCase = true)) {
+                log("0 search results for \"$animeTitle\"; retrying with alternate title \"$alternateTitle\"")
+                matchedTitle = alternateTitle
+                animeUrl = runSearch(alternateTitle)
+            }
 
             if (animeUrl.isBlank()) {
-                return failure("Extension \"${item.name}\" returned 0 search results for \"$animeTitle\".")
+                val tried = if (!alternateTitle.isNullOrBlank() && !alternateTitle.equals(animeTitle, ignoreCase = true)) {
+                    "\"$animeTitle\" or \"$alternateTitle\""
+                } else {
+                    "\"$animeTitle\""
+                }
+                return failure(
+                    message = "Extension \"${item.name}\" returned 0 search results for $tried.",
+                    kind = ResolutionErrorKind.NO_SEARCH_RESULTS,
+                )
             }
-            log("search matched animeUrl=$animeUrl")
+            log("search matched animeUrl=$animeUrl (query=\"$matchedTitle\")")
 
             // Step 2: getDetail(url)
             val safeAnimeUrl = jsonStr(animeUrl)
@@ -493,7 +659,10 @@ object MangayomiJsRunner {
             ).asString()
 
             if (epUrl.isBlank()) {
-                return failure("Extension \"${item.name}\" returned 0 episodes for \"$animeTitle\" ($animeUrl).")
+                return failure(
+                    message = "Extension \"${item.name}\" returned 0 episodes for \"$matchedTitle\" ($animeUrl).",
+                    kind = ResolutionErrorKind.NO_EPISODES,
+                )
             }
             log("getDetail matched epUrl=$epUrl for EP $episodeNumber")
 
@@ -506,7 +675,10 @@ object MangayomiJsRunner {
             val videosJson = cx.eval("js", "JSON.stringify(globalThis.__videosRes || [])").asString()
             val streams = parseVideosJson(videosJson, item.name)
             if (streams.isEmpty()) {
-                return failure("Extension \"${item.name}\" returned no playable stream URLs for \"$animeTitle\" EP $episodeNumber.")
+                return failure(
+                    message = "Extension \"${item.name}\" returned no playable stream URLs for \"$matchedTitle\" EP $episodeNumber.",
+                    kind = ResolutionErrorKind.NO_STREAMS,
+                )
             }
 
             streams.forEach { s ->
@@ -517,12 +689,15 @@ object MangayomiJsRunner {
         }
     }
 
-    private fun failure(message: String): Result<List<ResolvedStream>> {
+    private fun failure(
+        message: String,
+        kind: ResolutionErrorKind = ResolutionErrorKind.EXTENSION_ERROR,
+    ): Result<List<ResolvedStream>> {
         log(message)
         return Result.failure(
             ExtensionResolutionException(
                 message = message,
-                kind = ResolutionErrorKind.INVALID_STREAM_URL,
+                kind = kind,
             ),
         )
     }

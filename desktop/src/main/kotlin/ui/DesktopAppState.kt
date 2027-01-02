@@ -1,5 +1,6 @@
 package ui
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -49,6 +50,8 @@ sealed class DesktopRoute {
         val initialError: String? = null,
         val availableStreams: List<ResolvedStream> = emptyList(),
         val sourceName: String? = null,
+        val resolveOnOpen: Boolean = false,
+        val resolveExtensionId: String? = null,
     ) : DesktopRoute()
 }
 
@@ -62,7 +65,7 @@ class DesktopAppState(private val scope: CoroutineScope) {
 
     private fun routeForStartTab(tab: String): DesktopRoute = when (tab.uppercase()) {
         "ANIME" -> DesktopRoute.AnimeList()
-        "MANGA" -> DesktopRoute.MangaList()
+        "MANGA" -> if (config.hideManga) DesktopRoute.Home else DesktopRoute.MangaList()
         "SEARCH" -> DesktopRoute.Search
         else -> DesktopRoute.Home
     }
@@ -114,11 +117,20 @@ class DesktopAppState(private val scope: CoroutineScope) {
     var isLoadingExtensions by mutableStateOf(false)
         private set
 
+    var hasAttemptedExtensionsLoad by mutableStateOf(false)
+        private set
+
     var statusBanner by mutableStateOf<String?>(null)
     var unreadNotifications by mutableIntStateOf(0)
     var isWaitingForAnilistAuth by mutableStateOf(false)
         private set
+    var isPlayerFullscreen by mutableStateOf(false)
+        private set
     private var anilistAuthJob: Job? = null
+
+    fun updatePlayerFullscreen(fullscreen: Boolean) {
+        isPlayerFullscreen = fullscreen
+    }
 
     init {
         restoreSessionAndRefresh()
@@ -126,6 +138,9 @@ class DesktopAppState(private val scope: CoroutineScope) {
 
     fun navigateTo(route: DesktopRoute) {
         if (currentRoute == route) return
+        if (route !is DesktopRoute.Player && isPlayerFullscreen) {
+            isPlayerFullscreen = false
+        }
         while (backStack.lastIndex > stackIndex) {
             backStack.removeAt(backStack.lastIndex)
         }
@@ -134,6 +149,7 @@ class DesktopAppState(private val scope: CoroutineScope) {
     }
 
     fun replaceRootWithHome() {
+        isPlayerFullscreen = false
         backStack.clear()
         backStack.add(DesktopRoute.Home)
         stackIndex = 0
@@ -144,11 +160,21 @@ class DesktopAppState(private val scope: CoroutineScope) {
     }
 
     fun goBack() {
-        if (canGoBack) stackIndex--
+        if (canGoBack) {
+            stackIndex--
+            if (currentRoute !is DesktopRoute.Player && isPlayerFullscreen) {
+                isPlayerFullscreen = false
+            }
+        }
     }
 
     fun goForward() {
-        if (canGoForward) stackIndex++
+        if (canGoForward) {
+            stackIndex++
+            if (currentRoute !is DesktopRoute.Player && isPlayerFullscreen) {
+                isPlayerFullscreen = false
+            }
+        }
     }
 
     fun triggerSearchFocus() {
@@ -178,6 +204,12 @@ class DesktopAppState(private val scope: CoroutineScope) {
                 if (mLists.isNotEmpty()) mangaLists = mLists
             }
             isLoading = false
+        }
+        if (fetchedExtensions.isEmpty() &&
+            !isLoadingExtensions &&
+            (config.showBuiltInRepos || config.extensionRepos.isNotEmpty())
+        ) {
+            refreshExtensions(force = false)
         }
     }
 
@@ -215,9 +247,33 @@ class DesktopAppState(private val scope: CoroutineScope) {
             ?: mangaLists.values.flatten().firstOrNull { it.id == mediaId }
     }
 
+    fun recentTimestamp(media: AnimeMedia): Long =
+        config.recentMediaTimestamps["${media.mediaType.apiValue}:${media.id}"] ?: 0L
+
+    fun recordRecentMedia(mediaId: Int, mediaType: MediaType = MediaType.ANIME) {
+        val key = "${mediaType.apiValue}:$mediaId"
+        val now = System.currentTimeMillis()
+        val prev = config.recentMediaTimestamps[key] ?: 0L
+        if (now - prev < 1_000L) return
+        config = config.copy(recentMediaTimestamps = config.recentMediaTimestamps + (key to now))
+        DesktopConfigStore.save(config)
+        findMedia(mediaId)?.let { existing ->
+            if (existing.listStatus == MediaListStatus.CURRENT) {
+                replaceMediaInState(existing)
+            }
+        }
+    }
+
     fun continueWatchingList(): List<AnimeMedia> {
-        return animeLists[MediaListStatus.CURRENT].orEmpty() +
-            mangaLists[MediaListStatus.CURRENT].orEmpty()
+        val combined = if (config.hideManga) {
+            animeLists[MediaListStatus.CURRENT].orEmpty()
+        } else {
+            animeLists[MediaListStatus.CURRENT].orEmpty() +
+                mangaLists[MediaListStatus.CURRENT].orEmpty()
+        }
+        return combined
+            .filterNot { it.id in config.hiddenFromHomeMediaIds }
+            .sortedByDescending { recentTimestamp(it) }
     }
 
     fun updateProgress(media: AnimeMedia, newProgress: Int, newStatus: MediaListStatus? = null) {
@@ -226,6 +282,11 @@ class DesktopAppState(private val scope: CoroutineScope) {
         val targetStatus = newStatus ?: media.listStatus ?: MediaListStatus.CURRENT
         val updated = media.copy(progress = clamped, listStatus = targetStatus)
 
+        val key = "${updated.mediaType.apiValue}:${updated.id}"
+        config = config.copy(
+            recentMediaTimestamps = config.recentMediaTimestamps + (key to System.currentTimeMillis()),
+        )
+        DesktopConfigStore.save(config)
         replaceMediaInState(updated)
 
         val token = config.anilistToken
@@ -246,6 +307,74 @@ class DesktopAppState(private val scope: CoroutineScope) {
         } else {
             statusBanner = "Sign in to AniList to sync progress (${updated.progressDisplay()})."
         }
+    }
+
+    fun saveQuickEdit(
+        media: AnimeMedia,
+        status: MediaListStatus,
+        progress: Int,
+        score: Int,
+        isPrivate: Boolean = media.id in config.privateListMediaIds,
+        hideFromHome: Boolean = media.id in config.hiddenFromHomeMediaIds,
+    ) {
+        val total = media.episodes
+        val clampedProgress = if (total != null) {
+            progress.coerceIn(0, total + media.seasonOffset)
+        } else {
+            progress.coerceAtLeast(0)
+        }
+        val clampedScore = score.coerceIn(0, 100)
+        val updated = media.copy(
+            listStatus = status,
+            progress = clampedProgress,
+            userScore = clampedScore,
+        )
+        val nextHidden = if (hideFromHome) config.hiddenFromHomeMediaIds + media.id else config.hiddenFromHomeMediaIds - media.id
+        val nextPrivate = if (isPrivate) config.privateListMediaIds + media.id else config.privateListMediaIds - media.id
+        val key = "${updated.mediaType.apiValue}:${updated.id}"
+        config = config.copy(
+            hiddenFromHomeMediaIds = nextHidden,
+            privateListMediaIds = nextPrivate,
+            recentMediaTimestamps = config.recentMediaTimestamps + (key to System.currentTimeMillis()),
+        )
+        DesktopConfigStore.save(config)
+        replaceMediaInState(updated)
+
+        val token = config.anilistToken
+        if (!token.isNullOrBlank()) {
+            scope.launch {
+                val ok = AnilistDesktopClient.updateMediaListEntry(
+                    mediaId = updated.id,
+                    status = status,
+                    progress = clampedProgress,
+                    token = token,
+                )
+                statusBanner = if (ok) {
+                    "Saved ${updated.displayTitle(config.englishOnly)}"
+                } else {
+                    "Saved locally (AniList sync failed)"
+                }
+            }
+        } else {
+            statusBanner = "Saved ${updated.displayTitle(config.englishOnly)} locally."
+        }
+    }
+
+    fun deleteMediaFromList(media: AnimeMedia) {
+        val cleared = media.copy(listStatus = null, progress = 0, userScore = 0)
+        trendingAnime = trendingAnime.map { if (it.id == media.id) cleared else it }
+        browseResults = browseResults.map { if (it.id == media.id) cleared else it }
+        if (media.mediaType == MediaType.MANGA) {
+            mangaLists = mangaLists.mapValues { (_, list) -> list.filterNot { it.id == media.id } }
+        } else {
+            animeLists = animeLists.mapValues { (_, list) -> list.filterNot { it.id == media.id } }
+        }
+        config = config.copy(
+            hiddenFromHomeMediaIds = config.hiddenFromHomeMediaIds - media.id,
+            privateListMediaIds = config.privateListMediaIds - media.id,
+        )
+        DesktopConfigStore.save(config)
+        statusBanner = "Removed ${media.displayTitle(config.englishOnly)} from list."
     }
 
     fun startAnilistOAuth() {
@@ -401,6 +530,28 @@ class DesktopAppState(private val scope: CoroutineScope) {
         DesktopConfigStore.save(config)
     }
 
+    fun setEnglishOnly(enabled: Boolean) {
+        if (config.englishOnly == enabled) return
+        config = config.copy(englishOnly = enabled)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setHideManga(hide: Boolean) {
+        if (config.hideManga == hide) return
+        config = config.copy(hideManga = hide)
+        if (hide) {
+            if (browseFilter.mediaType == MediaType.MANGA) {
+                browseFilter = browseFilter.copy(mediaType = MediaType.ANIME, format = null)
+                config = config.copy(searchMediaType = MediaType.ANIME.apiValue)
+                applyBrowseFilter(browseFilter)
+            }
+            if (currentRoute is DesktopRoute.MangaList) {
+                replaceRootWithHome()
+            }
+        }
+        DesktopConfigStore.save(config)
+    }
+
     fun setSkipExtensionIcons(skip: Boolean) {
         if (config.skipExtensionIcons == skip) return
         config = config.copy(skipExtensionIcons = skip)
@@ -469,6 +620,13 @@ class DesktopAppState(private val scope: CoroutineScope) {
         DesktopConfigStore.save(config)
     }
 
+    fun setDetailsTab(tab: String) {
+        val normalized = tab.uppercase().takeIf { it in setOf("OVERVIEW", "EPISODES", "RECOMMENDED") } ?: "EPISODES"
+        if (config.detailsTab == normalized) return
+        config = config.copy(detailsTab = normalized)
+        DesktopConfigStore.save(config)
+    }
+
     fun setMediaListDefaultStatus(status: String) {
         val normalized = MediaListStatus.fromApi(status)?.apiValue ?: MediaListStatus.CURRENT.apiValue
         if (config.mediaListDefaultStatus == normalized) return
@@ -494,6 +652,12 @@ class DesktopAppState(private val scope: CoroutineScope) {
         val normalized = format.takeIf { it in setOf("All", "TV", "Movie") } ?: "All"
         if (config.homeTopTrendingFormat == normalized) return
         config = config.copy(homeTopTrendingFormat = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setHomeTopTrendingCollapsed(collapsed: Boolean) {
+        if (config.homeTopTrendingCollapsed == collapsed) return
+        config = config.copy(homeTopTrendingCollapsed = collapsed)
         DesktopConfigStore.save(config)
     }
 
@@ -533,9 +697,12 @@ class DesktopAppState(private val scope: CoroutineScope) {
     }
 
     fun setShowBuiltInRepos(show: Boolean) {
-        config = config.copy(showBuiltInRepos = show)
+        config = config.copy(
+            showBuiltInRepos = show,
+            enabledBuiltInRepoIds = if (show) BuiltInExtensionRepos.all.map { it.id } else emptyList(),
+        )
         DesktopConfigStore.save(config)
-        refreshExtensions(force = false)
+        refreshExtensions(force = show)
     }
 
     fun setBuiltInRepoEnabled(id: String, enabled: Boolean) {
@@ -546,16 +713,24 @@ class DesktopAppState(private val scope: CoroutineScope) {
         refreshExtensions(force = false)
     }
 
-    val extensionStreamResolver: ExtensionStreamResolver = DesktopExtensionStreamResolver { extKey ->
-        fetchedExtensions.firstOrNull { entry ->
+    private fun findMatchingEntry(extKey: String, entries: List<DesktopExtensionEntry>): DesktopExtensionEntry? {
+        val key = extKey.trim()
+        if (key.isEmpty()) return null
+        return entries.firstOrNull { entry ->
             val rawKey = entry.pkg.ifBlank { entry.name }
             val prefixedKey = "${entry.category}:$rawKey"
-            extKey == prefixedKey ||
-                extKey == rawKey ||
-                (entry.pkg.isNotBlank() && extKey == entry.pkg) ||
-                extKey.equals(entry.name, ignoreCase = true)
+            key == prefixedKey ||
+                key == rawKey ||
+                (entry.pkg.isNotBlank() && key == entry.pkg) ||
+                key.equals(entry.name, ignoreCase = true)
         }
     }
+
+    val extensionStreamResolver: ExtensionStreamResolver = DesktopExtensionStreamResolver { extKey ->
+        findMatchingEntry(extKey, fetchedExtensions)
+    }
+
+    fun isExtensionsLoadingOrPending(): Boolean = isLoadingExtensions
 
     private fun isEntryEnabled(entry: DesktopExtensionEntry, enabledKeys: Set<String>): Boolean {
         val rawKey = entry.pkg.ifBlank { entry.name }
@@ -569,25 +744,31 @@ class DesktopAppState(private val scope: CoroutineScope) {
     fun installedAnimeExtensionEntries(): List<DesktopExtensionEntry> {
         val enabledKeys = config.enabledExtensionPkgs.toSet()
         return fetchedExtensions.filter { entry ->
+            val runtime = player.detectRuntimeFormat(entry)
+            val isDesktopCompatible = runtime != player.ExtensionRuntimeFormat.ANDROID_APK && runtime.windowsCompatible
             val isAnimeLike = entry.category.equals("Anime", ignoreCase = true) ||
                 player.MangayomiJsRunner.isMangayomiJsEntry(entry)
-            isAnimeLike && isEntryEnabled(entry, enabledKeys)
+            isDesktopCompatible && isAnimeLike && isEntryEnabled(entry, enabledKeys)
         }
     }
 
-    fun activeAnimeExtensionId(): String {
+    fun isPerAnimeExtensionOverride(mediaId: Int): Boolean {
+        val override = config.perAnimeExtensionMap[mediaId]?.trim().orEmpty()
+        if (override.isEmpty()) return false
+        return findMatchingEntry(override, installedAnimeExtensionEntries()) != null
+    }
+
+    fun activeAnimeExtensionId(mediaId: Int? = null): String {
         val matches = installedAnimeExtensionEntries()
-        val selected = config.selectedAnimeExtensionPkg?.trim().orEmpty()
-        if (selected.isNotEmpty()) {
-            val stillEnabled = matches.any { entry ->
-                val rawKey = entry.pkg.ifBlank { entry.name }
-                val prefixedKey = "${entry.category}:$rawKey"
-                selected == prefixedKey ||
-                    selected == rawKey ||
-                    (entry.pkg.isNotBlank() && selected == entry.pkg) ||
-                    selected.equals(entry.name, ignoreCase = true)
+        if (mediaId != null) {
+            val override = config.perAnimeExtensionMap[mediaId]?.trim().orEmpty()
+            if (override.isNotEmpty() && findMatchingEntry(override, matches) != null) {
+                return override
             }
-            if (stillEnabled) return selected
+        }
+        val selected = config.selectedAnimeExtensionPkg?.trim().orEmpty()
+        if (selected.isNotEmpty() && findMatchingEntry(selected, matches) != null) {
+            return selected
         }
         val firstMatch = matches.firstOrNull()
         if (firstMatch != null) {
@@ -596,17 +777,10 @@ class DesktopAppState(private val scope: CoroutineScope) {
         return ""
     }
 
-    fun activeAnimeExtensionLabel(): String {
-        val activeId = activeAnimeExtensionId()
+    fun activeAnimeExtensionLabel(mediaId: Int? = null): String {
+        val activeId = activeAnimeExtensionId(mediaId)
         if (activeId.isBlank()) return "No source"
-        val entry = fetchedExtensions.firstOrNull { entry ->
-            val rawKey = entry.pkg.ifBlank { entry.name }
-            val prefixedKey = "${entry.category}:$rawKey"
-            activeId == prefixedKey ||
-                activeId == rawKey ||
-                (entry.pkg.isNotBlank() && activeId == entry.pkg) ||
-                activeId.equals(entry.name, ignoreCase = true)
-        }
+        val entry = findMatchingEntry(activeId, fetchedExtensions)
         return entry?.name ?: activeId.substringAfter(':').ifBlank { "No source" }
     }
 
@@ -614,6 +788,37 @@ class DesktopAppState(private val scope: CoroutineScope) {
         val normalized = pkgKey?.trim()?.takeIf { it.isNotEmpty() }
         if (config.selectedAnimeExtensionPkg == normalized) return
         config = config.copy(selectedAnimeExtensionPkg = normalized)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setPerAnimeExtension(mediaId: Int, pkgKey: String) {
+        val normalized = pkgKey.trim()
+        if (normalized.isEmpty()) return
+        if (config.perAnimeExtensionMap[mediaId] == normalized) return
+        config = config.copy(perAnimeExtensionMap = config.perAnimeExtensionMap + (mediaId to normalized))
+        DesktopConfigStore.save(config)
+    }
+
+    fun clearPerAnimeExtension(mediaId: Int) {
+        if (!config.perAnimeExtensionMap.containsKey(mediaId)) return
+        config = config.copy(perAnimeExtensionMap = config.perAnimeExtensionMap - mediaId)
+        DesktopConfigStore.save(config)
+    }
+
+    fun setRememberSourceChoice(remember: Boolean) {
+        if (config.rememberSourceChoice == remember) return
+        config = config.copy(rememberSourceChoice = remember)
+        DesktopConfigStore.save(config)
+    }
+
+    fun getPerAnimeServer(mediaId: Int): String? =
+        config.perAnimeServerMap[mediaId]?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun setPerAnimeServer(mediaId: Int, serverName: String) {
+        val normalized = serverName.trim()
+        if (normalized.isEmpty()) return
+        if (config.perAnimeServerMap[mediaId] == normalized) return
+        config = config.copy(perAnimeServerMap = config.perAnimeServerMap + (mediaId to normalized))
         DesktopConfigStore.save(config)
     }
 
@@ -642,57 +847,67 @@ class DesktopAppState(private val scope: CoroutineScope) {
     }
 
     fun refreshExtensions(force: Boolean = false) {
+        if (!force && isLoadingExtensions) return
         scope.launch {
             isLoadingExtensions = true
-            if (force) ExtensionIndexFetcher.clearCache()
+            try {
+                if (force) ExtensionIndexFetcher.clearCache()
 
-            val allEntries = mutableListOf<DesktopExtensionEntry>()
-            val errors = linkedMapOf<String, String>()
+                val allEntries = mutableListOf<DesktopExtensionEntry>()
+                val errors = linkedMapOf<String, String>()
 
-            // Fetch enabled built-in repos when built-in toggle is ON
-            if (config.showBuiltInRepos) {
-                val enabledBuiltIns = BuiltInExtensionRepos.all.filter { it.id in config.enabledBuiltInRepoIds }
-                for (repo in enabledBuiltIns) {
+                // Fetch all PC-compatible built-in repos when the single toggle is ON
+                if (config.showBuiltInRepos) {
+                    for (repo in BuiltInExtensionRepos.all) {
+                        when (val res = ExtensionIndexFetcher.fetchRepo(
+                            repoUrl = repo.url,
+                            repoName = repo.name,
+                            category = repo.category,
+                            isBuiltIn = true,
+                            forceRefresh = force,
+                        )) {
+                            is RepoFetchResult.Success -> allEntries.addAll(res.entries)
+                            is RepoFetchResult.Error -> errors[repo.name] = res.message
+                        }
+                    }
+                }
+
+                // Fetch user-added custom repos
+                for (customUrl in config.extensionRepos) {
+                    val shortName = customUrl
+                        .removePrefix("https://")
+                        .removePrefix("http://")
+                        .substringBefore("/")
+                        .ifBlank { "Custom Repo" }
+                    val guessedCategory = when {
+                        customUrl.contains("manga", ignoreCase = true) -> "Manga"
+                        customUrl.contains("novel", ignoreCase = true) || customUrl.contains("lnreader", ignoreCase = true) -> "Novel"
+                        else -> "Anime"
+                    }
                     when (val res = ExtensionIndexFetcher.fetchRepo(
-                        repoUrl = repo.url,
-                        repoName = repo.name,
-                        category = repo.category,
-                        isBuiltIn = true,
+                        repoUrl = customUrl,
+                        repoName = shortName,
+                        category = guessedCategory,
+                        isBuiltIn = false,
                         forceRefresh = force,
                     )) {
                         is RepoFetchResult.Success -> allEntries.addAll(res.entries)
-                        is RepoFetchResult.Error -> errors[repo.name] = res.message
+                        is RepoFetchResult.Error -> errors[shortName] = res.message
                     }
                 }
-            }
 
-            // Fetch user-added custom repos
-            for (customUrl in config.extensionRepos) {
-                val shortName = customUrl
-                    .removePrefix("https://")
-                    .removePrefix("http://")
-                    .substringBefore("/")
-                    .ifBlank { "Custom Repo" }
-                val guessedCategory = when {
-                    customUrl.contains("manga", ignoreCase = true) -> "Manga"
-                    customUrl.contains("novel", ignoreCase = true) || customUrl.contains("lnreader", ignoreCase = true) -> "Novel"
-                    else -> "Anime"
-                }
-                when (val res = ExtensionIndexFetcher.fetchRepo(
-                    repoUrl = customUrl,
-                    repoName = shortName,
-                    category = guessedCategory,
-                    isBuiltIn = false,
-                    forceRefresh = force,
-                )) {
-                    is RepoFetchResult.Success -> allEntries.addAll(res.entries)
-                    is RepoFetchResult.Error -> errors[shortName] = res.message
-                }
+                fetchedExtensions = allEntries
+                    .filter { player.detectRuntimeFormat(it) != player.ExtensionRuntimeFormat.ANDROID_APK }
+                    .distinctBy { "${it.category}:${it.pkg.ifEmpty { it.name }}:${it.lang}" }
+                extensionFetchErrors = errors
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                extensionFetchErrors = mapOf("Extensions" to (e.message ?: "Failed to load extension repositories."))
+            } finally {
+                isLoadingExtensions = false
+                hasAttemptedExtensionsLoad = true
             }
-
-            fetchedExtensions = allEntries.distinctBy { "${it.category}:${it.pkg.ifEmpty { it.name }}:${it.lang}" }
-            extensionFetchErrors = errors
-            isLoadingExtensions = false
         }
     }
 
@@ -751,3 +966,5 @@ class DesktopAppState(private val scope: CoroutineScope) {
     private fun emptyListMap(): Map<MediaListStatus, List<AnimeMedia>> =
         MediaListStatus.entries.associateWith { emptyList() }
 }
+
+val LocalEnglishOnlyTitles = compositionLocalOf { false }

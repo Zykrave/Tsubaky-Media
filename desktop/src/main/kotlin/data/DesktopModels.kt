@@ -42,6 +42,8 @@ data class AnimeMedia(
     val id: Int,
     val mediaType: MediaType = MediaType.ANIME,
     val title: String,
+    val titleEnglish: String? = null,
+    val titleRomaji: String? = null,
     val subtitle: String = "",
     val coverUrl: String? = null,
     val bannerUrl: String? = null,
@@ -49,6 +51,11 @@ data class AnimeMedia(
     val seasonYear: Int? = null,
     val season: String? = null,
     val episodes: Int? = null,
+    val duration: Int? = null,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val countryOfOrigin: String? = null,
+    val isAdult: Boolean = false,
     val nextAiringEpisode: Int? = null,
     val status: String = "RELEASING",
     val averageScore: Int? = null,
@@ -66,6 +73,15 @@ data class AnimeMedia(
         val seasonalProgress = computeSeasonalEpisode(progress, seasonOffset)
         return "$seasonalProgress / $total"
     }
+
+    fun displayTitle(englishOnly: Boolean): String =
+        if (englishOnly) {
+            titleEnglish?.takeIf { it.isNotBlank() }
+                ?: titleRomaji?.takeIf { it.isNotBlank() }
+                ?: title
+        } else {
+            title
+        }
 }
 
 fun computeEpisodeOffset(previousSeasonEpisodes: Int): Int =
@@ -149,21 +165,31 @@ data class DesktopConfig(
     val defaultStartTab: String = "HOME",
     val hideSpoilerTags: Boolean = true,
     val adultOnly: Boolean = false,
+    val englishOnly: Boolean = false,
+    val hideManga: Boolean = false,
     val skipExtensionIcons: Boolean = false,
     val showNotificationDot: Boolean = true,
     val checkUpdatesOnLaunch: Boolean = true,
     val listSortOrder: String = "score",
     val episodesViewMode: String = "GRID",
     val episodesOldestFirst: Boolean = true,
+    val detailsTab: String = "EPISODES",
     val mediaListDefaultStatus: String = "CURRENT",
     val searchMediaType: String = "ANIME",
     val searchSortOption: String = "TRENDING_DESC",
     val homeTopTrendingFormat: String = "All",
+    val homeTopTrendingCollapsed: Boolean = false,
     val extensionsCategory: String = "Anime",
     val extensionsLangFilter: String = "All",
     val selectedAnimeExtensionPkg: String? = null,
+    val perAnimeExtensionMap: Map<Int, String> = emptyMap(),
+    val perAnimeServerMap: Map<Int, String> = emptyMap(),
+    val rememberSourceChoice: Boolean = true,
     val playerSettings: DesktopPlayerSettings = DesktopPlayerSettings(),
     val episodeResumePositions: Map<String, Long> = emptyMap(),
+    val recentMediaTimestamps: Map<String, Long> = emptyMap(),
+    val hiddenFromHomeMediaIds: Set<Int> = emptySet(),
+    val privateListMediaIds: Set<Int> = emptySet(),
 ) {
     val hasSavedSession: Boolean
         get() = !anilistToken.isNullOrBlank() || !malAccessToken.isNullOrBlank()

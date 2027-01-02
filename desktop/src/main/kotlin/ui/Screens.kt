@@ -3,13 +3,16 @@ package ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -39,13 +42,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,8 +115,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -122,6 +130,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle as ComposeTextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -130,7 +152,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 import androidx.compose.ui.window.Dialog
@@ -157,38 +181,376 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
+private val LocalQuickEditMedia = compositionLocalOf<(AnimeMedia) -> Unit> { {} }
+
+private fun Modifier.onRightClick(onClick: () -> Unit): Modifier = pointerInput(onClick) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                event.changes.forEach { it.consume() }
+                onClick()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun DesktopScreenHost(appState: DesktopAppState) {
     val windowState = LocalDesktopWindowState.current
-    when (val route = appState.currentRoute) {
-        is DesktopRoute.Login -> LoginScreen(appState)
-        is DesktopRoute.AnimeList -> MediaListScreen(appState, MediaType.ANIME, route.status)
-        is DesktopRoute.MangaList -> MediaListScreen(appState, MediaType.MANGA, route.status)
-        is DesktopRoute.Home -> HomeScreen(appState)
-        is DesktopRoute.Search -> SearchScreen(appState)
-        is DesktopRoute.Extensions -> ExtensionsScreen(appState)
-        is DesktopRoute.Profile -> ProfileScreen(appState)
-        is DesktopRoute.Settings -> SettingsScreen(appState)
-        is DesktopRoute.Details -> DetailsScreen(appState, mediaId = route.mediaId)
-        is DesktopRoute.Player -> {
-            val isFullscreen = windowState?.placement == androidx.compose.ui.window.WindowPlacement.Fullscreen
-            PlayerScreen(
+    var quickEditMedia by remember { mutableStateOf<AnimeMedia?>(null) }
+    var lastRightClickOffset by remember { mutableStateOf(IntOffset.Zero) }
+    var quickEditAnchorOffset by remember { mutableStateOf(IntOffset.Zero) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPointerEvent(PointerEventType.Press, pass = PointerEventPass.Initial) { event ->
+                val change = event.changes.firstOrNull() ?: return@onPointerEvent
+                if (event.buttons.isSecondaryPressed) {
+                    lastRightClickOffset = IntOffset(change.position.x.roundToInt(), change.position.y.roundToInt())
+                }
+            },
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalQuickEditMedia provides { media ->
+                quickEditAnchorOffset = lastRightClickOffset
+                quickEditMedia = media
+            },
+        ) {
+            when (val route = appState.currentRoute) {
+                is DesktopRoute.Login -> LoginScreen(appState)
+                is DesktopRoute.AnimeList -> MediaListScreen(appState, MediaType.ANIME, route.status)
+                is DesktopRoute.MangaList -> MediaListScreen(appState, MediaType.MANGA, route.status)
+                is DesktopRoute.Home -> HomeScreen(appState)
+                is DesktopRoute.Search -> SearchScreen(appState)
+                is DesktopRoute.Extensions -> ExtensionsScreen(appState)
+                is DesktopRoute.Profile -> ProfileScreen(appState)
+                is DesktopRoute.Settings -> SettingsScreen(appState)
+                is DesktopRoute.Details -> DetailsScreen(appState, mediaId = route.mediaId)
+                is DesktopRoute.Player -> {
+                    var lastFsToggleMs by remember { mutableStateOf(0L) }
+                    val isFullscreen = appState.isPlayerFullscreen
+                    PlayerScreen(
+                        appState = appState,
+                        route = route,
+                        isFullscreen = isFullscreen,
+                        onToggleFullscreen = {
+                            val now = System.currentTimeMillis()
+                            if (now - lastFsToggleMs >= 350L) {
+                                lastFsToggleMs = now
+                                appState.updatePlayerFullscreen(!appState.isPlayerFullscreen)
+                            }
+                        },
+                        onExitFullscreen = {
+                            if (appState.isPlayerFullscreen) {
+                                lastFsToggleMs = System.currentTimeMillis()
+                                appState.updatePlayerFullscreen(false)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        quickEditMedia?.let { target ->
+            QuickEditMediaPopup(
+                media = target,
                 appState = appState,
-                route = route,
-                isFullscreen = isFullscreen,
-                onToggleFullscreen = {
-                    windowState?.placement = if (isFullscreen) {
-                        androidx.compose.ui.window.WindowPlacement.Floating
-                    } else {
-                        androidx.compose.ui.window.WindowPlacement.Fullscreen
-                    }
-                },
-                onExitFullscreen = {
-                    if (isFullscreen) {
-                        windowState?.placement = androidx.compose.ui.window.WindowPlacement.Floating
-                    }
-                },
+                anchorOffset = quickEditAnchorOffset,
+                onDismiss = { quickEditMedia = null },
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickEditMediaPopup(
+    media: AnimeMedia,
+    appState: DesktopAppState,
+    anchorOffset: IntOffset,
+    onDismiss: () -> Unit,
+) {
+    val isManga = media.mediaType == MediaType.MANGA
+    val currentLabel = if (isManga) "Reading" else "Watching"
+    val repeatLabel = if (isManga) "Rereading" else "Rewatching"
+    val statusChoices = listOf(
+        "PLANNING" to ("Planning" to MediaListStatus.PLANNING),
+        "CURRENT" to (currentLabel to MediaListStatus.CURRENT),
+        "COMPLETED" to ("Completed" to MediaListStatus.COMPLETED),
+        "REPEATING" to (repeatLabel to MediaListStatus.CURRENT),
+        "PAUSED" to ("Paused" to MediaListStatus.PAUSED),
+        "DROPPED" to ("Dropped" to MediaListStatus.DROPPED),
+    )
+
+    var selectedKey by remember(media.id) {
+        mutableStateOf(media.listStatus?.apiValue ?: MediaListStatus.CURRENT.apiValue)
+    }
+    var progressValue by remember(media.id) { mutableIntStateOf(media.progress) }
+    var progressText by remember(media.id) { mutableStateOf(media.progress.toString()) }
+    var scoreText by remember(media.id) { mutableStateOf(if (media.userScore > 0) media.userScore.toString() else "") }
+
+    val positionProvider = remember(anchorOffset) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset {
+                val margin = 8
+                val rawX = anchorBounds.left + anchorOffset.x
+                val rawY = anchorBounds.top + anchorOffset.y
+                val maxX = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
+                val maxY = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
+                return IntOffset(
+                    x = rawX.coerceIn(margin, maxX),
+                    y = rawY.coerceIn(margin, maxY),
+                )
+            }
+        }
+    }
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(
+            focusable = true,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+        ),
+    ) {
+        Surface(
+            modifier = Modifier.width(296.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = TsubakyColors.SurfaceContainer,
+            border = BorderStroke(1.dp, TsubakyColors.Divider),
+            shadowElevation = 12.dp,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Header: Thumbnail + title
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 40.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp)),
+                    ) {
+                        RemoteArtwork(
+                            url = media.coverUrl,
+                            title = media.displayTitle(LocalEnglishOnlyTitles.current),
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = media.displayTitle(LocalEnglishOnlyTitles.current),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TsubakyColors.OnSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = listOfNotNull(media.format, media.seasonYear?.toString()).joinToString(" · "),
+                            fontSize = 10.5.sp,
+                            color = TsubakyColors.OnSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(26.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = TsubakyColors.OnSurfaceVariant, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                // Status chips
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    statusChoices.forEach { (key, pair) ->
+                        val label = pair.first
+                        val selected = selectedKey == key
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (selected) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainerLow)
+                                .border(1.dp, if (selected) TsubakyColors.Primary else TsubakyColors.Divider, RoundedCornerShape(999.dp))
+                                .clickable { selectedKey = key }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                // Progress + Score row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = if (isManga) "Progress" else "Episode",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TsubakyColors.OnSurfaceVariant,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(TsubakyColors.SurfaceContainerLow)
+                                .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
+                                .clickable {
+                                    val next = (progressValue - 1).coerceAtLeast(0)
+                                    progressValue = next
+                                    progressText = next.toString()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("-", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TsubakyColors.OnSurface)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .width(64.dp)
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(TsubakyColors.SurfaceContainerLow)
+                                .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            BasicTextField(
+                                value = progressText,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter(Char::isDigit).take(4)
+                                    progressText = digits
+                                    progressValue = digits.toIntOrNull() ?: 0
+                                },
+                                singleLine = true,
+                                textStyle = ComposeTextStyle(color = TsubakyColors.OnSurface, fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                cursorBrush = SolidColor(TsubakyColors.Primary),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "/${media.episodes?.toString() ?: "?"}",
+                                fontSize = 10.sp,
+                                color = TsubakyColors.OnSurfaceVariant,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(TsubakyColors.SurfaceContainerLow)
+                                .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
+                                .clickable {
+                                    val max = media.episodes?.plus(media.seasonOffset) ?: Int.MAX_VALUE
+                                    val next = (progressValue + 1).coerceAtMost(max)
+                                    progressValue = next
+                                    progressText = next.toString()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("+", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TsubakyColors.OnSurface)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(TsubakyColors.SurfaceContainerLow)
+                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp),
+                    ) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = TsubakyColors.AccentText, modifier = Modifier.size(13.dp))
+                        BasicTextField(
+                            value = scoreText,
+                            onValueChange = { raw ->
+                                val digits = raw.filter(Char::isDigit).take(3)
+                                val clamped = digits.toIntOrNull()?.coerceIn(0, 100)?.toString() ?: digits
+                                scoreText = clamped
+                            },
+                            singleLine = true,
+                            textStyle = ComposeTextStyle(color = TsubakyColors.OnSurface, fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                            cursorBrush = SolidColor(TsubakyColors.Primary),
+                            modifier = Modifier.width(28.dp),
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = TsubakyColors.Divider)
+
+                // Footer actions: Trash (Delete) + Save
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = {
+                            appState.deleteMediaFromList(media)
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF3A1E20)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete from list",
+                            tint = Color(0xFFFF7A7A),
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val resolvedStatus = statusChoices.firstOrNull { it.first == selectedKey }?.second?.second
+                                ?: MediaListStatus.CURRENT
+                            appState.saveQuickEdit(
+                                media = media,
+                                status = resolvedStatus,
+                                progress = progressValue,
+                                score = scoreText.toIntOrNull() ?: 0,
+                            )
+                            onDismiss()
+                        },
+                        modifier = Modifier.height(30.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TsubakyColors.Primary,
+                            contentColor = TsubakyColors.OnPrimary,
+                        ),
+                    ) {
+                        Text("Save", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
     }
 }
@@ -596,7 +958,7 @@ private fun AmbientAnimeCard(
                 ) {
                     RemoteArtwork(
                         url = media.coverUrl,
-                        title = media.title,
+                        title = media.displayTitle(LocalEnglishOnlyTitles.current),
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -605,7 +967,7 @@ private fun AmbientAnimeCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
-                        text = media.title,
+                        text = media.displayTitle(LocalEnglishOnlyTitles.current),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = TsubakyColors.OnSurface,
@@ -635,7 +997,7 @@ private fun AmbientAnimeCard(
                 ) {
                     RemoteArtwork(
                         url = media.coverUrl,
-                        title = media.title,
+                        title = media.displayTitle(LocalEnglishOnlyTitles.current),
                         modifier = Modifier.fillMaxSize(),
                     )
                     media.averageScore?.let { score ->
@@ -660,7 +1022,7 @@ private fun AmbientAnimeCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = media.title,
+                        text = media.displayTitle(LocalEnglishOnlyTitles.current),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = TsubakyColors.OnSurface,
@@ -730,7 +1092,7 @@ fun HomeScreen(appState: DesktopAppState) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(390.dp)
+                    .height(260.dp)
                     .hoverable(heroInteraction),
             ) {
                 AnimatedContent(
@@ -779,17 +1141,17 @@ fun HomeScreen(appState: DesktopAppState) {
                                 ),
                         )
 
-                        // Right-side full uncropped poster anchor above pagination controls
+                        // Right-side full uncropped poster scaled cleanly inside the compact 260.dp hero
                         if (!activeHero.coverUrl.isNullOrBlank()) {
                             Surface(
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
-                                    .padding(end = 28.dp, bottom = 36.dp)
-                                    .width(165.dp)
+                                    .padding(end = 32.dp, top = 16.dp, bottom = 54.dp)
+                                    .width(112.dp)
                                     .aspectRatio(0.70f)
                                     .clickable { appState.navigateTo(DesktopRoute.Details(activeHero.id)) },
-                                shape = RoundedCornerShape(12.dp),
-                                shadowElevation = 10.dp,
+                                shape = RoundedCornerShape(10.dp),
+                                shadowElevation = 8.dp,
                                 color = TsubakyColors.SurfaceContainer,
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                             ) {
@@ -806,9 +1168,9 @@ fun HomeScreen(appState: DesktopAppState) {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(start = 28.dp, bottom = 28.dp, end = 240.dp)
+                                .padding(start = 28.dp, top = 16.dp, bottom = 18.dp, end = 176.dp)
                                 .widthIn(max = 600.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -819,7 +1181,7 @@ fun HomeScreen(appState: DesktopAppState) {
                                 activeHero.averageScore?.let { HeroMetaPill(text = "$it%", accent = true) }
                             }
                             Text(
-                                text = activeHero.title,
+                                text = activeHero.displayTitle(LocalEnglishOnlyTitles.current),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = TsubakyColors.OnBackground,
@@ -848,7 +1210,19 @@ fun HomeScreen(appState: DesktopAppState) {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Button(
-                                    onClick = { appState.navigateTo(DesktopRoute.Details(activeHero.id)) },
+                                    onClick = {
+                                        val nextEp = (activeHero.progress + 1).coerceAtLeast(1)
+                                        val activeExtId = appState.activeAnimeExtensionId(activeHero.id)
+                                        appState.navigateTo(
+                                            DesktopRoute.Player(
+                                                mediaId = activeHero.id,
+                                                episodeNumber = nextEp,
+                                                episodeTitle = activeHero.streamingEpisodes.firstOrNull { it.number == nextEp }?.title,
+                                                resolveOnOpen = true,
+                                                resolveExtensionId = activeExtId,
+                                            ),
+                                        )
+                                    },
                                     shape = RoundedCornerShape(999.dp),
                                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                                     colors = ButtonDefaults.buttonColors(
@@ -883,7 +1257,7 @@ fun HomeScreen(appState: DesktopAppState) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(20.dp),
+                            .padding(end = 24.dp, bottom = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -958,13 +1332,22 @@ fun HomeScreen(appState: DesktopAppState) {
         }
 
         // 2) Two-Column Main Content Area
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val targetRailWidth = if (maxWidth >= 900.dp) 300.dp else 280.dp
+            val railCollapsed = appState.config.homeTopTrendingCollapsed
+            val railWidth by animateDpAsState(
+                targetValue = if (railCollapsed) 0.dp else targetRailWidth,
+                animationSpec = tween(durationMillis = 240),
+                label = "homeRightRailWidth",
+            )
+            val railGap = (8.dp * (railWidth / targetRailWidth)).coerceIn(0.dp, 8.dp)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
             // Main Column (stacked frameless poster sections)
             Column(
                 modifier = Modifier.weight(1f),
@@ -972,7 +1355,7 @@ fun HomeScreen(appState: DesktopAppState) {
             ) {
                 // Section A: Continue Watching / Reading
                 HomeSectionBlock(
-                    title = "Continue Watching / Reading",
+                    title = if (appState.config.hideManga) "Continue Watching" else "Continue Watching / Reading",
                     actionLabel = if (appState.userProfile.isLoggedIn) "View all →" else null,
                     onAction = { appState.navigateTo(DesktopRoute.AnimeList(MediaListStatus.CURRENT)) },
                 ) {
@@ -1008,10 +1391,21 @@ fun HomeScreen(appState: DesktopAppState) {
                             color = TsubakyColors.OnSurfaceVariant,
                         )
                     } else {
-                        HomeFramelessPosterGrid(
-                            items = continueWatching.take(12),
-                            showProgress = true,
+                        HomeContinueWatchingCarousel(
+                            items = continueWatching,
                             onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
+                            onPlayClick = { media ->
+                                val nextEp = (media.progress + 1).coerceAtLeast(1)
+                                appState.navigateTo(
+                                    DesktopRoute.Player(
+                                        mediaId = media.id,
+                                        episodeNumber = nextEp,
+                                        episodeTitle = media.streamingEpisodes.firstOrNull { it.number == nextEp }?.title,
+                                        resolveOnOpen = true,
+                                        resolveExtensionId = appState.activeAnimeExtensionId(media.id),
+                                    ),
+                                )
+                            },
                         )
                     }
                 }
@@ -1057,21 +1451,55 @@ fun HomeScreen(appState: DesktopAppState) {
                 }
             }
 
-            // Right Sidebar (fixed 300.dp)
-            Column(
-                modifier = Modifier.width(300.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+            Spacer(Modifier.width(10.dp))
+
+            // Edge toggle button for collapsible Top Trending sidebar
+            Box(
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .width(22.dp)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(TsubakyColors.SurfaceContainer)
+                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(8.dp))
+                    .clickable { appState.setHomeTopTrendingCollapsed(!railCollapsed) },
+                contentAlignment = Alignment.Center,
             ) {
-                HomeTopTrendingSidebarCard(
-                    items = trendingList.ifEmpty { appState.browseResults },
-                    selectedFormat = appState.config.homeTopTrendingFormat,
-                    onFormatSelected = { appState.setHomeTopTrendingFormat(it) },
-                    onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
+                Icon(
+                    imageVector = if (railCollapsed) Icons.Rounded.ChevronLeft else Icons.Rounded.ChevronRight,
+                    contentDescription = if (railCollapsed) "Expand Top Trending sidebar" else "Collapse Top Trending sidebar",
+                    tint = TsubakyColors.OnSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
                 )
-                HomeAiringScheduleCard(
-                    items = (trendingList + appState.browseResults).distinctBy { it.id },
-                    onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
-                )
+            }
+
+            // Right Sidebar (collapsible, fixed 280.dp–300.dp inner width clipped smoothly by outer Box)
+            if (railWidth > 0.dp) {
+                Spacer(Modifier.width(railGap))
+                Box(
+                    modifier = Modifier
+                        .width(railWidth)
+                        .clipToBounds(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .requiredWidth(targetRailWidth)
+                            .align(Alignment.TopStart),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        HomeTopTrendingSidebarCard(
+                            items = trendingList.ifEmpty { appState.browseResults },
+                            selectedFormat = appState.config.homeTopTrendingFormat,
+                            onFormatSelected = { appState.setHomeTopTrendingFormat(it) },
+                            onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
+                        )
+                        HomeAiringScheduleCard(
+                            items = (trendingList + appState.browseResults).distinctBy { it.id },
+                            onItemClick = { appState.navigateTo(DesktopRoute.Details(it.id)) },
+                        )
+                    }
+                }
+            }
             }
         }
     }
@@ -1133,6 +1561,211 @@ private fun HomeSectionBlock(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun HomeContinueWatchingCarousel(
+    items: List<AnimeMedia>,
+    onItemClick: (AnimeMedia) -> Unit,
+    onPlayClick: (AnimeMedia) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val badgeBg = Color(0xFF14120F).copy(alpha = 0.86f)
+    val badgeBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+    val badgeInk = Color(0xFFF2EBDD)
+
+    // Cards scaled down 30% from the standard 148.dp grid card width -> 104.dp
+    LazyRow(
+        state = listState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .onPointerEvent(PointerEventType.Scroll) { event ->
+                val scrollDelta = event.changes.firstOrNull()?.scrollDelta ?: return@onPointerEvent
+                val isShift = event.keyboardModifiers.isShiftPressed
+                // Only horizontal input (scrollDelta.x) or Shift + wheel scrolls sideways;
+                // normal vertical wheel (scrollDelta.y without Shift) stays unconsumed for page scroll.
+                val rawDelta = when {
+                    abs(scrollDelta.x) > abs(scrollDelta.y) && scrollDelta.x != 0f -> scrollDelta.x
+                    isShift && scrollDelta.y != 0f -> scrollDelta.y
+                    else -> return@onPointerEvent
+                }
+                val deltaPx = rawDelta * 48f
+                val hasHorizontalRange = listState.canScrollForward || listState.canScrollBackward
+                val canScroll = (deltaPx > 0f && listState.canScrollForward) ||
+                    (deltaPx < 0f && listState.canScrollBackward)
+                if (canScroll) {
+                    scope.launch { listState.scrollBy(deltaPx) }
+                    event.changes.forEach { it.consume() }
+                } else if (hasHorizontalRange) {
+                    // Always consume horizontal swipes over a scrollable carousel so AppShell
+                    // never triggers Back/Forward navigation when hitting the row's edge.
+                    event.changes.forEach { it.consume() }
+                }
+            },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(items, key = { "${it.mediaType.apiValue}-${it.id}" }) { media ->
+            val onQuickEdit = LocalQuickEditMedia.current
+            val playZoneInteraction = remember { MutableInteractionSource() }
+            val playZoneHovered by playZoneInteraction.collectIsHoveredAsState()
+            val overlayFraction by animateFloatAsState(
+                targetValue = if (playZoneHovered) 0.45f else 0.30f,
+                animationSpec = tween(durationMillis = 180),
+                label = "cwPlayZoneHeight",
+            )
+
+            Column(
+                modifier = Modifier
+                    .width(104.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .onRightClick { onQuickEdit(media) }
+                    .clickable { onItemClick(media) },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.70f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(8.dp)),
+                ) {
+                    RemoteArtwork(
+                        url = media.coverUrl,
+                        title = media.title,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    media.averageScore?.let { score ->
+                        Surface(
+                            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            color = badgeBg,
+                            border = badgeBorder,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Star,
+                                    contentDescription = null,
+                                    tint = TsubakyColors.AccentText,
+                                    modifier = Modifier.size(8.dp),
+                                )
+                                Text(
+                                    text = "$score%",
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = badgeInk,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    if (media.mediaType == MediaType.ANIME) {
+                        // PC-friendly raising bottom overlay play zone (30% resting -> 45% on hover)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .fillMaxHeight(overlayFraction)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.88f else 0.62f),
+                                            Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.96f else 0.82f),
+                                        ),
+                                    ),
+                                )
+                                .hoverable(playZoneInteraction)
+                                .clickable(
+                                    interactionSource = playZoneInteraction,
+                                    indication = null,
+                                    onClick = { onPlayClick(media) },
+                                ),
+                        ) {
+                            if (playZoneHovered) {
+                                Row(
+                                    modifier = Modifier.align(Alignment.Center).padding(bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play next episode",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "Play",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+                            if (media.listStatus != null) {
+                                Surface(
+                                    modifier = Modifier.align(Alignment.BottomStart).padding(4.dp),
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = badgeBg,
+                                    border = badgeBorder,
+                                ) {
+                                    Text(
+                                        text = media.progressDisplay(),
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = badgeInk,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    } else if (media.listStatus != null) {
+                        Surface(
+                            modifier = Modifier.align(Alignment.BottomStart).padding(4.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            color = badgeBg,
+                            border = badgeBorder,
+                        ) {
+                            Text(
+                                text = media.progressDisplay(),
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeInk,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = media.displayTitle(LocalEnglishOnlyTitles.current),
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TsubakyColors.OnSurface,
+                    maxLines = 2,
+                    minLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOfNotNull(media.format, media.seasonYear?.toString()).joinToString(" · "),
+                    fontSize = 8.5.sp,
+                    lineHeight = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TsubakyColors.OnSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun HomeFramelessPosterGrid(
     items: List<AnimeMedia>,
@@ -1155,10 +1788,12 @@ private fun HomeFramelessPosterGrid(
                     horizontalArrangement = Arrangement.spacedBy(spacing),
                 ) {
                     rowItems.forEach { media ->
+                        val onQuickEdit = LocalQuickEditMedia.current
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
+                                .onRightClick { onQuickEdit(media) }
                                 .clickable { onItemClick(media) },
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -1209,7 +1844,7 @@ private fun HomeFramelessPosterGrid(
                                 }
                             }
                             Text(
-                                text = media.title,
+                                text = media.displayTitle(LocalEnglishOnlyTitles.current),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TsubakyColors.OnSurface,
@@ -1258,20 +1893,26 @@ private fun HomeTopTrendingSidebarCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "Top Trending",
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = TsubakyColors.OnSurface,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     formats.forEach { fmt ->
@@ -1281,7 +1922,7 @@ private fun HomeTopTrendingSidebarCard(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(if (active) TsubakyColors.PrimaryContainer else Color.Transparent)
                                 .clickable { onFormatSelected(fmt) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 7.dp, vertical = 4.dp),
                         ) {
                             Text(
                                 text = fmt,
@@ -1300,24 +1941,28 @@ private fun HomeTopTrendingSidebarCard(
                     text = "No matching titles.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TsubakyColors.OnSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 2.dp),
                 )
             } else {
                 ranked.forEachIndexed { idx, media ->
+                    val onQuickEdit = LocalQuickEditMedia.current
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
+                            .onRightClick { onQuickEdit(media) }
                             .clickable { onItemClick(media) }
-                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = "${idx + 1}",
-                            modifier = Modifier.width(22.dp),
+                            modifier = Modifier.width(20.dp),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (idx < 3) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                            maxLines = 1,
                         )
                         Box(
                             modifier = Modifier
@@ -1336,11 +1981,12 @@ private fun HomeTopTrendingSidebarCard(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = media.title,
+                                text = media.displayTitle(LocalEnglishOnlyTitles.current),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
+                                lineHeight = 15.sp,
                                 color = TsubakyColors.OnSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
@@ -1353,6 +1999,7 @@ private fun HomeTopTrendingSidebarCard(
                                 fontWeight = FontWeight.Medium,
                                 color = TsubakyColors.OnSurfaceVariant,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -1514,7 +2161,7 @@ private fun HomeAiringScheduleCard(
 // ---------------------------------------------------------------------------
 // 2. SEARCH & BROWSE (Frameless Poster-First Cream Ink Layout)
 // ---------------------------------------------------------------------------
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun SearchScreen(appState: DesktopAppState) {
     var filterExpanded by remember { mutableStateOf(false) }
@@ -1528,8 +2175,10 @@ fun SearchScreen(appState: DesktopAppState) {
         listOf("TV", "MOVIE", "OVA", "ONA", "SPECIAL")
     }
     val statuses = listOf("RELEASING", "FINISHED", "NOT_YET_RELEASED", "CANCELLED")
-    val uniqueBrowseResults = remember(appState.browseResults) {
-        appState.browseResults.distinctBy { "${it.mediaType}_${it.id}" }
+    val uniqueBrowseResults = remember(appState.browseResults, appState.config.hideManga) {
+        appState.browseResults
+            .filter { !appState.config.hideManga || it.mediaType != MediaType.MANGA }
+            .distinctBy { "${it.mediaType}_${it.id}" }
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp)) {
@@ -1540,49 +2189,69 @@ fun SearchScreen(appState: DesktopAppState) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Left: horizontally scrollable compact genre pill chips (plus Anime/Manga toggle pills)
+            val searchChipScroll = rememberScrollState()
+            val searchChipScope = rememberCoroutineScope()
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(searchChipScroll)
+                    .onPointerEvent(PointerEventType.Scroll) { event ->
+                        val sd = event.changes.firstOrNull()?.scrollDelta ?: return@onPointerEvent
+                        val isShift = event.keyboardModifiers.isShiftPressed
+                        val rawDelta = when {
+                            abs(sd.x) > abs(sd.y) && sd.x != 0f -> sd.x
+                            isShift && sd.y != 0f -> sd.y
+                            else -> return@onPointerEvent
+                        }
+                        if (searchChipScroll.maxValue > 0) {
+                            val target = (searchChipScroll.value + rawDelta * 48f)
+                                .roundToInt()
+                                .coerceIn(0, searchChipScroll.maxValue)
+                            searchChipScope.launch { searchChipScroll.scrollTo(target) }
+                            event.changes.forEach { it.consume() }
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                MediaType.entries.forEach { type ->
-                    val selected = filter.mediaType == type
+                if (!appState.config.hideManga) {
+                    MediaType.entries.forEach { type ->
+                        val selected = filter.mediaType == type
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) TsubakyColors.Primary else TsubakyColors.SurfaceContainer)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) TsubakyColors.Primary else TsubakyColors.Divider,
+                                    shape = RoundedCornerShape(50),
+                                )
+                                .clickable {
+                                    appState.setSearchMediaType(type)
+                                    appState.applyBrowseFilter(filter.copy(mediaType = type, format = null))
+                                }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = type.label,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) TsubakyColors.OnPrimary else TsubakyColors.OnSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(if (selected) TsubakyColors.Primary else TsubakyColors.SurfaceContainer)
-                            .border(
-                                width = 1.dp,
-                                color = if (selected) TsubakyColors.Primary else TsubakyColors.Divider,
-                                shape = RoundedCornerShape(50),
-                            )
-                            .clickable {
-                                appState.setSearchMediaType(type)
-                                appState.applyBrowseFilter(filter.copy(mediaType = type, format = null))
-                            }
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = type.label,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) TsubakyColors.OnPrimary else TsubakyColors.OnSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
+                            .padding(horizontal = 2.dp)
+                            .width(1.dp)
+                            .height(16.dp)
+                            .background(TsubakyColors.Divider),
+                    )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 2.dp)
-                        .width(1.dp)
-                        .height(16.dp)
-                        .background(TsubakyColors.Divider),
-                )
 
                 AnilistDesktopClient.genres.forEach { genre ->
                     val selected = genre in filter.selectedGenres
@@ -1862,10 +2531,12 @@ private fun SearchFramelessPosterTile(
     val badgeBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
     val badgeInk = Color(0xFFF2EBDD)
 
+    val onQuickEdit = LocalQuickEditMedia.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .hoverable(interaction)
+            .onRightClick { onQuickEdit(media) }
             .clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -1904,7 +2575,7 @@ private fun SearchFramelessPosterTile(
             }
         }
         Text(
-            text = media.title,
+            text = media.displayTitle(LocalEnglishOnlyTitles.current),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = TsubakyColors.OnSurface,
@@ -2022,6 +2693,7 @@ private fun RemovableFilterChip(text: String, onRemove: () -> Unit) {
 // ---------------------------------------------------------------------------
 // 3. ANIME & MANGA LISTS SCREEN (Frameless Poster-First Cream Ink Layout)
 // ---------------------------------------------------------------------------
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun MediaListScreen(
     appState: DesktopAppState,
@@ -2057,7 +2729,7 @@ fun MediaListScreen(
                     ProfileListSort.SCORE -> list.sortedByDescending { if (it.userScore > 0) it.userScore else (it.averageScore ?: 0) }
                     ProfileListSort.TITLE -> list.sortedBy { it.title.lowercase() }
                     ProfileListSort.PROGRESS -> list.sortedByDescending { it.progress }
-                    ProfileListSort.UPDATED -> list
+                    ProfileListSort.UPDATED -> list.sortedByDescending { appState.recentTimestamp(it) }
                 }
             }
     }
@@ -2069,10 +2741,17 @@ fun MediaListScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            val statusChipScroll = rememberScrollState()
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(statusChipScroll)
+                    .onPointerEvent(PointerEventType.Scroll) { event ->
+                        val sd = event.changes.firstOrNull()?.scrollDelta ?: return@onPointerEvent
+                        if (statusChipScroll.maxValue > 0 && abs(sd.x) > abs(sd.y)) {
+                            event.changes.forEach { it.consume() }
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -2244,6 +2923,22 @@ fun MediaListScreen(
                     MediaListFramelessPosterTile(
                         media = media,
                         onClick = { appState.navigateTo(DesktopRoute.Details(media.id)) },
+                        onPlayClick = if (selectedTab == MediaListStatus.CURRENT && media.mediaType == MediaType.ANIME) {
+                            {
+                                val nextEp = (media.progress + 1).coerceAtLeast(1)
+                                appState.navigateTo(
+                                    DesktopRoute.Player(
+                                        mediaId = media.id,
+                                        episodeNumber = nextEp,
+                                        episodeTitle = media.streamingEpisodes.firstOrNull { it.number == nextEp }?.title,
+                                        resolveOnOpen = true,
+                                        resolveExtensionId = appState.activeAnimeExtensionId(media.id),
+                                    ),
+                                )
+                            }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -2255,6 +2950,7 @@ fun MediaListScreen(
 private fun MediaListFramelessPosterTile(
     media: AnimeMedia,
     onClick: () -> Unit,
+    onPlayClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val isHovered by interaction.collectIsHoveredAsState()
@@ -2265,10 +2961,12 @@ private fun MediaListFramelessPosterTile(
     val totalLabel = media.episodes?.toString() ?: "?"
     val fraction = media.episodes?.takeIf { it > 0 }?.let { (media.progress.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
 
+    val onQuickEdit = LocalQuickEditMedia.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .hoverable(interaction)
+            .onRightClick { onQuickEdit(media) }
             .clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -2305,19 +3003,85 @@ private fun MediaListFramelessPosterTile(
                     }
                 }
             }
-            Surface(
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = if (fraction > 0f) 9.dp else 6.dp),
-                shape = RoundedCornerShape(999.dp),
-                color = badgeBg,
-                border = badgeBorder,
-            ) {
-                Text(
-                    text = "$unitPrefix ${media.progress}/$totalLabel",
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = badgeInk,
+            if (onPlayClick != null) {
+                val playZoneInteraction = remember { MutableInteractionSource() }
+                val playZoneHovered by playZoneInteraction.collectIsHoveredAsState()
+                val overlayFraction by animateFloatAsState(
+                    targetValue = if (playZoneHovered) 0.45f else 0.30f,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "listPlayZoneHeight",
                 )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(overlayFraction)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.88f else 0.62f),
+                                    Color(0xFF0E0D0B).copy(alpha = if (playZoneHovered) 0.96f else 0.82f),
+                                ),
+                            ),
+                        )
+                        .hoverable(playZoneInteraction)
+                        .clickable(
+                            interactionSource = playZoneInteraction,
+                            indication = null,
+                            onClick = onPlayClick,
+                        ),
+                ) {
+                    if (playZoneHovered) {
+                        Row(
+                            modifier = Modifier.align(Alignment.Center).padding(bottom = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play next episode",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "Play",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = if (fraction > 0f) 9.dp else 6.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        color = badgeBg,
+                        border = badgeBorder,
+                    ) {
+                        Text(
+                            text = "$unitPrefix ${media.progress}/$totalLabel",
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = badgeInk,
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = if (fraction > 0f) 9.dp else 6.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    color = badgeBg,
+                    border = badgeBorder,
+                ) {
+                    Text(
+                        text = "$unitPrefix ${media.progress}/$totalLabel",
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeInk,
+                    )
+                }
             }
             if (media.episodes != null && media.episodes > 0) {
                 Box(
@@ -2337,7 +3101,7 @@ private fun MediaListFramelessPosterTile(
             }
         }
         Text(
-            text = media.title,
+            text = media.displayTitle(LocalEnglishOnlyTitles.current),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = TsubakyColors.OnSurface,
@@ -2362,7 +3126,7 @@ private fun MediaListFramelessPosterTile(
 private enum class DetailsTab { OVERVIEW, EPISODES, RECOMMENDED }
 private enum class EpisodeViewMode { GRID, LIST, NUMBERS }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
     val media = appState.findMedia(mediaId)
@@ -2373,7 +3137,6 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
         return
     }
 
-    var activeTab by remember(media.id) { mutableStateOf(DetailsTab.OVERVIEW) }
     var synopsisExpanded by remember(media.id) { mutableStateOf(false) }
     val episodeViewMode = when (appState.config.episodesViewMode.uppercase()) {
         "LIST" -> EpisodeViewMode.LIST
@@ -2391,12 +3154,13 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
 
     val isManga = media.mediaType == MediaType.MANGA
     val installedAnimeExtensions = appState.installedAnimeExtensionEntries()
-    val activeSourceLabel = appState.activeAnimeExtensionLabel()
+    val activeSourceLabel = appState.activeAnimeExtensionLabel(media.id)
+    val isSourceOverride = appState.isPerAnimeExtensionOverride(media.id)
+    var pendingSourcePick by remember(media.id) { mutableStateOf<Pair<String, String>?>(null) }
 
     // Ensure extensions are loaded if the user navigated straight to Details from Home
     LaunchedEffect(Unit) {
-        val hasRepos = appState.config.extensionRepos.isNotEmpty() ||
-            (appState.config.showBuiltInRepos && appState.config.enabledBuiltInRepoIds.isNotEmpty())
+        val hasRepos = appState.config.extensionRepos.isNotEmpty() || appState.config.showBuiltInRepos
         if (!isManga && appState.fetchedExtensions.isEmpty() && hasRepos) {
             appState.refreshExtensions(force = false)
         }
@@ -2406,67 +3170,19 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
         if (isManga) {
             appState.updateProgress(media, epNumber)
         } else {
-            val activeExtId = appState.activeAnimeExtensionId()
-            detailsScope.launch {
-                val res = appState.extensionStreamResolver.resolveEpisodeStreams(
-                    extensionId = activeExtId,
-                    animeTitle = media.title,
+            val activeExtId = appState.activeAnimeExtensionId(media.id)
+            // Navigate immediately to the watch page so the user sees the loading bar
+            // and live status text right away instead of blocking on DetailsScreen.
+            appState.navigateTo(
+                DesktopRoute.Player(
+                    mediaId = media.id,
                     episodeNumber = epNumber,
-                )
-                res.onSuccess { streams ->
-                    val preferDub = appState.config.playerSettings.preferDub
-                    val preferredStream = if (preferDub) {
-                        streams.firstOrNull {
-                            it.quality.contains("dub", ignoreCase = true) ||
-                                it.sourceName.contains("dub", ignoreCase = true)
-                        } ?: streams.first()
-                    } else {
-                        streams.firstOrNull {
-                            it.quality.contains("sub", ignoreCase = true) ||
-                                it.sourceName.contains("sub", ignoreCase = true)
-                        } ?: streams.firstOrNull {
-                            !it.quality.contains("dub", ignoreCase = true) &&
-                                !it.sourceName.contains("dub", ignoreCase = true)
-                        } ?: streams.first()
-                    }
-                    if (player.DesktopExtensionStreamResolver.isDirectStreamUrl(preferredStream.url)) {
-                        appState.navigateTo(
-                            DesktopRoute.Player(
-                                mediaId = media.id,
-                                episodeNumber = epNumber,
-                                streamUrl = preferredStream.url,
-                                episodeTitle = epTitle,
-                                headers = preferredStream.headers,
-                                externalSubtitles = preferredStream.subtitles.map {
-                                    player.ExternalTrack(url = it.url, title = it.label, lang = it.lang)
-                                },
-                                availableStreams = streams,
-                                sourceName = preferredStream.sourceName,
-                            ),
-                        )
-                    } else {
-                        appState.navigateTo(
-                            DesktopRoute.Player(
-                                mediaId = media.id,
-                                episodeNumber = epNumber,
-                                streamUrl = null,
-                                episodeTitle = epTitle,
-                                initialError = "Extension \"${preferredStream.sourceName}\" did not return a direct video stream URL.",
-                            ),
-                        )
-                    }
-                }.onFailure { err ->
-                    appState.navigateTo(
-                        DesktopRoute.Player(
-                            mediaId = media.id,
-                            episodeNumber = epNumber,
-                            streamUrl = null,
-                            episodeTitle = epTitle,
-                            initialError = err.message ?: "No anime extension source installed or compatible with Windows desktop yet.",
-                        ),
-                    )
-                }
-            }
+                    streamUrl = null,
+                    episodeTitle = epTitle,
+                    resolveOnOpen = true,
+                    resolveExtensionId = activeExtId,
+                ),
+            )
         }
     }
     val unitSingular = if (isManga) "Chapter" else "Episode"
@@ -2555,6 +3271,13 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
             if (relatedMedia.size > 1) add(DetailsTab.RECOMMENDED to "Recommended")
         }
     }
+    val activeTab = remember(appState.config.detailsTab, relatedMedia.size) {
+        when (appState.config.detailsTab.uppercase()) {
+            "OVERVIEW" -> DetailsTab.OVERVIEW
+            "RECOMMENDED" -> if (relatedMedia.size > 1) DetailsTab.RECOMMENDED else DetailsTab.EPISODES
+            else -> DetailsTab.EPISODES
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -2632,7 +3355,7 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = media.title,
+                            text = media.displayTitle(LocalEnglishOnlyTitles.current),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = TsubakyColors.OnBackground,
@@ -2797,7 +3520,7 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(if (selected) activePillBg else Color.Transparent)
-                                    .clickable { activeTab = tab }
+                                    .clickable { appState.setDetailsTab(tab.name) }
                                     .padding(horizontal = 16.dp, vertical = 7.dp),
                             ) {
                                 Text(
@@ -2915,10 +3638,17 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
                                     fontWeight = FontWeight.Bold,
                                     color = TsubakyColors.OnBackground,
                                 )
+                                val relatedScroll = rememberScrollState()
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
+                                        .horizontalScroll(relatedScroll)
+                                        .onPointerEvent(PointerEventType.Scroll) { event ->
+                                            val sd = event.changes.firstOrNull()?.scrollDelta ?: return@onPointerEvent
+                                            if (relatedScroll.maxValue > 0 && abs(sd.x) > abs(sd.y)) {
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        },
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     relatedMedia.forEach { rel ->
@@ -2980,7 +3710,7 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
                                                 }
                                             }
                                             Text(
-                                                text = rel.title,
+                                                text = rel.displayTitle(LocalEnglishOnlyTitles.current),
                                                 fontSize = 11.sp,
                                                 lineHeight = 14.sp,
                                                 fontWeight = FontWeight.SemiBold,
@@ -3201,23 +3931,42 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
                                                 .widthIn(min = 210.dp)
                                                 .padding(vertical = 4.dp),
                                         ) {
-                                            Text(
-                                                text = "ANIME SOURCE",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                letterSpacing = 1.sp,
-                                                color = TsubakyColors.OnSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = "ANIME SOURCE",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    letterSpacing = 1.sp,
+                                                    color = TsubakyColors.OnSurfaceVariant,
+                                                )
+                                                if (installedAnimeExtensions.isNotEmpty() && activeSourceLabel != "No source") {
+                                                    Text(
+                                                        text = if (isSourceOverride) "This anime" else "Default",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = TsubakyColors.AccentText,
+                                                    )
+                                                }
+                                            }
                                             if (installedAnimeExtensions.isEmpty()) {
                                                 Text(
-                                                    text = "No anime extensions enabled",
+                                                    text = if (appState.isExtensionsLoadingOrPending()) {
+                                                        "Loading extensions…"
+                                                    } else {
+                                                        "No anime extensions enabled"
+                                                    },
                                                     fontSize = 12.sp,
                                                     color = TsubakyColors.OnSurfaceVariant,
                                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                                                 )
                                             } else {
-                                                val currentId = appState.activeAnimeExtensionId()
+                                                val currentId = appState.activeAnimeExtensionId(media.id)
                                                 installedAnimeExtensions.forEach { ext ->
                                                     val extKey = "${ext.category}:${ext.pkg.ifEmpty { ext.name }}"
                                                     val selected = extKey == currentId || ext.pkg == currentId
@@ -3228,19 +3977,32 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
                                                             .clip(RoundedCornerShape(8.dp))
                                                             .background(if (selected) TsubakyColors.SurfaceContainerHigh else Color.Transparent)
                                                             .clickable {
-                                                                appState.setSelectedAnimeExtension(extKey)
                                                                 sourceMenuExpanded = false
+                                                                if (!selected) {
+                                                                    pendingSourcePick = ext.name to extKey
+                                                                }
                                                             }
                                                             .padding(horizontal = 10.dp, vertical = 8.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.SpaceBetween,
                                                     ) {
-                                                        Text(
-                                                            text = ext.name,
-                                                            fontSize = 12.5.sp,
-                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                            color = if (selected) TsubakyColors.OnSurface else TsubakyColors.OnSurfaceVariant,
-                                                        )
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = ext.name,
+                                                                fontSize = 12.5.sp,
+                                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                                color = if (selected) TsubakyColors.OnSurface else TsubakyColors.OnSurfaceVariant,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                            if (selected && isSourceOverride) {
+                                                                Text(
+                                                                    text = "Override for this anime",
+                                                                    fontSize = 10.sp,
+                                                                    color = TsubakyColors.AccentText,
+                                                                )
+                                                            }
+                                                        }
                                                         if (selected) {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.Check,
@@ -3251,6 +4013,31 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
                                                         }
                                                     }
                                                 }
+                                            }
+                                            HorizontalDivider(
+                                                color = TsubakyColors.Divider,
+                                                modifier = Modifier.padding(vertical = 4.dp),
+                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        appState.setRememberSourceChoice(!appState.config.rememberSourceChoice)
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = "Remember choice",
+                                                    fontSize = 12.sp,
+                                                    color = TsubakyColors.OnSurfaceVariant,
+                                                )
+                                                Switch(
+                                                    checked = appState.config.rememberSourceChoice,
+                                                    onCheckedChange = { appState.setRememberSourceChoice(it) },
+                                                    modifier = Modifier.height(22.dp),
+                                                )
                                             }
                                             HorizontalDivider(
                                                 color = TsubakyColors.Divider,
@@ -3303,6 +4090,100 @@ fun DetailsScreen(appState: DesktopAppState, mediaId: Int) {
                                             )
                                         }
                                     }
+                                }
+
+                                pendingSourcePick?.let { (extName, extKey) ->
+                                    androidx.compose.material3.AlertDialog(
+                                        onDismissRequest = { pendingSourcePick = null },
+                                        containerColor = TsubakyColors.SurfaceContainer,
+                                        titleContentColor = TsubakyColors.OnSurface,
+                                        textContentColor = TsubakyColors.OnSurfaceVariant,
+                                        title = {
+                                            Text(
+                                                "Use $extName?",
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 16.sp,
+                                            )
+                                        },
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                Text(
+                                                    text = "Apply this source only to ${media.displayTitle(LocalEnglishOnlyTitles.current)}, or set it as your default for all anime.",
+                                                    fontSize = 13.sp,
+                                                    color = TsubakyColors.OnSurfaceVariant,
+                                                )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(TsubakyColors.SurfaceContainerLow)
+                                                        .clickable {
+                                                            appState.setRememberSourceChoice(!appState.config.rememberSourceChoice)
+                                                        }
+                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text(
+                                                        text = "Remember choice",
+                                                        fontSize = 12.5.sp,
+                                                        color = TsubakyColors.OnSurface,
+                                                    )
+                                                    Switch(
+                                                        checked = appState.config.rememberSourceChoice,
+                                                        onCheckedChange = { appState.setRememberSourceChoice(it) },
+                                                    )
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            appState.setPerAnimeExtension(media.id, extKey)
+                                                            pendingSourcePick = null
+                                                        },
+                                                        modifier = Modifier.weight(1f),
+                                                        border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                    ) {
+                                                        Text(
+                                                            "Use for this anime only",
+                                                            fontSize = 11.5.sp,
+                                                            color = TsubakyColors.OnSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    Button(
+                                                        onClick = {
+                                                            appState.clearPerAnimeExtension(media.id)
+                                                            appState.setSelectedAnimeExtension(extKey)
+                                                            pendingSourcePick = null
+                                                        },
+                                                        modifier = Modifier.weight(1f),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = TsubakyColors.Primary,
+                                                            contentColor = TsubakyColors.OnPrimary,
+                                                        ),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                    ) {
+                                                        Text(
+                                                            "Use as default for all anime",
+                                                            fontSize = 11.5.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        confirmButton = {
+                                            TextButton(onClick = { pendingSourcePick = null }) {
+                                                Text("Cancel", color = TsubakyColors.OnSurfaceVariant)
+                                            }
+                                        },
+                                    )
                                 }
 
                                 if (showDirectUrlDialog) {
@@ -3615,7 +4496,7 @@ private fun DetailsCompactPosterGrid(
                                 }
                             }
                             Text(
-                                text = media.title,
+                                text = media.displayTitle(LocalEnglishOnlyTitles.current),
                                 fontSize = 11.5.sp,
                                 lineHeight = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -3929,9 +4810,7 @@ fun ExtensionsScreen(appState: DesktopAppState) {
 
     val showBuiltIn = appState.config.showBuiltInRepos
     val builtInForCategory = BuiltInExtensionRepos.forCategory(selectedCategory)
-    val enabledBuiltInCount = if (showBuiltIn) {
-        builtInForCategory.count { it.id in appState.config.enabledBuiltInRepoIds }
-    } else 0
+    val enabledBuiltInCount = if (showBuiltIn) builtInForCategory.size else 0
     val totalEnabledRepos = enabledBuiltInCount + appState.config.extensionRepos.size
     val enabledPkgSet = appState.config.enabledExtensionPkgs.toSet()
 
@@ -3943,7 +4822,9 @@ fun ExtensionsScreen(appState: DesktopAppState) {
 
     val categoryExtensions = remember(appState.fetchedExtensions, selectedCategory) {
         appState.fetchedExtensions.filter { ext ->
-            ext.category.equals(selectedCategory, ignoreCase = true) || !ext.isBuiltIn
+            val runtime = player.detectRuntimeFormat(ext)
+            val isDesktopCompatible = runtime != player.ExtensionRuntimeFormat.ANDROID_APK && runtime.windowsCompatible
+            isDesktopCompatible && (ext.category.equals(selectedCategory, ignoreCase = true) || !ext.isBuiltIn)
         }
     }
     val availableLangs = remember(categoryExtensions) {
@@ -4597,7 +5478,6 @@ private fun RepositoriesDialog(
                 ) {
                     if (showBuiltIn) {
                         builtInForCategory.forEach { repo ->
-                            val isEnabled = repo.id in appState.config.enabledBuiltInRepoIds
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -4624,7 +5504,7 @@ private fun RepositoriesDialog(
                                             color = TsubakyColors.PrimaryContainer,
                                         ) {
                                             Text(
-                                                text = "Built-in",
+                                                text = "Built-in · JS",
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                                 fontSize = 9.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
@@ -4640,9 +5520,11 @@ private fun RepositoriesDialog(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Switch(
-                                    checked = isEnabled,
-                                    onCheckedChange = { appState.setBuiltInRepoEnabled(repo.id, it) },
+                                Text(
+                                    text = "Enabled",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TsubakyColors.AccentText,
                                 )
                             }
                         }
@@ -5895,6 +6777,18 @@ fun SettingsScreen(appState: DesktopAppState) {
                 checked = appState.config.showNotificationDot,
                 onCheckedChange = { appState.setShowNotificationDot(it) },
             )
+            SettingsToggleRow(
+                title = "English Only",
+                subtitle = "Prefer English titles and default subtitle searches to English across the app",
+                checked = appState.config.englishOnly,
+                onCheckedChange = { appState.setEnglishOnly(it) },
+            )
+            SettingsToggleRow(
+                title = "Hide Manga",
+                subtitle = "Hide the Manga tab, Anime/Manga switcher, and manga entries on Home & Search",
+                checked = appState.config.hideManga,
+                onCheckedChange = { appState.setHideManga(it) },
+            )
         }
 
         // c) Account & Sync
@@ -6222,7 +7116,7 @@ fun AnimePosterCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = media.title,
+                    text = media.displayTitle(LocalEnglishOnlyTitles.current),
                     style = MaterialTheme.typography.bodyMedium,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,

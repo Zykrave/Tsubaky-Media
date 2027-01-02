@@ -35,6 +35,7 @@ interface ExtensionDriver {
         entry: DesktopExtensionEntry,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String? = null,
     ): Result<List<ResolvedStream>>
 }
 
@@ -59,7 +60,9 @@ fun detectRuntimeFormat(
         src.endsWith(".js") ||
             p.endsWith(".js") ||
             repo.contains("anime_index.json") ||
-            repo.contains("mangayomi") ->
+            repo.contains("mangayomi") ||
+            repo.contains("lnreader") ||
+            repo.contains("plugins.min.json") ->
             ExtensionRuntimeFormat.MANGAYOMI_JS
         p.startsWith("api:") ||
             src.contains("/api/") ||
@@ -97,6 +100,7 @@ class DirectLocalDriver : ExtensionDriver {
         entry: DesktopExtensionEntry,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String?,
     ): Result<List<ResolvedStream>> =
         Result.failure(
             ExtensionResolutionException(
@@ -122,8 +126,9 @@ class MangayomiJsDriver : ExtensionDriver {
         entry: DesktopExtensionEntry,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String?,
     ): Result<List<ResolvedStream>> =
-        MangayomiJsRunner.resolveEpisodeStreams(entry, animeTitle, episodeNumber)
+        MangayomiJsRunner.resolveEpisodeStreams(entry, animeTitle, episodeNumber, alternateTitle)
 }
 
 /**
@@ -147,6 +152,7 @@ class HttpJsonApiDriver : ExtensionDriver {
         entry: DesktopExtensionEntry,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String?,
     ): Result<List<ResolvedStream>> = withContext(Dispatchers.IO) {
         val baseUrl = entry.repoUrl.trim().trimEnd('/')
         if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
@@ -184,6 +190,7 @@ class LocalSidecarDriver : ExtensionDriver {
         entry: DesktopExtensionEntry,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String?,
     ): Result<List<ResolvedStream>> = withContext(Dispatchers.IO) {
         val baseUrl = entry.repoUrl.trim().trimEnd('/')
         val encodedTitle = URLEncoder.encode(animeTitle, Charsets.UTF_8)
@@ -207,6 +214,7 @@ class AndroidApkFallbackDriver : ExtensionDriver {
         entry: DesktopExtensionEntry,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String?,
     ): Result<List<ResolvedStream>> =
         Result.failure(
             ExtensionResolutionException(

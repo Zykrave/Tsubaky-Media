@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -47,12 +46,20 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -60,22 +67,47 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowScope
 import androidx.compose.ui.window.WindowState
+import kotlinx.coroutines.delay
 import theme.ProfileAvatarWithDevRing
 import theme.TsubakyColors
+import java.awt.Frame
+import java.awt.GraphicsEnvironment
+import java.awt.MouseInfo
+import java.awt.Point
+import java.awt.Rectangle
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
+import java.awt.event.WindowStateListener
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 val LocalDesktopWindowState = staticCompositionLocalOf<WindowState?> { null }
 
+private fun screenBoundsAt(pt: Point): Rectangle {
+    val ge = GraphicsEnvironment.getLocalGraphicsEnvironment()
+    val matching = ge.screenDevices.firstOrNull { it.defaultConfiguration.bounds.contains(pt) }
+        ?: ge.defaultScreenDevice
+    return matching.defaultConfiguration.bounds
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun WindowScope.AppShell(
     windowState: WindowState,
@@ -83,17 +115,148 @@ fun WindowScope.AppShell(
     onClose: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val isPlayerRoute = appState.currentRoute is DesktopRoute.Player
-    CompositionLocalProvider(LocalDesktopWindowState provides windowState) {
+    val isFullscreenPlayer = appState.currentRoute is DesktopRoute.Player && appState.isPlayerFullscreen
+
+    // Track true AWT Frame.MAXIMIZED_BOTH state and last windowed bounds for Aero Snap / drag-to-restore
+    val frame = window as? Frame
+    var isMaximizedState by remember {
+        mutableStateOf(
+            windowState.placement == WindowPlacement.Maximized ||
+                (frame != null && (frame.extendedState and Frame.MAXIMIZED_BOTH) != 0),
+        )
+    }
+    val lastWindowedBounds = remember { mutableStateOf<Rectangle?>(null) }
+
+    DisposableEffect(window) {
+        val compListener = object : ComponentAdapter() {
+            override fun componentResized(e: ComponentEvent?) {
+                val f = window as? Frame ?: return
+                if (!isFullscreenPlayer && (f.extendedState and Frame.MAXIMIZED_BOTH) == 0 && f.width > 0 && f.height > 0) {
+                    lastWindowedBounds.value = Rectangle(f.bounds)
+                }
+            }
+
+            override fun componentMoved(e: ComponentEvent?) {
+                val f = window as? Frame ?: return
+                if (!isFullscreenPlayer && (f.extendedState and Frame.MAXIMIZED_BOTH) == 0 && f.width > 0 && f.height > 0) {
+                    lastWindowedBounds.value = Rectangle(f.bounds)
+                }
+            }
+        }
+        val stateListener = WindowStateListener { e ->
+            val max = (e.newState and Frame.MAXIMIZED_BOTH) != 0
+            isMaximizedState = max
+            if (max) {
+                windowState.placement = WindowPlacement.Maximized
+            } else if (!isFullscreenPlayer && windowState.placement == WindowPlacement.Maximized) {
+                windowState.placement = WindowPlacement.Floating
+            }
+        }
+        window.addComponentListener(compListener)
+        window.addWindowStateListener(stateListener)
+        if ((window as? Frame)?.let { (it.extendedState and Frame.MAXIMIZED_BOTH) == 0 } == true) {
+            lastWindowedBounds.value = Rectangle(window.bounds)
+        }
+        onDispose {
+            window.removeComponentListener(compListener)
+            window.removeWindowStateListener(stateListener)
+        }
+    }
+
+    // True borderless monitor fullscreen covering the Windows taskbar & background windows.
+    // Kept separate from Frame.MAXIMIZED_BOTH so exiting fullscreen restores normal/maximized state cleanly.
+    val savedWasMaximized = remember { mutableStateOf(false) }
+    val savedFullscreenBounds = remember { mutableStateOf<Rectangle?>(null) }
+    val savedAlwaysOnTop = remember { mutableStateOf(false) }
+
+    LaunchedEffect(isFullscreenPlayer) {
+        if (isFullscreenPlayer) {
+            if (savedFullscreenBounds.value == null) {
+                val f = window as? Frame
+                val wasMax = (f != null && (f.extendedState and Frame.MAXIMIZED_BOTH) != 0) ||
+                    windowState.placement == WindowPlacement.Maximized
+                savedWasMaximized.value = wasMax
+                savedFullscreenBounds.value = if (wasMax) {
+                    lastWindowedBounds.value ?: Rectangle(window.bounds)
+                } else {
+                    Rectangle(window.bounds)
+                }
+                savedAlwaysOnTop.value = window.isAlwaysOnTop
+            }
+            val bounds = window.graphicsConfiguration.bounds
+            javax.swing.SwingUtilities.invokeLater {
+                (window as? Frame)?.extendedState = Frame.NORMAL
+                windowState.placement = WindowPlacement.Floating
+                window.setBounds(bounds.x, bounds.y, bounds.width, bounds.height)
+                window.isAlwaysOnTop = true
+                window.toFront()
+                window.requestFocus()
+            }
+        } else {
+            val prevBounds = savedFullscreenBounds.value
+            if (prevBounds != null) {
+                val restoreTop = savedAlwaysOnTop.value
+                val restoreMax = savedWasMaximized.value
+                javax.swing.SwingUtilities.invokeLater {
+                    window.isAlwaysOnTop = restoreTop
+                    window.setBounds(prevBounds.x, prevBounds.y, prevBounds.width, prevBounds.height)
+                    if (restoreMax) {
+                        (window as? Frame)?.extendedState = Frame.MAXIMIZED_BOTH
+                        windowState.placement = WindowPlacement.Maximized
+                        isMaximizedState = true
+                    } else {
+                        (window as? Frame)?.extendedState = Frame.NORMAL
+                        windowState.placement = WindowPlacement.Floating
+                        isMaximizedState = false
+                    }
+                }
+                savedFullscreenBounds.value = null
+                savedWasMaximized.value = false
+            }
+        }
+    }
+
+    val maximizeWindow: () -> Unit = {
+        val f = window as? Frame
+        if (f != null && (f.extendedState and Frame.MAXIMIZED_BOTH) == 0 && f.width > 0 && f.height > 0) {
+            lastWindowedBounds.value = Rectangle(f.bounds)
+        }
+        javax.swing.SwingUtilities.invokeLater {
+            (window as? Frame)?.extendedState = Frame.MAXIMIZED_BOTH
+            windowState.placement = WindowPlacement.Maximized
+            isMaximizedState = true
+        }
+    }
+
+    val restoreWindow: () -> Unit = {
+        val target = lastWindowedBounds.value
+        javax.swing.SwingUtilities.invokeLater {
+            (window as? Frame)?.extendedState = Frame.NORMAL
+            windowState.placement = WindowPlacement.Floating
+            isMaximizedState = false
+            if (target != null && target.width > 100 && target.height > 100) {
+                window.setBounds(target.x, target.y, target.width, target.height)
+            }
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalDesktopWindowState provides windowState,
+        LocalEnglishOnlyTitles provides appState.config.englishOnly,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(TsubakyColors.Background),
         ) {
-            if (!isPlayerRoute) {
+            if (!isFullscreenPlayer) {
                 DarkTitleBar(
                     windowState = windowState,
                     appState = appState,
+                    isMaximized = isMaximizedState,
+                    lastWindowedBounds = lastWindowedBounds.value,
+                    onMaximize = maximizeWindow,
+                    onRestore = restoreWindow,
                     onClose = onClose,
                 )
 
@@ -109,12 +272,116 @@ fun WindowScope.AppShell(
             }
 
             Row(modifier = Modifier.fillMaxSize()) {
-                if (appState.currentRoute !is DesktopRoute.Login && !isPlayerRoute) {
+                if (appState.currentRoute !is DesktopRoute.Login && !isFullscreenPlayer) {
                     LeftIconRail(appState = appState)
                     VerticalDivider(thickness = 1.dp, color = TsubakyColors.Divider)
                 }
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                var swipeAccumX by remember { mutableFloatStateOf(0f) }
+                var swipeDirection by remember { mutableIntStateOf(0) } // -1 = Back (left), +1 = Forward (right)
+                var swipeTargetProgress by remember { mutableFloatStateOf(0f) }
+                var swipeAnimToken by remember { mutableIntStateOf(0) }
+                var lastSwipeEventMs by remember { mutableLongStateOf(0L) }
+                var lastSwipeNavMs by remember { mutableLongStateOf(0L) }
+                val swipeThreshold = 1.6f
+                val swipeCooldownMs = 450L
+
+                // Crisp one-shot slide-in-and-out arrow feedback on each triggered swipe
+                LaunchedEffect(swipeAnimToken) {
+                    if (swipeAnimToken == 0) return@LaunchedEffect
+                    swipeTargetProgress = 1f
+                    delay(200L)
+                    swipeTargetProgress = 0f
+                    delay(190L)
+                    if (swipeTargetProgress == 0f) swipeDirection = 0
+                }
+
+                val animatedSwipeProgress by animateFloatAsState(
+                    targetValue = swipeTargetProgress,
+                    animationSpec = tween(durationMillis = if (swipeTargetProgress == 0f) 180 else 110),
+                    label = "swipeEdgeProgress",
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .onPointerEvent(PointerEventType.Scroll, pass = PointerEventPass.Final) { event ->
+                            if (isFullscreenPlayer) return@onPointerEvent
+                            val change = event.changes.firstOrNull() ?: return@onPointerEvent
+                            // Strict priority for child horizontal carousels / scrollers
+                            if (change.isConsumed) {
+                                swipeAccumX = 0f
+                                return@onPointerEvent
+                            }
+                            val dx = change.scrollDelta.x
+                            val dy = change.scrollDelta.y
+                            if (abs(dx) < 0.08f || abs(dx) <= abs(dy) * 1.5f) return@onPointerEvent
+                            val now = System.currentTimeMillis()
+                            // 450ms cooldown absorbs trailing Windows Precision Touchpad inertia cleanly
+                            if (now - lastSwipeNavMs < swipeCooldownMs) {
+                                swipeAccumX = 0f
+                                event.changes.forEach { it.consume() }
+                                return@onPointerEvent
+                            }
+                            if (now - lastSwipeEventMs > 200L || (swipeAccumX != 0f && (swipeAccumX > 0f) != (dx > 0f))) {
+                                swipeAccumX = 0f
+                            }
+                            lastSwipeEventMs = now
+                            val dir = if (dx < 0f) -1 else 1
+                            val canNav = if (dir < 0) appState.canGoBack else appState.canGoForward
+                            if (!canNav) {
+                                swipeAccumX = 0f
+                                return@onPointerEvent
+                            }
+
+                            swipeAccumX += dx
+                            if (abs(swipeAccumX) >= swipeThreshold) {
+                                swipeDirection = dir
+                                swipeAnimToken += 1
+                                if (dir < 0) {
+                                    appState.goBack()
+                                } else {
+                                    appState.goForward()
+                                }
+                                lastSwipeNavMs = now
+                                swipeAccumX = 0f
+                                event.changes.forEach { it.consume() }
+                            }
+                        },
+                ) {
                     content()
+
+                    // Crisp floating edge arrow feedback for triggered Back / Forward swipe
+                    if (!isFullscreenPlayer && animatedSwipeProgress > 0.02f && swipeDirection != 0) {
+                        val isBack = swipeDirection < 0
+                        val edgeAlign = if (isBack) Alignment.CenterStart else Alignment.CenterEnd
+                        val slideOffset = if (isBack) {
+                            (-48f + animatedSwipeProgress * 64f)
+                        } else {
+                            (48f - animatedSwipeProgress * 64f)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(edgeAlign)
+                                .graphicsLayer {
+                                    translationX = slideOffset
+                                    alpha = animatedSwipeProgress.coerceIn(0f, 1f)
+                                }
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xF0182430))
+                                .border(1.5.dp, Color(0xFF38BDF8), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isBack) Icons.AutoMirrored.Rounded.ArrowBack else Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = if (isBack) "Swipe Back" else "Swipe Forward",
+                                tint = Color(0xFFE0F2FE),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -125,15 +392,22 @@ fun WindowScope.AppShell(
 private fun WindowScope.DarkTitleBar(
     windowState: WindowState,
     appState: DesktopAppState,
+    isMaximized: Boolean,
+    lastWindowedBounds: Rectangle?,
+    onMaximize: () -> Unit,
+    onRestore: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val isMaximized = windowState.placement == WindowPlacement.Maximized
     val toggleMaximize = {
-        windowState.placement = if (isMaximized) WindowPlacement.Floating else WindowPlacement.Maximized
+        if (isMaximized) onRestore() else onMaximize()
     }
     var lastPressMs by remember { mutableLongStateOf(0L) }
+    val currentIsMaximized by rememberUpdatedState(isMaximized)
+    val currentLastWindowedBounds by rememberUpdatedState(lastWindowedBounds)
+    val currentOnMaximize by rememberUpdatedState(onMaximize)
+    val currentOnRestore by rememberUpdatedState(onRestore)
 
-    WindowDraggableArea(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(42.dp),
@@ -142,24 +416,100 @@ private fun WindowScope.DarkTitleBar(
             modifier = Modifier
                 .fillMaxSize()
                 .background(TsubakyColors.TitleBar)
-                // Listen for double-click without consuming pointer events so WindowDraggableArea drags cleanly
+                // Custom native title bar drag using OS screen coordinates (MouseInfo) exclusively
+                // and a fixed grab offset so the grabbed pixel stays locked under the cursor.
+                // Note: keyed on Unit (never on lastWindowedBounds/isMaximized) so moving the window
+                // never cancels or restarts the active drag coroutine.
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
+                        var pressed = false
+                        var dragging = false
+                        var startCursor = Point(0, 0)
+                        var grabOffsetX = 0
+                        var grabOffsetY = 0
+                        var startedMaximized = false
+                        var startMaximizedBounds = Rectangle(0, 0, 0, 0)
+
+                        val finishDrag = {
+                            if (pressed && dragging) {
+                                val cur = runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull()
+                                if (cur != null) {
+                                    val screen = screenBoundsAt(cur)
+                                    if (cur.y <= screen.y + 8) {
+                                        currentOnMaximize()
+                                    }
+                                }
+                            }
+                            pressed = false
+                            dragging = false
+                            startedMaximized = false
+                        }
+
                         while (true) {
                             val event = awaitPointerEvent()
-                            if (event.type == PointerEventType.Press) {
-                                val now = System.currentTimeMillis()
-                                if (now - lastPressMs in 1L..350L) {
-                                    lastPressMs = 0L
-                                    toggleMaximize()
-                                } else {
+                            when (event.type) {
+                                PointerEventType.Press -> {
+                                    if (!event.buttons.isPrimaryPressed) continue
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastPressMs in 1L..350L) {
+                                        lastPressMs = 0L
+                                        pressed = false
+                                        dragging = false
+                                        startedMaximized = false
+                                        if (currentIsMaximized) currentOnRestore() else currentOnMaximize()
+                                        continue
+                                    }
                                     lastPressMs = now
+                                    val cur = runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull() ?: continue
+                                    val f = window as? Frame
+                                    startedMaximized = f != null && (f.extendedState and Frame.MAXIMIZED_BOTH) != 0
+                                    startCursor = cur
+                                    startMaximizedBounds = Rectangle(window.bounds)
+                                    // MouseInfo.getPointerInfo().location and window.x/y/setLocation both use
+                                    // AWT user-space coordinates (consistent under Windows DPI scaling).
+                                    grabOffsetX = cur.x - window.x
+                                    grabOffsetY = cur.y - window.y
+                                    pressed = true
+                                    dragging = false
                                 }
+                                PointerEventType.Move -> {
+                                    if (!pressed) continue
+                                    if (!event.buttons.isPrimaryPressed) {
+                                        finishDrag()
+                                        continue
+                                    }
+                                    val cur = runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull() ?: continue
+                                    if (!dragging) {
+                                        if (abs(cur.x - startCursor.x) < 5 && abs(cur.y - startCursor.y) < 5) {
+                                            continue
+                                        }
+                                        dragging = true
+                                        val f = window as? Frame
+                                        if (startedMaximized && f != null) {
+                                            val fracX = ((startCursor.x - startMaximizedBounds.x).toFloat() /
+                                                startMaximizedBounds.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            val normalBounds = currentLastWindowedBounds
+                                            val normalWidth = normalBounds?.width?.takeIf { it > 200 } ?: 1280
+                                            val normalHeight = normalBounds?.height?.takeIf { it > 200 } ?: 800
+                                            grabOffsetY = (startCursor.y - startMaximizedBounds.y).coerceIn(4, 32)
+                                            grabOffsetX = (normalWidth * fracX).toInt()
+                                            f.extendedState = Frame.NORMAL
+                                            windowState.placement = WindowPlacement.Floating
+                                            val targetX = cur.x - grabOffsetX
+                                            val targetY = (cur.y - grabOffsetY).coerceAtLeast(screenBoundsAt(cur).y)
+                                            window.setBounds(targetX, targetY, normalWidth, normalHeight)
+                                            continue
+                                        }
+                                    }
+                                    window.setLocation(cur.x - grabOffsetX, cur.y - grabOffsetY)
+                                }
+                                PointerEventType.Release -> finishDrag()
+                                else -> Unit
                             }
                         }
                     }
                 }
-                .padding(start = 10.dp, end = 4.dp),
+                .padding(start = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Left: Back / Forward / Refresh + App title
@@ -276,28 +626,24 @@ private fun WindowScope.DarkTitleBar(
                         )
                     }
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(TsubakyColors.SurfaceContainerHigh)
-                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = "Ctrl K",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TsubakyColors.OnSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = "Ctrl K",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TsubakyColors.OnSurfaceVariant.copy(alpha = 0.72f),
+                        maxLines = 1,
+                    )
                 }
             }
 
             // Draggable spacer right of search pill
             Spacer(Modifier.weight(1f))
 
-            // Right: Notification, Minimize, Maximize/Restore, Close
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Right: Notification, Minimize, Maximize/Restore, Close (flush to top-right corner)
+            Row(
+                modifier = Modifier.fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box {
                     TitleBarIconButton(
                         icon = Icons.Rounded.Notifications,
@@ -375,8 +721,8 @@ private fun WindowCaptionButton(
     val isHovered by interaction.collectIsHoveredAsState()
     Box(
         modifier = Modifier
-            .size(width = 40.dp, height = 34.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .width(46.dp)
+            .fillMaxHeight()
             .hoverable(interaction)
             .background(if (isHovered) hoverBackground else Color.Transparent)
             .clickable(onClick = onClick),
@@ -410,12 +756,14 @@ private fun LeftIconRail(appState: DesktopAppState) {
             selected = route is DesktopRoute.AnimeList,
             onClick = { appState.navigateTo(DesktopRoute.AnimeList()) },
         )
-        RailNavItem(
-            icon = Icons.AutoMirrored.Rounded.MenuBook,
-            label = "Manga",
-            selected = route is DesktopRoute.MangaList,
-            onClick = { appState.navigateTo(DesktopRoute.MangaList()) },
-        )
+        if (!appState.config.hideManga) {
+            RailNavItem(
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                label = "Manga",
+                selected = route is DesktopRoute.MangaList,
+                onClick = { appState.navigateTo(DesktopRoute.MangaList()) },
+            )
+        }
         RailNavItem(
             icon = Icons.Rounded.Home,
             label = "Home",

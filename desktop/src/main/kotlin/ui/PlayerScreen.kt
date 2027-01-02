@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,12 +32,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Check
@@ -46,13 +51,17 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -63,6 +72,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -71,17 +81,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposePanel
@@ -94,6 +108,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -105,15 +120,23 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindow
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.rememberDialogState
 import com.sun.jna.Native
 import data.DesktopPlayerSettings
+import data.EpisodeItem
+import data.computeSeasonalEpisode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import player.AniSkipStamp
 import player.AutoplayEndGate
 import player.AutoplayPolicy
@@ -121,9 +144,13 @@ import player.ColorPreset
 import player.DesktopAniSkipClient
 import player.DesktopExtensionStreamResolver
 import player.DesktopMpvEngine
+import player.DesktopOnlineSubtitles
 import player.DesktopPlayerState
+import player.ExtensionResolutionException
 import player.ExternalTrack
 import player.MpvTrack
+import player.OnlineSubtitleCandidate
+import player.ResolutionErrorKind
 import player.ResolvedStream
 import theme.TsubakyColors
 import theme.TsubakyTheme
@@ -188,69 +215,142 @@ private const val TIME_H_PX = 38
 private const val SKIP_QUICK_W_PX = 76
 private const val SKIP_PILL_W_PX = 108
 private const val SKIP_PILL_H_PX = 38
-private const val RIGHT_CONTROLS_W_PX = 128
-private const val DRAWER_WIDTH_PX = 336
+private const val CONTROL_BAR_HEIGHT_PX = 56
 
 /**
- * Manages individual tight-fitting, opaque, rounded [JWindow] pills anchored around the
- * edges of the embedded libmpv AWT [Canvas] HWND so live Direct3D 11 video shows directly
- * through every gap between pills without Skiko transparent-window black-screen artifacts.
+ * Single unified native Swing [JWindow] YouTube-style control bar anchored flush to the
+ * bottom edge of the embedded libmpv AWT [Canvas] HWND.
+ *
+ * Caches fonts/colors/rendering hints and throttles EDT repaints to avoid flicker or
+ * unnecessary redraws. `focusableWindowState = false` ensures clicks never pass through
+ * to the video HWND and never steal keyboard focus from the main Compose window.
  */
 private class PlayerOverlayController {
-    private data class PanelHandle(
-        val window: JWindow,
-        val panel: ComposePanel,
-        val cornerRadius: Double,
-        var isPill: Boolean = false,
-        var desiredVisible: Boolean = false,
-        var lastWidth: Int = -1,
-        var lastHeight: Int = -1,
+    data class BarCallbacks(
+        val onTogglePlayPause: () -> Unit,
+        val onPrevEpisode: () -> Unit,
+        val onNextEpisode: () -> Unit,
+        val onSeekTo: (Long) -> Unit,
+        val onToggleMute: () -> Unit,
+        val onSetVolume: (Int) -> Unit,
+        val onToggleSubtitles: () -> Unit,
+        val onOpenOnlineSubtitles: () -> Unit,
+        val onSkipStamp: (AniSkipStamp) -> Unit,
+        val onSetSpeed: (Float) -> Unit,
+        val onSelectStream: (ResolvedStream) -> Unit,
+        val onTogglePreferDub: (Boolean) -> Unit,
+        val onToggleAutoSkip: () -> Unit,
+        val onToggleAutoPlay: () -> Unit,
+        val onToggleRememberSourceChoice: (Boolean) -> Unit,
+        val onToggleMiniplayer: () -> Unit,
+        val onCycleResizeMode: () -> Unit,
+        val onToggleFullscreen: () -> Unit,
+        val onHoverChanged: (Boolean) -> Unit,
+        val onUserActivity: () -> Unit,
     )
 
     private var canvas: Canvas? = null
     private var owner: Window? = null
+    private var barWindow: JWindow? = null
+    private var gearPopupWindow: JWindow? = null
+    private var callbacks: BarCallbacks? = null
 
-    // Top row pills
-    private var topLeftPill: PanelHandle? = null
-    private var subDubPill: PanelHandle? = null
-    private var topActionsPill: PanelHandle? = null
+    // Cached fonts, colors, and RenderingHints (avoid per-frame allocations)
+    private val bgColor = java.awt.Color(0x12, 0x12, 0x16)
+    private val popupBgColor = java.awt.Color(0x1E, 0x1E, 0x22)
+    private val borderColor = java.awt.Color(0x2D, 0x2A, 0x33)
+    private val buttonHoverColor = java.awt.Color(0x28, 0x26, 0x30)
+    private val popupHoverColor = java.awt.Color(0x30, 0x30, 0x38)
+    private val accentColor = java.awt.Color(0x2B, 0x47, 0xE8)
+    private val accentHoverColor = java.awt.Color(0x3D, 0x5A, 0xFA)
+    private val inkColor = java.awt.Color(0xF2, 0xEB, 0xDD)
+    private val mutedColor = java.awt.Color(0xB8, 0xB0, 0xA2)
+    private val trackBgColor = java.awt.Color(0x2E, 0x2C, 0x35)
+    private val bufColor = java.awt.Color(255, 255, 255, 92)
+    private val skipMarkerColor = java.awt.Color(0x7B, 0x91, 0xFF, 165)
 
-    // Bottom seek strip + individual pill clusters
-    private var seekBarStrip: PanelHandle? = null
-    private var playPausePill: PanelHandle? = null
-    private var transportPill: PanelHandle? = null
-    private var volumePill: PanelHandle? = null
-    private var timePill: PanelHandle? = null
-    private var skipQuickPill: PanelHandle? = null
-    private var skipStampPill: PanelHandle? = null
-    private var rightControlsPill: PanelHandle? = null
+    private val boldFont11 = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 11)
+    private val boldFont12 = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 12)
+    private val plainFont11 = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.PLAIN, 11)
+    private val monoBold11 = java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.BOLD, 11)
+    private val monoPlain11 = java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 11)
+    private val tinyBadgeFont = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 8)
+    private val stroke16 = java.awt.BasicStroke(1.6f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND)
+    private val stroke18 = java.awt.BasicStroke(1.8f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND)
 
-    // Right tabbed drawer
-    private var drawerPanel: PanelHandle? = null
+    // State snapshot mirrored into Swing controls (with repaint throttling keys)
+    private var positionMs: Long = 0L
+    private var durationMs: Long = 0L
+    private var bufferedPercent: Float = 0f
+    private var isPlaying: Boolean = false
+    private var isMuted: Boolean = false
+    private var volume: Int = 100
+    private var maxVolume: Int = 130
+    private var speed: Float = 1.0f
+    private var resizeLabel: String = "FIT"
+    private var isFullscreen: Boolean = false
+    private var isMiniplayer: Boolean = false
+    private var subtitlesEnabled: Boolean = false
+    private var hasSubtitleTracks: Boolean = false
+    private var preferDub: Boolean = false
+    private var autoSkipOn: Boolean = false
+    private var autoPlayOn: Boolean = true
+    private var rememberSourceChoice: Boolean = true
+    private var isHolding2x: Boolean = false
+    private var qualityBadge: String? = null
+    private var activeStreamUrl: String? = null
+    private var availableStreams: List<ResolvedStream> = emptyList()
+    private var skipStamps: List<AniSkipStamp> = emptyList()
+    private var activeSkipStamp: AniSkipStamp? = null
 
-    private var overlayEnabled: Boolean = true
+    private var lastRenderedPosSec: Long = -1L
+    private var lastRenderedDurSec: Long = -1L
+    private var lastRenderedSliderVal: Int = -1
+    private var lastRenderedBufInt: Int = -1
+    private var lastRenderedPlaying: Boolean = false
+    private var lastRenderedMuted: Boolean = false
+    private var lastRenderedVolume: Int = -1
+    private var lastRenderedSpeed: Float = -1f
+    private var lastRenderedResize: String = ""
+    private var lastRenderedFullscreen: Boolean = false
+    private var lastRenderedMini: Boolean = false
+    private var lastRenderedSubs: Boolean = false
+    private var lastRenderedHold2x: Boolean = false
+    private var lastRenderedBadge: String? = null
+    private var lastRenderedStampId: String? = null
+
+    // UI references
+    private var seekSlider: javax.swing.JSlider? = null
+    private var volumePanel: javax.swing.JPanel? = null
+    private var volumeComponent: javax.swing.JComponent? = null
+    private var playPauseBtn: javax.swing.JButton? = null
+    private var muteBtn: javax.swing.JButton? = null
+    private var volumeLabel: javax.swing.JLabel? = null
+    private var timeLabel: javax.swing.JLabel? = null
+    private var hold2xLabel: javax.swing.JLabel? = null
+    private var subNoticeLabel: javax.swing.JLabel? = null
+    private var subNoticeTimer: javax.swing.Timer? = null
+    private var skipStampBtn: javax.swing.JButton? = null
+    private var ccBtn: javax.swing.JButton? = null
+    private var gearBtn: javax.swing.JButton? = null
+    private var miniBtn: javax.swing.JButton? = null
+    private var resizeBtn: javax.swing.JButton? = null
+    private var fullscreenBtn: javax.swing.JButton? = null
+    private var lastRenderedHasSubs: Boolean = false
+
+    private var draggingSeek: Boolean = false
+    private var hoverSeek: Boolean = false
+    private var updatingSeekSlider: Boolean = false
+    private var draggingVolume: Boolean = false
+    private var volumeExpanded: Boolean = false
+    private var gearMenuOpen: Boolean = false
+    private var gearSpeedSubpanel: Boolean = false
+
+    private var overlayEnabled: Boolean = false
     private var showChrome: Boolean = true
-    private var showDrawer: Boolean = false
-    private var hasSkipStamp: Boolean = false
-    private var topLeftDesiredW: Int = 340
     private var disposed: Boolean = false
-
-    private val chromeAwtColor = java.awt.Color(0x17, 0x15, 0x12)
-
-    private fun allHandles(): List<PanelHandle> = listOfNotNull(
-        topLeftPill,
-        subDubPill,
-        topActionsPill,
-        seekBarStrip,
-        playPausePill,
-        transportPill,
-        volumePill,
-        timePill,
-        skipQuickPill,
-        skipStampPill,
-        rightControlsPill,
-        drawerPanel,
-    )
+    private var focusGraceUntilMs: Long = 0L
+    private var focusGraceTimer: javax.swing.Timer? = null
 
     private val ownerComponentListener = object : ComponentAdapter() {
         override fun componentMoved(e: ComponentEvent?) = syncBoundsAndVisibility()
@@ -282,13 +382,17 @@ private class PlayerOverlayController {
         override fun windowDeiconified(e: WindowEvent?) = scheduleSync()
         override fun windowActivated(e: WindowEvent?) = syncBoundsAndVisibility()
         override fun windowOpened(e: WindowEvent?) = syncBoundsAndVisibility()
-        override fun windowDeactivated(e: WindowEvent?) = scheduleSync()
+        override fun windowDeactivated(e: WindowEvent?) = hideAll()
         override fun windowClosing(e: WindowEvent?) = hideAll()
         override fun windowClosed(e: WindowEvent?) = dispose()
     }
 
-    private val windowStateListener = WindowStateListener {
-        scheduleSync()
+    private val windowStateListener = WindowStateListener { e ->
+        if ((e.newState and Frame.ICONIFIED) != 0) {
+            hideAll()
+        } else {
+            scheduleSync()
+        }
     }
 
     private val windowFocusListener = object : WindowFocusListener {
@@ -296,7 +400,7 @@ private class PlayerOverlayController {
         override fun windowLostFocus(e: WindowEvent?) {
             val opposite = e?.oppositeWindow
             if (!isAppOrOverlayWindow(opposite)) {
-                scheduleSync()
+                hideAll()
             }
         }
     }
@@ -304,37 +408,54 @@ private class PlayerOverlayController {
     private fun isAppOrOverlayWindow(w: Window?): Boolean {
         if (w == null) return false
         val own = owner ?: return false
-        val handles = allHandles()
+        val bw = barWindow
+        val gw = gearPopupWindow
         var cur: Window? = w
         while (cur != null) {
-            if (cur === own || handles.any { it.window === cur }) return true
+            if (cur === own || cur === bw || cur === gw) return true
             cur = cur.owner
         }
         return false
     }
 
-    private fun canShowOverlays(): Boolean {
-        if (disposed || !overlayEnabled) return false
+    private fun canShowOverlay(): Boolean {
+        if (disposed || !overlayEnabled || (!showChrome && !isHolding2x && !gearMenuOpen)) return false
         val c = canvas ?: return false
         val own = owner ?: return false
-        if (!c.isShowing || c.width <= 0 || c.height <= 0 || !own.isShowing) return false
+        if (!c.isDisplayable || !c.isShowing || c.width <= 0 || c.height <= 0) return false
+        if (!own.isVisible || !own.isShowing) return false
         if (own is Frame && (own.extendedState and Frame.ICONIFIED) != 0) return false
         val activeWin = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
         val focusedWin = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusedWindow
-        if (activeWin != null && !isAppOrOverlayWindow(activeWin) && !isAppOrOverlayWindow(focusedWin)) {
+        val appFocused = own.isActive ||
+            (activeWin != null && isAppOrOverlayWindow(activeWin)) ||
+            (focusedWin != null && isAppOrOverlayWindow(focusedWin))
+        if (!appFocused) {
+            focusGraceUntilMs = 0L
             return false
         }
-        if (!own.isActive && allHandles().none { it.window.isActive } && activeWin == null && focusedWin == null) {
-            return false
-        }
+        focusGraceUntilMs = 0L
         return true
     }
 
     private fun hideAll() {
-        allHandles().forEach { h ->
-            if (h.window.isVisible) {
-                h.window.isVisible = false
+        focusGraceTimer?.stop()
+        focusGraceUntilMs = 0L
+        closeGearMenu()
+        barWindow?.let { w ->
+            w.isAlwaysOnTop = false
+            if (w.isVisible) {
+                w.isVisible = false
             }
+        }
+    }
+
+    private fun closeGearMenu() {
+        gearMenuOpen = false
+        gearSpeedSubpanel = false
+        gearPopupWindow?.let { w ->
+            w.isAlwaysOnTop = false
+            if (w.isVisible) w.isVisible = false
         }
     }
 
@@ -342,114 +463,1065 @@ private class PlayerOverlayController {
         SwingUtilities.invokeLater { syncBoundsAndVisibility() }
     }
 
+    fun getOwnerWindow(): Window? = owner
+
+    fun isGearOpen(): Boolean = gearMenuOpen
+
+    fun dismissGearMenu(): Boolean {
+        if (!gearMenuOpen) return false
+        if (SwingUtilities.isEventDispatchThread()) {
+            closeGearMenu()
+        } else {
+            SwingUtilities.invokeLater { closeGearMenu() }
+        }
+        return true
+    }
+
     fun setEnabled(enabled: Boolean) {
         if (overlayEnabled == enabled) return
         overlayEnabled = enabled
+        if (!enabled) {
+            if (SwingUtilities.isEventDispatchThread()) {
+                hideAll()
+            } else {
+                SwingUtilities.invokeLater { if (!overlayEnabled) hideAll() }
+            }
+        }
         scheduleSync()
     }
 
-    fun setOverlayState(
-        chromeVisible: Boolean,
-        drawerVisible: Boolean,
-        skipStampActive: Boolean,
-        topLeftWidthPx: Int,
+    fun setChromeVisible(visible: Boolean) {
+        if (showChrome == visible) return
+        showChrome = visible
+        if (!visible && !gearMenuOpen) {
+            volumeExpanded = false
+        }
+        scheduleSync()
+    }
+
+    fun updateState(
+        positionMs: Long,
+        durationMs: Long,
+        bufferedPercent: Float,
+        isPlaying: Boolean,
+        isMuted: Boolean,
+        volume: Int,
+        maxVolume: Int,
+        speed: Float,
+        resizeLabel: String,
+        isFullscreen: Boolean,
+        isMiniplayer: Boolean,
+        subtitlesEnabled: Boolean,
+        hasSubtitleTracks: Boolean,
+        preferDub: Boolean,
+        autoSkipOn: Boolean,
+        autoPlayOn: Boolean,
+        rememberSourceChoice: Boolean,
+        isHolding2x: Boolean,
+        qualityBadge: String?,
+        activeStreamUrl: String?,
+        availableStreams: List<ResolvedStream>,
+        skipStamps: List<AniSkipStamp>,
+        activeSkipStamp: AniSkipStamp?,
     ) {
-        if (
-            showChrome == chromeVisible &&
-            showDrawer == drawerVisible &&
-            hasSkipStamp == skipStampActive &&
-            topLeftDesiredW == topLeftWidthPx
-        ) {
-            return
+        this.positionMs = positionMs
+        this.durationMs = durationMs
+        this.bufferedPercent = bufferedPercent
+        this.isPlaying = isPlaying
+        this.isMuted = isMuted
+        this.volume = volume
+        this.maxVolume = maxVolume.coerceAtLeast(100)
+        this.speed = speed
+        this.resizeLabel = resizeLabel
+        this.isFullscreen = isFullscreen
+        this.isMiniplayer = isMiniplayer
+        this.subtitlesEnabled = subtitlesEnabled
+        this.hasSubtitleTracks = hasSubtitleTracks
+        this.preferDub = preferDub
+        this.autoSkipOn = autoSkipOn
+        this.autoPlayOn = autoPlayOn
+        this.rememberSourceChoice = rememberSourceChoice
+        this.isHolding2x = isHolding2x
+        this.qualityBadge = qualityBadge
+        this.activeStreamUrl = activeStreamUrl
+        this.availableStreams = availableStreams
+        this.skipStamps = skipStamps
+        this.activeSkipStamp = activeSkipStamp
+
+        val runOnEdt = {
+            if (!disposed && barWindow != null) {
+                refreshWidgetsThrottled()
+            }
         }
-        showChrome = chromeVisible
-        showDrawer = drawerVisible
-        hasSkipStamp = skipStampActive
-        topLeftDesiredW = topLeftWidthPx
-        scheduleSync()
+        if (SwingUtilities.isEventDispatchThread()) runOnEdt() else SwingUtilities.invokeLater(runOnEdt)
     }
 
-    fun getOwnerWindow(): Window? = owner
+    private fun refreshWidgetsThrottled() {
+        val posSec = positionMs / 1000L
+        val durSec = durationMs / 1000L
+        val bufInt = bufferedPercent.roundToInt().coerceIn(0, 100)
+        val sliderVal = if (durationMs > 0L) {
+            ((positionMs.toFloat() / durationMs.toFloat()) * 1000f).roundToInt().coerceIn(0, 1000)
+        } else 0
+        val stampId = activeSkipStamp?.skipId
 
-    private val transparentAwtColor = java.awt.Color(0, 0, 0, 0)
+        if (lastRenderedPlaying != isPlaying) {
+            lastRenderedPlaying = isPlaying
+            playPauseBtn?.icon = makePlayPauseIcon(isPlaying)
+        }
+        if (lastRenderedMuted != isMuted || lastRenderedVolume != volume) {
+            lastRenderedMuted = isMuted
+            lastRenderedVolume = volume
+            muteBtn?.icon = makeVolumeIcon(isMuted || volume == 0, volume < 50)
+            volumeLabel?.text = if (isMuted) "0%" else "${volume}%"
+            volumeComponent?.repaint()
+        }
+        if (lastRenderedPosSec != posSec || lastRenderedDurSec != durSec) {
+            lastRenderedPosSec = posSec
+            lastRenderedDurSec = durSec
+            timeLabel?.text = "${formatTimeMs(positionMs)} / ${formatTimeMs(durationMs)}"
+        }
+        if (lastRenderedStampId != stampId) {
+            lastRenderedStampId = stampId
+            skipStampBtn?.let { btn ->
+                val st = activeSkipStamp
+                btn.isVisible = st != null
+                if (st != null) btn.text = st.label
+            }
+        }
+        if (lastRenderedHold2x != isHolding2x) {
+            lastRenderedHold2x = isHolding2x
+            hold2xLabel?.isVisible = isHolding2x
+            scheduleSync()
+        }
+        if (lastRenderedSubs != subtitlesEnabled || lastRenderedHasSubs != hasSubtitleTracks) {
+            lastRenderedSubs = subtitlesEnabled
+            lastRenderedHasSubs = hasSubtitleTracks
+            ccBtn?.repaint()
+        }
+        if (lastRenderedBadge != qualityBadge) {
+            lastRenderedBadge = qualityBadge
+            gearBtn?.icon = makeGearIcon(qualityBadge)
+        }
+        if (lastRenderedMini != isMiniplayer) {
+            lastRenderedMini = isMiniplayer
+            miniBtn?.icon = makeMiniplayerIcon(isMiniplayer)
+        }
+        if (lastRenderedResize != resizeLabel) {
+            lastRenderedResize = resizeLabel
+            resizeBtn?.text = resizeLabel
+        }
+        if (lastRenderedFullscreen != isFullscreen) {
+            lastRenderedFullscreen = isFullscreen
+            fullscreenBtn?.icon = makeFullscreenIcon(isFullscreen)
+        }
+        if (lastRenderedSpeed != speed) {
+            lastRenderedSpeed = speed
+            if (gearMenuOpen) rebuildGearPopupContent()
+        }
+        if (lastRenderedSliderVal != sliderVal || lastRenderedBufInt != bufInt) {
+            lastRenderedSliderVal = sliderVal
+            lastRenderedBufInt = bufInt
+            seekSlider?.let { slider ->
+                if (!draggingSeek) {
+                    updatingSeekSlider = true
+                    if (slider.value != sliderVal) slider.value = sliderVal
+                    updatingSeekSlider = false
+                }
+                slider.repaint()
+            }
+        }
+    }
 
-    private fun createPillWindow(
-        winOwner: Window,
-        cornerRadius: Double,
-        isPill: Boolean = true,
-        content: @Composable () -> Unit,
-    ): PanelHandle {
-        val panel = ComposePanel().apply {
-            isOpaque = false
-            background = transparentAwtColor
-            setContent(content)
-        }
-        val contentHost = JPanel(BorderLayout()).apply {
-            isOpaque = false
-            background = transparentAwtColor
-            add(panel, BorderLayout.CENTER)
-        }
-        val win = JWindow(winOwner).apply {
-            focusableWindowState = true
-            background = transparentAwtColor
-            contentPane = contentHost
-        }
-        win.addWindowFocusListener(windowFocusListener)
-        win.addWindowListener(
-            object : WindowAdapter() {
-                override fun windowActivated(e: WindowEvent?) = syncBoundsAndVisibility()
-                override fun windowDeactivated(e: WindowEvent?) = scheduleSync()
+    private fun installHoverTracking(comp: java.awt.Component) {
+        comp.addMouseListener(
+            object : MouseAdapter() {
+                override fun mouseEntered(e: MouseEvent?) {
+                    callbacks?.onHoverChanged?.invoke(true)
+                    callbacks?.onUserActivity?.invoke()
+                }
+
+                override fun mouseExited(e: MouseEvent?) {
+                    val bw = barWindow ?: return
+                    val gw = gearPopupWindow
+                    val pt = runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull() ?: return
+                    val inBar = bw.isShowing && java.awt.Rectangle(bw.locationOnScreen, bw.size).contains(pt)
+                    val inGear = gw != null && gw.isShowing && java.awt.Rectangle(gw.locationOnScreen, gw.size).contains(pt)
+                    if (!inBar && !inGear && !draggingSeek && !draggingVolume && !gearMenuOpen) {
+                        callbacks?.onHoverChanged?.invoke(false)
+                    }
+                }
             },
         )
-        return PanelHandle(
-            window = win,
-            panel = panel,
-            cornerRadius = cornerRadius,
-            isPill = isPill,
+        comp.addMouseMotionListener(
+            object : MouseMotionAdapter() {
+                override fun mouseMoved(e: MouseEvent?) {
+                    callbacks?.onUserActivity?.invoke()
+                }
+            },
         )
     }
 
-    fun bind(
-        targetCanvas: Canvas,
-        topLeftContent: @Composable () -> Unit,
-        subDubContent: @Composable () -> Unit,
-        topActionsContent: @Composable () -> Unit,
-        seekBarContent: @Composable () -> Unit,
-        playPauseContent: @Composable () -> Unit,
-        transportContent: @Composable () -> Unit,
-        volumeContent: @Composable () -> Unit,
-        timeContent: @Composable () -> Unit,
-        skipQuickContent: @Composable () -> Unit,
-        skipStampContent: @Composable () -> Unit,
-        rightControlsContent: @Composable () -> Unit,
-        drawerContent: @Composable () -> Unit,
-    ) {
+    private fun setVolumeExpanded(expanded: Boolean) {
+        if (volumeExpanded == expanded) return
+        volumeExpanded = expanded
+        volumeComponent?.isVisible = expanded
+        volumeLabel?.isVisible = expanded
+        volumePanel?.revalidate()
+        volumePanel?.repaint()
+    }
+
+    private fun makeFlatButton(
+        text: String? = null,
+        icon: javax.swing.Icon? = null,
+        prefW: Int = 0,
+        prefH: Int = 30,
+        bg: java.awt.Color = bgColor,
+        hoverBg: java.awt.Color = buttonHoverColor,
+        fg: java.awt.Color = inkColor,
+        useBold12: Boolean = false,
+        tooltip: String? = null,
+        onClick: () -> Unit,
+    ): javax.swing.JButton {
+        val btn = object : javax.swing.JButton(text, icon) {
+            private var hovered = false
+
+            init {
+                isOpaque = false
+                isContentAreaFilled = false
+                isBorderPainted = false
+                isFocusPainted = false
+                isFocusable = false
+                foreground = fg
+                font = if (useBold12) boldFont12 else boldFont11
+                cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+                margin = java.awt.Insets(0, 4, 0, 4)
+                if (prefW > 0) {
+                    preferredSize = java.awt.Dimension(prefW, prefH)
+                    minimumSize = java.awt.Dimension(prefW, prefH)
+                    maximumSize = java.awt.Dimension(prefW, prefH)
+                } else {
+                    preferredSize = java.awt.Dimension(preferredSize.width.coerceAtLeast(30), prefH)
+                }
+                addMouseListener(
+                    object : MouseAdapter() {
+                        override fun mouseEntered(e: MouseEvent?) {
+                            hovered = true
+                            repaint()
+                        }
+
+                        override fun mouseExited(e: MouseEvent?) {
+                            hovered = false
+                            repaint()
+                        }
+                    },
+                )
+            }
+
+            override fun paintComponent(g: java.awt.Graphics) {
+                val g2 = g.create() as java.awt.Graphics2D
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                g2.color = if (hovered) hoverBg else bg
+                g2.fillRoundRect(1, 1, width - 2, height - 2, 8, 8)
+                g2.dispose()
+                super.paintComponent(g)
+            }
+        }
+        btn.addActionListener {
+            callbacks?.onUserActivity?.invoke()
+            onClick()
+        }
+        installHoverTracking(btn)
+        return btn
+    }
+
+    private fun makePlayPauseIcon(playing: Boolean): javax.swing.Icon = object : javax.swing.Icon {
+        override fun getIconWidth() = 14
+        override fun getIconHeight() = 14
+        override fun paintIcon(c: java.awt.Component?, g: java.awt.Graphics, x: Int, y: Int) {
+            val g2 = g.create() as java.awt.Graphics2D
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.color = java.awt.Color.WHITE
+            if (playing) {
+                g2.fillRoundRect(x + 2, y + 1, 4, 12, 2, 2)
+                g2.fillRoundRect(x + 8, y + 1, 4, 12, 2, 2)
+            } else {
+                g2.fillPolygon(intArrayOf(x + 3, x + 3, x + 13), intArrayOf(y + 1, y + 13, y + 7), 3)
+            }
+            g2.dispose()
+        }
+    }
+
+    private fun makeSkipIcon(forward: Boolean): javax.swing.Icon = object : javax.swing.Icon {
+        override fun getIconWidth() = 12
+        override fun getIconHeight() = 12
+        override fun paintIcon(c: java.awt.Component?, g: java.awt.Graphics, x: Int, y: Int) {
+            val g2 = g.create() as java.awt.Graphics2D
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.color = inkColor
+            if (forward) {
+                g2.fillPolygon(intArrayOf(x + 1, x + 1, x + 8), intArrayOf(y + 1, y + 11, y + 6), 3)
+                g2.fillRect(x + 9, y + 1, 2, 10)
+            } else {
+                g2.fillRect(x + 1, y + 1, 2, 10)
+                g2.fillPolygon(intArrayOf(x + 11, x + 11, x + 4), intArrayOf(y + 1, y + 11, y + 6), 3)
+            }
+            g2.dispose()
+        }
+    }
+
+    private fun makeVolumeIcon(muted: Boolean, low: Boolean): javax.swing.Icon = object : javax.swing.Icon {
+        override fun getIconWidth() = 16
+        override fun getIconHeight() = 14
+        override fun paintIcon(c: java.awt.Component?, g: java.awt.Graphics, x: Int, y: Int) {
+            val g2 = g.create() as java.awt.Graphics2D
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.color = inkColor
+            g2.fillRect(x + 1, y + 4, 3, 6)
+            g2.fillPolygon(intArrayOf(x + 4, x + 8, x + 8, x + 4), intArrayOf(y + 4, y + 1, y + 13, y + 10), 4)
+            g2.stroke = stroke16
+            if (muted) {
+                g2.color = java.awt.Color(0xFF, 0x6B, 0x6B)
+                g2.drawLine(x + 10, y + 4, x + 15, y + 10)
+                g2.drawLine(x + 15, y + 4, x + 10, y + 10)
+            } else {
+                g2.drawArc(x + 8, y + 4, 4, 6, -60, 120)
+                if (!low) g2.drawArc(x + 9, y + 2, 6, 10, -60, 120)
+            }
+            g2.dispose()
+        }
+    }
+
+    private fun makeGearIcon(badge: String?): javax.swing.Icon = object : javax.swing.Icon {
+        override fun getIconWidth() = 24
+        override fun getIconHeight() = 18
+        override fun paintIcon(c: java.awt.Component?, g: java.awt.Graphics, x: Int, y: Int) {
+            val g2 = g.create() as java.awt.Graphics2D
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            val cx = x + 10.0
+            val cy = y + 9.0
+            g2.color = inkColor
+            for (i in 0 until 8) {
+                val angle = Math.toRadians(i * 45.0)
+                val tx = (cx + kotlin.math.cos(angle) * 6.0).roundToInt()
+                val ty = (cy + kotlin.math.sin(angle) * 6.0).roundToInt()
+                g2.fillOval(tx - 2, ty - 2, 4, 4)
+            }
+            g2.fillOval((cx - 5).roundToInt(), (cy - 5).roundToInt(), 10, 10)
+            g2.color = bgColor
+            g2.fillOval((cx - 2.3).roundToInt(), (cy - 2.3).roundToInt(), 5, 5)
+            if (!badge.isNullOrBlank()) {
+                g2.color = java.awt.Color(0xE5, 0x39, 0x35)
+                g2.fillRoundRect(x + 12, y + 0, 12, 9, 4, 4)
+                g2.color = java.awt.Color.WHITE
+                g2.font = tinyBadgeFont
+                g2.drawString(badge.take(2), x + 13, y + 7)
+            }
+            g2.dispose()
+        }
+    }
+
+    private fun makeMiniplayerIcon(active: Boolean): javax.swing.Icon = object : javax.swing.Icon {
+        override fun getIconWidth() = 16
+        override fun getIconHeight() = 14
+        override fun paintIcon(c: java.awt.Component?, g: java.awt.Graphics, x: Int, y: Int) {
+            val g2 = g.create() as java.awt.Graphics2D
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.color = if (active) skipMarkerColor else inkColor
+            g2.stroke = stroke16
+            g2.drawRoundRect(x + 1, y + 1, 14, 12, 3, 3)
+            g2.fillRoundRect(x + 7, y + 6, 6, 5, 2, 2)
+            g2.dispose()
+        }
+    }
+
+    private fun makeFullscreenIcon(fullscreen: Boolean): javax.swing.Icon = object : javax.swing.Icon {
+        override fun getIconWidth() = 15
+        override fun getIconHeight() = 15
+        override fun paintIcon(c: java.awt.Component?, g: java.awt.Graphics, x: Int, y: Int) {
+            val g2 = g.create() as java.awt.Graphics2D
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.color = inkColor
+            g2.stroke = stroke18
+            if (fullscreen) {
+                g2.drawLine(x + 1, y + 5, x + 5, y + 5); g2.drawLine(x + 5, y + 5, x + 5, y + 1)
+                g2.drawLine(x + 14, y + 5, x + 10, y + 5); g2.drawLine(x + 10, y + 5, x + 10, y + 1)
+                g2.drawLine(x + 1, y + 10, x + 5, y + 10); g2.drawLine(x + 5, y + 10, x + 5, y + 14)
+                g2.drawLine(x + 14, y + 10, x + 10, y + 10); g2.drawLine(x + 10, y + 10, x + 10, y + 14)
+            } else {
+                g2.drawLine(x + 1, y + 5, x + 1, y + 1); g2.drawLine(x + 1, y + 1, x + 5, y + 1)
+                g2.drawLine(x + 14, y + 5, x + 14, y + 1); g2.drawLine(x + 14, y + 1, x + 10, y + 1)
+                g2.drawLine(x + 1, y + 10, x + 1, y + 14); g2.drawLine(x + 1, y + 14, x + 5, y + 14)
+                g2.drawLine(x + 14, y + 10, x + 14, y + 14); g2.drawLine(x + 14, y + 14, x + 10, y + 14)
+            }
+            g2.dispose()
+        }
+    }
+
+    private fun toggleGearMenu() {
+        if (gearMenuOpen) {
+            closeGearMenu()
+            return
+        }
+        val own = owner ?: return
+        val gw = gearPopupWindow ?: JWindow(own).apply {
+            focusableWindowState = false
+            isAlwaysOnTop = true
+            background = popupBgColor
+            gearPopupWindow = this
+        }
+        gearMenuOpen = true
+        gearSpeedSubpanel = false
+        rebuildGearPopupContent()
+        positionAndShowGearPopup(gw)
+    }
+
+    private fun positionAndShowGearPopup(gw: JWindow) {
+        val gBtn = gearBtn ?: return
+        val bw = barWindow ?: return
+        if (!bw.isShowing || !gBtn.isShowing) return
+        val content = gw.contentPane as? javax.swing.JComponent ?: return
+        val pref = content.preferredSize
+        val pw = pref.width.coerceIn(220, 290)
+        val ph = pref.height.coerceIn(120, 340)
+        val btnLoc = runCatching { gBtn.locationOnScreen }.getOrNull() ?: return
+        val barLoc = runCatching { bw.locationOnScreen }.getOrNull() ?: return
+        val px = (btnLoc.x + gBtn.width - pw).coerceAtLeast(barLoc.x + 8)
+        val py = (barLoc.y - ph - 8).coerceAtLeast(8)
+        gw.setBounds(px, py, pw, ph)
+        gw.contentPane.revalidate()
+        gw.contentPane.repaint()
+        if (!gw.isVisible) {
+            gw.isVisible = true
+            gw.toFront()
+        }
+    }
+
+    private fun makePopupRow(
+        label: String,
+        trailing: String? = null,
+        selected: Boolean = false,
+        onClick: () -> Unit,
+    ): javax.swing.JButton = makeFlatButton(
+        text = if (trailing != null) "$label   $trailing" else label,
+        prefH = 30,
+        bg = if (selected) accentColor else popupBgColor,
+        hoverBg = if (selected) accentHoverColor else popupHoverColor,
+        fg = if (selected) java.awt.Color.WHITE else inkColor,
+        onClick = onClick,
+    ).apply {
+        horizontalAlignment = javax.swing.SwingConstants.LEFT
+        maximumSize = java.awt.Dimension(Int.MAX_VALUE, 30)
+    }
+
+    private fun rebuildGearPopupContent() {
+        val gw = gearPopupWindow ?: return
+        val panel = JPanel().apply {
+            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+            isOpaque = true
+            background = popupBgColor
+            border = javax.swing.BorderFactory.createCompoundBorder(
+                javax.swing.BorderFactory.createLineBorder(borderColor, 1),
+                javax.swing.BorderFactory.createEmptyBorder(8, 8, 8, 8),
+            )
+        }
+        installHoverTracking(panel)
+
+        if (gearSpeedSubpanel) {
+            // Sub-panel: < Playback speed header + readout + fine slider + preset pills
+            panel.add(
+                makePopupRow("<  Playback speed") {
+                    gearSpeedSubpanel = false
+                    rebuildGearPopupContent()
+                    positionAndShowGearPopup(gw)
+                },
+            )
+            panel.add(javax.swing.Box.createVerticalStrut(4))
+            val readout = javax.swing.JLabel(String.format("%.2fx", speed)).apply {
+                foreground = inkColor
+                font = boldFont12
+                alignmentX = java.awt.Component.CENTER_ALIGNMENT
+            }
+            panel.add(readout)
+            panel.add(javax.swing.Box.createVerticalStrut(4))
+
+            val sliderRow = JPanel(BorderLayout(6, 0)).apply {
+                isOpaque = false
+                maximumSize = java.awt.Dimension(Int.MAX_VALUE, 28)
+            }
+            val spdSlider = javax.swing.JSlider(25, 200, (speed * 100f).roundToInt().coerceIn(25, 200)).apply {
+                isOpaque = false
+                isFocusable = false
+                addChangeListener {
+                    val v = (value / 5) * 5 / 100f
+                    readout.text = String.format("%.2fx", v)
+                    if (!valueIsAdjusting) {
+                        callbacks?.onSetSpeed?.invoke(v)
+                    }
+                }
+            }
+            sliderRow.add(
+                makeFlatButton("-", prefW = 28, prefH = 26, bg = popupHoverColor, hoverBg = buttonHoverColor) {
+                    val next = ((speed * 100f).roundToInt() - 5).coerceIn(25, 200) / 100f
+                    callbacks?.onSetSpeed?.invoke(next)
+                },
+                BorderLayout.WEST,
+            )
+            sliderRow.add(spdSlider, BorderLayout.CENTER)
+            sliderRow.add(
+                makeFlatButton("+", prefW = 28, prefH = 26, bg = popupHoverColor, hoverBg = buttonHoverColor) {
+                    val next = ((speed * 100f).roundToInt() + 5).coerceIn(25, 200) / 100f
+                    callbacks?.onSetSpeed?.invoke(next)
+                },
+                BorderLayout.EAST,
+            )
+            panel.add(sliderRow)
+            panel.add(javax.swing.Box.createVerticalStrut(6))
+
+            val presetsRow = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 4, 2)).apply {
+                isOpaque = false
+                maximumSize = java.awt.Dimension(Int.MAX_VALUE, 34)
+            }
+            listOf(0.5f to "0.5", 1.0f to "1.0 Normal", 1.25f to "1.25", 1.5f to "1.5", 2.0f to "2.0").forEach { (spd, lbl) ->
+                val active = abs(speed - spd) < 0.03f
+                presetsRow.add(
+                    makeFlatButton(
+                        text = lbl,
+                        prefH = 26,
+                        bg = if (active) accentColor else popupHoverColor,
+                        hoverBg = if (active) accentHoverColor else buttonHoverColor,
+                        fg = if (active) java.awt.Color.WHITE else inkColor,
+                    ) {
+                        callbacks?.onSetSpeed?.invoke(spd)
+                    },
+                )
+            }
+            panel.add(presetsRow)
+        } else {
+            // Settings gear menu kept minimal: Playback speed + Quality / Server only
+            // (Audio, Online Subtitles, Auto-Skip, Auto-Play, Remember choice live in the top player bar).
+            panel.add(
+                makePopupRow("Playback speed", trailing = "${formatSpeed(speed)}  ›") {
+                    gearSpeedSubpanel = true
+                    rebuildGearPopupContent()
+                    positionAndShowGearPopup(gw)
+                },
+            )
+
+            if (availableStreams.isNotEmpty()) {
+                panel.add(javax.swing.Box.createVerticalStrut(4))
+                val sep = javax.swing.JSeparator().apply {
+                    foreground = borderColor
+                    background = borderColor
+                    maximumSize = java.awt.Dimension(Int.MAX_VALUE, 1)
+                }
+                panel.add(sep)
+                panel.add(javax.swing.Box.createVerticalStrut(4))
+                val header = javax.swing.JLabel("Quality / Server").apply {
+                    foreground = mutedColor
+                    font = plainFont11
+                    border = javax.swing.BorderFactory.createEmptyBorder(0, 8, 2, 0)
+                    alignmentX = java.awt.Component.LEFT_ALIGNMENT
+                }
+                panel.add(header)
+                availableStreams.take(5).forEach { stream ->
+                    val selected = stream.url == activeStreamUrl
+                    panel.add(
+                        makePopupRow(
+                            label = "${stream.quality} · ${stream.sourceName}",
+                            selected = selected,
+                        ) {
+                            callbacks?.onSelectStream?.invoke(stream)
+                            closeGearMenu()
+                        },
+                    )
+                }
+            }
+        }
+
+        gw.contentPane = panel
+        gw.pack()
+    }
+
+    private fun createControlBarWindow(winOwner: Window): JWindow {
+        val root = object : JPanel(BorderLayout()) {
+            override fun paintComponent(g: java.awt.Graphics) {
+                val g2 = g.create() as java.awt.Graphics2D
+                g2.paint = java.awt.GradientPaint(
+                    0f, 0f, java.awt.Color(0x16, 0x16, 0x1C),
+                    0f, height.toFloat(), java.awt.Color(0x0B, 0x0B, 0x0F),
+                )
+                g2.fillRect(0, 0, width, height)
+                g2.color = java.awt.Color(255, 255, 255, 26)
+                g2.fillRect(0, 0, width, 1)
+                g2.dispose()
+            }
+        }.apply {
+            isOpaque = true
+            background = bgColor
+            border = javax.swing.BorderFactory.createEmptyBorder(2, 8, 2, 8)
+        }
+
+        // --- BOTTOM EDGE: Slim full-width native JSlider with custom 3-layer BasicSliderUI ---
+        val seekBar = javax.swing.JSlider(0, 1000, 0).apply {
+            isOpaque = false
+            isFocusable = false
+            preferredSize = java.awt.Dimension(100, 16)
+            cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+            setUI(
+                object : javax.swing.plaf.basic.BasicSliderUI(this) {
+                    override fun paintFocus(g: java.awt.Graphics) = Unit
+
+                    override fun paintTrack(g: java.awt.Graphics) {
+                        val g2 = g.create() as java.awt.Graphics2D
+                        g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                        val tRect = trackRect
+                        val trackH = if (hoverSeek || draggingSeek) 6 else 4
+                        val ty = tRect.y + (tRect.height - trackH) / 2
+                        val trackW = tRect.width.coerceAtLeast(1)
+
+                        g2.color = trackBgColor
+                        g2.fillRoundRect(tRect.x, ty, trackW, trackH, trackH, trackH)
+
+                        val bufFrac = (bufferedPercent / 100f).coerceIn(0f, 1f)
+                        if (bufFrac > 0f) {
+                            g2.color = bufColor
+                            g2.fillRoundRect(tRect.x, ty, (trackW * bufFrac).roundToInt(), trackH, trackH, trackH)
+                        }
+
+                        val durSec = durationMs / 1000.0
+                        if (durSec > 0.0) {
+                            g2.color = skipMarkerColor
+                            for (stamp in skipStamps) {
+                                val sFrac = (stamp.startTimeSec / durSec).coerceIn(0.0, 1.0)
+                                val eFrac = (stamp.endTimeSec / durSec).coerceIn(0.0, 1.0)
+                                val sx = tRect.x + (trackW * sFrac).roundToInt()
+                                val sw = ((trackW * (eFrac - sFrac)).roundToInt()).coerceAtLeast(3)
+                                g2.fillRoundRect(sx, ty, sw, trackH, trackH, trackH)
+                            }
+                        }
+
+                        val progFrac = if (slider.maximum > 0) slider.value.toFloat() / slider.maximum.toFloat() else 0f
+                        val progW = (trackW * progFrac).roundToInt()
+                        if (progW > 0) {
+                            g2.color = accentColor
+                            g2.fillRoundRect(tRect.x, ty, progW, trackH, trackH, trackH)
+                        }
+                        g2.dispose()
+                    }
+
+                    override fun paintThumb(g: java.awt.Graphics) {
+                        val g2 = g.create() as java.awt.Graphics2D
+                        g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                        val d = if (hoverSeek || draggingSeek) 14 else 11
+                        val cx = thumbRect.x + thumbRect.width / 2
+                        val cy = thumbRect.y + thumbRect.height / 2
+                        g2.color = java.awt.Color.WHITE
+                        g2.fillOval(cx - d / 2, cy - d / 2, d, d)
+                        g2.dispose()
+                    }
+                },
+            )
+
+            val valueForX: (Int) -> Int = { px ->
+                val ui = ui as javax.swing.plaf.basic.BasicSliderUI
+                ui.valueForXPosition(px).coerceIn(minimum, maximum)
+            }
+            val commitSeek: (Int) -> Unit = { sliderVal ->
+                val dur = durationMs.coerceAtLeast(0L)
+                if (dur > 0L) {
+                    val frac = sliderVal.toFloat() / maximum.toFloat()
+                    val targetMs = (dur * frac).toLong()
+                    positionMs = targetMs
+                    timeLabel?.text = "${formatTimeMs(targetMs)} / ${formatTimeMs(dur)}"
+                    callbacks?.onSeekTo?.invoke(targetMs)
+                }
+                callbacks?.onUserActivity?.invoke()
+            }
+
+            addMouseListener(
+                object : MouseAdapter() {
+                    override fun mouseEntered(e: MouseEvent?) {
+                        hoverSeek = true
+                        repaint()
+                    }
+
+                    override fun mouseExited(e: MouseEvent?) {
+                        if (!draggingSeek) {
+                            hoverSeek = false
+                            repaint()
+                        }
+                    }
+
+                    override fun mousePressed(e: MouseEvent) {
+                        if (SwingUtilities.isLeftMouseButton(e)) {
+                            draggingSeek = true
+                            val v = valueForX(e.x)
+                            updatingSeekSlider = true
+                            value = v
+                            updatingSeekSlider = false
+                            commitSeek(v)
+                        }
+                    }
+
+                    override fun mouseReleased(e: MouseEvent) {
+                        if (draggingSeek) {
+                            draggingSeek = false
+                            val v = valueForX(e.x)
+                            updatingSeekSlider = true
+                            value = v
+                            updatingSeekSlider = false
+                            commitSeek(v)
+                            repaint()
+                        }
+                    }
+                },
+            )
+            addMouseMotionListener(
+                object : MouseMotionAdapter() {
+                    override fun mouseDragged(e: MouseEvent) {
+                        if (draggingSeek) {
+                            val v = valueForX(e.x)
+                            updatingSeekSlider = true
+                            value = v
+                            updatingSeekSlider = false
+                            commitSeek(v)
+                        }
+                    }
+                },
+            )
+            addChangeListener {
+                if (!updatingSeekSlider && draggingSeek) commitSeek(value)
+            }
+        }
+        installHoverTracking(seekBar)
+        seekSlider = seekBar
+
+        // --- BOTTOM ROW: Minimal YouTube-style left & right clusters ---
+        val leftRow = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 2, 2)).apply {
+            isOpaque = false
+        }
+        val rightRow = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 2, 2)).apply {
+            isOpaque = false
+        }
+
+        val pBtn = makeFlatButton(
+            icon = makePlayPauseIcon(isPlaying),
+            prefW = 36,
+            prefH = 34,
+            bg = accentColor,
+            hoverBg = accentHoverColor,
+            tooltip = "Play / Pause (Space / K, hold Space for 2x)",
+            onClick = { callbacks?.onTogglePlayPause?.invoke() },
+        )
+        playPauseBtn = pBtn
+
+        val prevBtn = makeFlatButton(
+            icon = makeSkipIcon(forward = false),
+            prefW = 28,
+            prefH = 30,
+            tooltip = "Previous Episode",
+            onClick = { callbacks?.onPrevEpisode?.invoke() },
+        )
+        val nextBtn = makeFlatButton(
+            icon = makeSkipIcon(forward = true),
+            prefW = 28,
+            prefH = 30,
+            tooltip = "Next Episode",
+            onClick = { callbacks?.onNextEpisode?.invoke() },
+        )
+
+        // Volume cluster: slider expands smoothly on hover over mute/volume area
+        val volPanel = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 3, 0)).apply {
+            isOpaque = false
+        }
+        volumePanel = volPanel
+
+        val mBtn = makeFlatButton(
+            icon = makeVolumeIcon(isMuted || volume == 0, volume < 50),
+            prefW = 32,
+            prefH = 32,
+            tooltip = "Mute (M)",
+            onClick = { callbacks?.onToggleMute?.invoke() },
+        )
+        muteBtn = mBtn
+
+        val volBar = object : javax.swing.JComponent() {
+            init {
+                preferredSize = java.awt.Dimension(60, 24)
+                isVisible = false
+                cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+                val volAt: (Int) -> Unit = { px ->
+                    val pad = 5
+                    val usable = (width - pad * 2).coerceAtLeast(1)
+                    val frac = ((px - pad).toFloat() / usable.toFloat()).coerceIn(0f, 1f)
+                    val nextVol = (maxVolume * frac).roundToInt().coerceIn(0, maxVolume)
+                    volume = nextVol
+                    isMuted = nextVol == 0
+                    volumeLabel?.text = "$nextVol%"
+                    muteBtn?.icon = makeVolumeIcon(isMuted, nextVol < 50)
+                    repaint()
+                    callbacks?.onSetVolume?.invoke(nextVol)
+                    callbacks?.onUserActivity?.invoke()
+                }
+                addMouseListener(
+                    object : MouseAdapter() {
+                        override fun mousePressed(e: MouseEvent) {
+                            if (SwingUtilities.isLeftMouseButton(e)) {
+                                draggingVolume = true
+                                volAt(e.x)
+                            }
+                        }
+
+                        override fun mouseReleased(e: MouseEvent) {
+                            draggingVolume = false
+                        }
+                    },
+                )
+                addMouseMotionListener(
+                    object : MouseMotionAdapter() {
+                        override fun mouseDragged(e: MouseEvent) {
+                            if (draggingVolume) volAt(e.x)
+                        }
+                    },
+                )
+            }
+
+            override fun paintComponent(g: java.awt.Graphics) {
+                val g2 = g.create() as java.awt.Graphics2D
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                val pad = 5
+                val w = (width - pad * 2).coerceAtLeast(1)
+                val cy = height / 2
+                g2.color = trackBgColor
+                g2.fillRoundRect(pad, cy - 2, w, 4, 4, 4)
+                val frac = if (isMuted) 0f else (volume.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
+                val fw = (w * frac).roundToInt()
+                g2.color = inkColor
+                g2.fillRoundRect(pad, cy - 2, fw, 4, 4, 4)
+                g2.fillOval(pad + fw - 5, cy - 5, 10, 10)
+                g2.dispose()
+            }
+        }
+        installHoverTracking(volBar)
+        volumeComponent = volBar
+
+        val vLabel = javax.swing.JLabel(if (isMuted) "0%" else "${volume}%").apply {
+            foreground = mutedColor
+            font = monoPlain11
+            preferredSize = java.awt.Dimension(30, 24)
+            isVisible = false
+        }
+        volumeLabel = vLabel
+
+        val volHoverListener = object : MouseAdapter() {
+            override fun mouseEntered(e: MouseEvent?) = setVolumeExpanded(true)
+            override fun mouseExited(e: MouseEvent?) {
+                if (draggingVolume) return
+                val pt = runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull() ?: return
+                val inside = volPanel.isShowing && java.awt.Rectangle(volPanel.locationOnScreen, volPanel.size).contains(pt)
+                if (!inside) setVolumeExpanded(false)
+            }
+        }
+        volPanel.addMouseListener(volHoverListener)
+        mBtn.addMouseListener(volHoverListener)
+        volBar.addMouseListener(volHoverListener)
+        vLabel.addMouseListener(volHoverListener)
+        volPanel.add(mBtn)
+        volPanel.add(volBar)
+        volPanel.add(vLabel)
+
+        val tLabel = javax.swing.JLabel("${formatTimeMs(positionMs)} / ${formatTimeMs(durationMs)}").apply {
+            foreground = inkColor
+            font = monoBold11
+            border = javax.swing.BorderFactory.createEmptyBorder(0, 4, 0, 4)
+        }
+        timeLabel = tLabel
+
+        val h2xLabel = javax.swing.JLabel("2x >>").apply {
+            foreground = java.awt.Color.WHITE
+            isOpaque = true
+            background = accentColor
+            font = boldFont11
+            border = javax.swing.BorderFactory.createEmptyBorder(3, 6, 3, 6)
+            isVisible = false
+        }
+        hold2xLabel = h2xLabel
+
+        val snLabel = javax.swing.JLabel("").apply {
+            foreground = mutedColor
+            font = plainFont11
+            border = javax.swing.BorderFactory.createEmptyBorder(0, 4, 0, 4)
+            isVisible = false
+        }
+        subNoticeLabel = snLabel
+
+        val ssBtn = makeFlatButton(
+            text = "Skip",
+            prefH = 28,
+            bg = accentColor,
+            hoverBg = accentHoverColor,
+            fg = java.awt.Color.WHITE,
+            tooltip = "Skip segment",
+            onClick = { activeSkipStamp?.let { callbacks?.onSkipStamp?.invoke(it) } },
+        ).apply {
+            isVisible = activeSkipStamp != null
+        }
+        skipStampBtn = ssBtn
+
+        leftRow.add(pBtn)
+        leftRow.add(prevBtn)
+        leftRow.add(nextBtn)
+        leftRow.add(volPanel)
+        leftRow.add(tLabel)
+        leftRow.add(h2xLabel)
+        leftRow.add(ssBtn)
+        leftRow.add(snLabel)
+
+        // Right cluster: CC, Settings Gear (with HD badge), Miniplayer, Aspect Ratio, Fullscreen
+        val cBtn = object : javax.swing.JButton("CC") {
+            private var hovered = false
+            init {
+                isOpaque = false
+                isContentAreaFilled = false
+                isBorderPainted = false
+                isFocusPainted = false
+                isFocusable = false
+                foreground = inkColor
+                font = boldFont11
+                margin = java.awt.Insets(0, 2, 0, 2)
+                horizontalAlignment = javax.swing.SwingConstants.CENTER
+                cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+                preferredSize = java.awt.Dimension(34, 30)
+                minimumSize = java.awt.Dimension(34, 30)
+                maximumSize = java.awt.Dimension(34, 30)
+                addMouseListener(object : MouseAdapter() {
+                    override fun mouseEntered(e: MouseEvent?) { hovered = true; repaint() }
+                    override fun mouseExited(e: MouseEvent?) { hovered = false; repaint() }
+                    override fun mousePressed(e: MouseEvent) {
+                        if (SwingUtilities.isRightMouseButton(e)) {
+                            callbacks?.onUserActivity?.invoke()
+                            callbacks?.onOpenOnlineSubtitles?.invoke()
+                        }
+                    }
+                })
+                addActionListener {
+                    callbacks?.onUserActivity?.invoke()
+                    if (!hasSubtitleTracks) {
+                        callbacks?.onOpenOnlineSubtitles?.invoke()
+                    } else {
+                        callbacks?.onToggleSubtitles?.invoke()
+                    }
+                }
+            }
+            override fun paintComponent(g: java.awt.Graphics) {
+                foreground = if (!hasSubtitleTracks) {
+                    java.awt.Color(mutedColor.red, mutedColor.green, mutedColor.blue, 130)
+                } else if (subtitlesEnabled) {
+                    java.awt.Color.WHITE
+                } else {
+                    inkColor
+                }
+                val g2 = g.create() as java.awt.Graphics2D
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                g2.color = if (hovered) buttonHoverColor else bgColor
+                g2.fillRoundRect(1, 1, width - 2, height - 2, 7, 7)
+                if (hasSubtitleTracks && subtitlesEnabled) {
+                    g2.color = accentColor
+                    g2.fillRoundRect(5, height - 4, width - 10, 3, 2, 2)
+                }
+                g2.dispose()
+                super.paintComponent(g)
+            }
+        }
+        installHoverTracking(cBtn)
+        ccBtn = cBtn
+
+        val gBtn = makeFlatButton(
+            icon = makeGearIcon(qualityBadge),
+            prefW = 34,
+            prefH = 30,
+            tooltip = "Settings (Speed, Quality, Audio, Auto-Skip)",
+            onClick = { toggleGearMenu() },
+        )
+        gearBtn = gBtn
+
+        val mnBtn = makeFlatButton(
+            icon = makeMiniplayerIcon(isMiniplayer),
+            prefW = 30,
+            prefH = 30,
+            tooltip = "Miniplayer / PiP",
+            onClick = { callbacks?.onToggleMiniplayer?.invoke() },
+        )
+        miniBtn = mnBtn
+
+        val rszBtn = makeFlatButton(
+            text = resizeLabel,
+            prefW = 44,
+            prefH = 30,
+            tooltip = "Cycle aspect ratio (FIT / FILL / 16:9)",
+            onClick = { callbacks?.onCycleResizeMode?.invoke() },
+        )
+        resizeBtn = rszBtn
+
+        val fsBtn = makeFlatButton(
+            icon = makeFullscreenIcon(isFullscreen),
+            prefW = 30,
+            prefH = 30,
+            tooltip = "Toggle Fullscreen (F)",
+            onClick = {
+                closeGearMenu()
+                callbacks?.onToggleFullscreen?.invoke()
+            },
+        )
+        fullscreenBtn = fsBtn
+
+        rightRow.add(cBtn)
+        rightRow.add(gBtn)
+        rightRow.add(mnBtn)
+        rightRow.add(rszBtn)
+        rightRow.add(fsBtn)
+
+        // Put leftRow in CENTER and rightRow in EAST so BorderLayout ALWAYS reserves
+        // full width for rightRow (CC, Gear, Miniplayer, FIT, Fullscreen) without clipping.
+        val bottomRow = JPanel(BorderLayout(4, 0)).apply {
+            isOpaque = false
+            border = javax.swing.BorderFactory.createEmptyBorder(1, 0, 0, 0)
+            add(leftRow, BorderLayout.CENTER)
+            add(rightRow, BorderLayout.EAST)
+        }
+
+        // Slim translucent bar: controls row above, seek bar pinned to the very bottom edge (SOUTH).
+        root.add(bottomRow, BorderLayout.CENTER)
+        root.add(seekBar, BorderLayout.SOUTH)
+        installHoverTracking(root)
+        installHoverTracking(leftRow)
+        installHoverTracking(rightRow)
+        installHoverTracking(bottomRow)
+
+        return JWindow(winOwner).apply {
+            focusableWindowState = false
+            isAlwaysOnTop = true
+            background = bgColor
+            runCatching { opacity = 0.86f }
+            contentPane = root
+        }
+    }
+
+    fun bind(targetCanvas: Canvas, barCallbacks: BarCallbacks) {
         if (disposed) return
+        callbacks = barCallbacks
         val runOnEdt = {
             if (!disposed) {
                 val winOwner = SwingUtilities.getWindowAncestor(targetCanvas)
                 if (winOwner != null) {
-                    if (canvas !== targetCanvas || owner !== winOwner || topLeftPill == null) {
+                    if (canvas !== targetCanvas || owner !== winOwner || barWindow == null) {
                         detachListeners()
-                        disposeWindowsOnly()
-
+                        disposeWindowOnly()
                         canvas = targetCanvas
                         owner = winOwner
-
-                        topLeftPill = createPillWindow(winOwner, 44.0, isPill = false, content = topLeftContent)
-                        subDubPill = createPillWindow(winOwner, SUB_DUB_H_PX.toDouble(), isPill = true, content = subDubContent)
-                        topActionsPill = createPillWindow(winOwner, TOP_ACTIONS_H_PX.toDouble(), isPill = true, content = topActionsContent)
-
-                        seekBarStrip = createPillWindow(winOwner, SEEK_BAR_H_PX.toDouble(), isPill = true, content = seekBarContent)
-                        playPausePill = createPillWindow(winOwner, PLAY_PAUSE_SIZE_PX.toDouble(), isPill = true, content = playPauseContent)
-                        transportPill = createPillWindow(winOwner, BOTTOM_PILL_H_PX.toDouble(), isPill = true, content = transportContent)
-                        volumePill = createPillWindow(winOwner, BOTTOM_PILL_H_PX.toDouble(), isPill = true, content = volumeContent)
-                        timePill = createPillWindow(winOwner, TIME_H_PX.toDouble(), isPill = true, content = timeContent)
-                        skipQuickPill = createPillWindow(winOwner, SKIP_PILL_H_PX.toDouble(), isPill = true, content = skipQuickContent)
-                        skipStampPill = createPillWindow(winOwner, SKIP_PILL_H_PX.toDouble(), isPill = true, content = skipStampContent)
-                        rightControlsPill = createPillWindow(winOwner, BOTTOM_PILL_H_PX.toDouble(), isPill = true, content = rightControlsContent)
-
-                        drawerPanel = createPillWindow(winOwner, 32.0, isPill = false, content = drawerContent)
+                        barWindow = createControlBarWindow(winOwner)
+                        refreshWidgetsThrottled()
 
                         winOwner.addComponentListener(ownerComponentListener)
                         winOwner.addWindowListener(windowListener)
@@ -467,44 +1539,12 @@ private class PlayerOverlayController {
         if (SwingUtilities.isEventDispatchThread()) runOnEdt() else SwingUtilities.invokeLater(runOnEdt)
     }
 
-    private fun applyPanelBounds(
-        handle: PanelHandle?,
-        visible: Boolean,
-        x: Int,
-        y: Int,
-        w: Int,
-        h: Int,
-    ) {
-        val hnd = handle ?: return
-        hnd.desiredVisible = visible
-        if (!visible || w <= 0 || h <= 0) {
-            if (hnd.window.isVisible) {
-                hnd.window.isVisible = false
-            }
-            return
-        }
-        val win = hnd.window
-        val posChanged = win.x != x || win.y != y
-        val sizeChanged = win.width != w || win.height != h || hnd.lastWidth != w || hnd.lastHeight != h
-        if (posChanged || sizeChanged) {
-            win.setBounds(x, y, w, h)
-        }
-        if (sizeChanged) {
-            hnd.lastWidth = w
-            hnd.lastHeight = h
-            hnd.panel.revalidate()
-            hnd.panel.repaint()
-        }
-        if (!win.isVisible) {
-            win.isVisible = true
-        }
-    }
-
     fun syncBoundsAndVisibility() {
         val runOnEdt = edt@{
             val c = canvas
-            if (disposed || c == null) return@edt
-            if (!canShowOverlays()) {
+            val bw = barWindow
+            if (disposed || c == null || bw == null) return@edt
+            if (!canShowOverlay()) {
                 hideAll()
                 return@edt
             }
@@ -519,65 +1559,27 @@ private class PlayerOverlayController {
                 return@edt
             }
 
-            // Shared vertical right margin aligned flush with seek bar & bottom-right pill
-            val leftEdge = loc.x + OVERLAY_MARGIN_PX
-            val rightEdge = loc.x + cw - OVERLAY_MARGIN_PX
-
-            // --- TOP ROW ---
-            val topY = loc.y + OVERLAY_MARGIN_PX
-            val topCenterY = topY + TOP_PILL_H_PX / 2
-
-            val topActionsX = rightEdge - TOP_ACTIONS_W_PX
-            val subDubX = topActionsX - PILL_GAP_PX - SUB_DUB_W_PX
-            val rightTopClusterW = SUB_DUB_W_PX + PILL_GAP_PX + TOP_ACTIONS_W_PX
-            val topLeftMaxW = (cw - OVERLAY_MARGIN_PX * 2 - rightTopClusterW - PILL_GAP_PX).coerceAtLeast(160)
-            val topLeftW = topLeftDesiredW.coerceIn(180.coerceAtMost(topLeftMaxW), topLeftMaxW)
-
-            applyPanelBounds(topLeftPill, showChrome, leftEdge, topY, topLeftW, TOP_PILL_H_PX)
-            applyPanelBounds(subDubPill, showChrome, subDubX, topCenterY - SUB_DUB_H_PX / 2, SUB_DUB_W_PX, SUB_DUB_H_PX)
-            applyPanelBounds(topActionsPill, showChrome, topActionsX, topCenterY - TOP_ACTIONS_H_PX / 2, TOP_ACTIONS_W_PX, TOP_ACTIONS_H_PX)
-
-            // --- BOTTOM ROW ---
-            val bottomY = (loc.y + ch - OVERLAY_MARGIN_PX - BOTTOM_PILL_H_PX).coerceAtLeast(topY + TOP_PILL_H_PX + 8)
-            val bottomCenterY = bottomY + BOTTOM_PILL_H_PX / 2
-            val seekY = (bottomY - PILL_GAP_PX - SEEK_BAR_H_PX).coerceAtLeast(topY + TOP_PILL_H_PX + 4)
-            val seekW = (rightEdge - leftEdge).coerceAtLeast(100)
-
-            val rightControlsX = rightEdge - RIGHT_CONTROLS_W_PX
-            val leftMaxX = rightControlsX - PILL_GAP_PX
-
-            val playX = leftEdge
-            val transportX = playX + PLAY_PAUSE_SIZE_PX + PILL_GAP_PX
-            val volumeX = transportX + TRANSPORT_W_PX + PILL_GAP_PX
-            val timeX = volumeX + VOLUME_W_PX + PILL_GAP_PX
-            val skipQuickX = timeX + TIME_W_PX + PILL_GAP_PX
-            val skipStampX = skipQuickX + SKIP_QUICK_W_PX + PILL_GAP_PX
-
-            applyPanelBounds(seekBarStrip, showChrome, leftEdge, seekY, seekW, SEEK_BAR_H_PX)
-            applyPanelBounds(playPausePill, showChrome, playX, bottomY, PLAY_PAUSE_SIZE_PX, PLAY_PAUSE_SIZE_PX)
-            applyPanelBounds(transportPill, showChrome && (transportX + TRANSPORT_W_PX <= leftMaxX), transportX, bottomY, TRANSPORT_W_PX, BOTTOM_PILL_H_PX)
-            applyPanelBounds(volumePill, showChrome && (volumeX + VOLUME_W_PX <= leftMaxX), volumeX, bottomY, VOLUME_W_PX, BOTTOM_PILL_H_PX)
-            applyPanelBounds(timePill, showChrome && (timeX + TIME_W_PX <= leftMaxX), timeX, bottomCenterY - TIME_H_PX / 2, TIME_W_PX, TIME_H_PX)
-            applyPanelBounds(skipQuickPill, showChrome && (skipQuickX + SKIP_QUICK_W_PX <= leftMaxX), skipQuickX, bottomCenterY - SKIP_PILL_H_PX / 2, SKIP_QUICK_W_PX, SKIP_PILL_H_PX)
-
-            if (showChrome && hasSkipStamp && (skipStampX + SKIP_PILL_W_PX <= leftMaxX)) {
-                applyPanelBounds(skipStampPill, true, skipStampX, bottomCenterY - SKIP_PILL_H_PX / 2, SKIP_PILL_W_PX, SKIP_PILL_H_PX)
-            } else if (!showChrome && !showDrawer && hasSkipStamp) {
-                val standaloneY = (loc.y + ch - 16 - SKIP_PILL_H_PX).coerceAtLeast(loc.y + 8)
-                applyPanelBounds(skipStampPill, true, loc.x + 16, standaloneY, SKIP_PILL_W_PX, SKIP_PILL_H_PX)
-            } else {
-                applyPanelBounds(skipStampPill, false, 0, 0, 0, 0)
+            val barH = CONTROL_BAR_HEIGHT_PX.coerceAtMost(ch)
+            val barX = loc.x
+            val barY = loc.y + ch - barH
+            if (bw.x != barX || bw.y != barY || bw.width != cw || bw.height != barH) {
+                bw.setBounds(barX, barY, cw, barH)
+                bw.contentPane.revalidate()
+                bw.contentPane.repaint()
             }
-
-            applyPanelBounds(rightControlsPill, showChrome, rightControlsX, bottomY, RIGHT_CONTROLS_W_PX, BOTTOM_PILL_H_PX)
-
-            // --- RIGHT DRAWER ---
-            val drawerTop = topY + TOP_PILL_H_PX + PILL_GAP_PX
-            val drawerBottomLimit = seekY - PILL_GAP_PX
-            val drawerH = (drawerBottomLimit - drawerTop).coerceAtLeast(160)
-            val drawerW = DRAWER_WIDTH_PX.coerceAtMost((cw - OVERLAY_MARGIN_PX * 2).coerceAtLeast(180))
-            val drawerX = rightEdge - drawerW
-            applyPanelBounds(drawerPanel, showDrawer, drawerX, drawerTop, drawerW, drawerH)
+            if (!bw.isVisible) {
+                bw.isAlwaysOnTop = true
+                bw.isVisible = true
+                bw.toFront()
+            } else if (!bw.isAlwaysOnTop) {
+                bw.isAlwaysOnTop = true
+            }
+            if (gearMenuOpen) {
+                gearPopupWindow?.let { gw ->
+                    gw.isAlwaysOnTop = true
+                    positionAndShowGearPopup(gw)
+                }
+            }
         }
         if (SwingUtilities.isEventDispatchThread()) runOnEdt() else SwingUtilities.invokeLater(runOnEdt)
     }
@@ -594,38 +1596,68 @@ private class PlayerOverlayController {
             c.removeHierarchyBoundsListener(hierarchyBoundsListener)
             c.removeHierarchyListener(hierarchyListener)
         }
-        allHandles().forEach { h ->
-            h.window.removeWindowFocusListener(windowFocusListener)
-        }
     }
 
-    private fun disposeWindowsOnly() {
-        allHandles().forEach { h ->
-            h.window.isVisible = false
-            h.window.dispose()
+    private fun disposeWindowOnly() {
+        closeGearMenu()
+        gearPopupWindow?.let { w ->
+            runCatching { w.isVisible = false }
+            runCatching { w.dispose() }
         }
-        topLeftPill = null
-        subDubPill = null
-        topActionsPill = null
-        seekBarStrip = null
-        playPausePill = null
-        transportPill = null
-        volumePill = null
-        timePill = null
-        skipQuickPill = null
-        skipStampPill = null
-        rightControlsPill = null
-        drawerPanel = null
+        gearPopupWindow = null
+        barWindow?.let { w ->
+            runCatching { w.isVisible = false }
+            runCatching { w.dispose() }
+        }
+        barWindow = null
+        seekSlider = null
+        volumePanel = null
+        volumeComponent = null
+        playPauseBtn = null
+        muteBtn = null
+        volumeLabel = null
+        timeLabel = null
+        subNoticeTimer?.stop()
+        subNoticeTimer = null
+        subNoticeLabel = null
+        hold2xLabel = null
+        skipStampBtn = null
+        ccBtn = null
+        gearBtn = null
+        miniBtn = null
+        resizeBtn = null
+        fullscreenBtn = null
+    }
+
+    private fun showSubNotice(text: String) {
+        val lbl = subNoticeLabel ?: return
+        lbl.text = text
+        lbl.isVisible = true
+        barWindow?.contentPane?.revalidate()
+        barWindow?.contentPane?.repaint()
+        subNoticeTimer?.stop()
+        subNoticeTimer = javax.swing.Timer(2500) {
+            lbl.isVisible = false
+            lbl.text = ""
+            barWindow?.contentPane?.revalidate()
+            barWindow?.contentPane?.repaint()
+        }.apply {
+            isRepeats = false
+            start()
+        }
     }
 
     fun dispose() {
         if (disposed) return
         disposed = true
+        focusGraceTimer?.stop()
+        focusGraceTimer = null
         val runOnEdt = {
             detachListeners()
-            disposeWindowsOnly()
+            disposeWindowOnly()
             canvas = null
             owner = null
+            callbacks = null
         }
         if (SwingUtilities.isEventDispatchThread()) runOnEdt() else SwingUtilities.invokeLater(runOnEdt)
     }
@@ -645,7 +1677,6 @@ private enum class DrawerSection(val label: String) {
     AUDIO("Audio"),
     SUBTITLES("Subs"),
     VIDEO("Video"),
-    PLAYBACK("Playback"),
 }
 
 private enum class StreamLangFilter(val label: String) {
@@ -701,37 +1732,89 @@ fun PlayerScreen(
     var streamLangFilter by remember { mutableStateOf(StreamLangFilter.ALL) }
     var scrobbledThisEpisode by remember(route.mediaId, route.episodeNumber) { mutableStateOf(false) }
     var scrobbleNotice by remember(route.mediaId, route.episodeNumber) { mutableStateOf(false) }
+    var lastSelectedSubTrackId by remember(route.mediaId, route.episodeNumber) { mutableStateOf<Int?>(null) }
+    var showOnlineSubDialog by remember(route.mediaId, route.episodeNumber) { mutableStateOf(false) }
     var skipStamps by remember(route.mediaId, route.episodeNumber) { mutableStateOf<List<AniSkipStamp>>(emptyList()) }
     var autoSkippedIds by remember(route.mediaId, route.episodeNumber) { mutableStateOf<Set<String>>(emptySet()) }
     val autoplayEndGate = remember(route.mediaId, route.episodeNumber) { AutoplayEndGate() }
 
-    val availableStreams = remember(route.availableStreams, route.streamUrl) {
-        if (route.availableStreams.isNotEmpty()) {
-            route.availableStreams
-        } else {
-            route.streamUrl?.takeIf { it.isNotBlank() }?.let {
-                listOf(
-                    ResolvedStream(
-                        url = it,
-                        headers = route.headers,
-                        quality = "Auto",
-                        sourceName = route.sourceName ?: "Stream",
-                    ),
-                )
-            }.orEmpty()
-        }
+    var resolvedStreams by remember(route.mediaId, route.episodeNumber, route.availableStreams, route.streamUrl) {
+        mutableStateOf(
+            if (route.availableStreams.isNotEmpty()) {
+                route.availableStreams
+            } else {
+                route.streamUrl?.takeIf { it.isNotBlank() }?.let {
+                    listOf(
+                        ResolvedStream(
+                            url = it,
+                            headers = route.headers,
+                            quality = "Auto",
+                            sourceName = route.sourceName ?: "Stream",
+                        ),
+                    )
+                }.orEmpty()
+            },
+        )
     }
+    val availableStreams = resolvedStreams
 
     var activeStream by remember(route.mediaId, route.episodeNumber, route.streamUrl) {
         mutableStateOf(
-            availableStreams.firstOrNull { it.url == route.streamUrl }
-                ?: availableStreams.firstOrNull(),
+            resolvedStreams.firstOrNull { it.url == route.streamUrl }
+                ?: resolvedStreams.firstOrNull(),
         )
     }
+    val activeStreamUrl = activeStream?.url ?: route.streamUrl
 
-    var lastHwnd by remember { mutableLongStateOf(0L) }
-    var attached by remember { mutableStateOf(false) }
+    var resolveAttempt by remember(route.mediaId, route.episodeNumber) { mutableIntStateOf(0) }
+    var selectedOverrideExtId by remember(route.mediaId, route.episodeNumber) { mutableStateOf<String?>(null) }
+    var lastResolvedKey by remember(route.mediaId, route.episodeNumber) { mutableStateOf<String?>(null) }
+    var isResolvingStream by remember(route.mediaId, route.episodeNumber, route.streamUrl, route.resolveOnOpen, route.initialError) {
+        mutableStateOf(route.resolveOnOpen && route.streamUrl.isNullOrBlank() && route.initialError.isNullOrBlank())
+    }
+    var resolveStatusText by remember(route.mediaId, route.episodeNumber, route.resolveOnOpen) {
+        if (appState.isExtensionsLoadingOrPending()) {
+            mutableStateOf("Loading extensions…")
+        } else {
+            val extLabel = appState.activeAnimeExtensionLabel(route.mediaId).takeIf { it.isNotBlank() && it != "No source" } ?: "extension"
+            mutableStateOf("Resolving stream from $extLabel…")
+        }
+    }
+    var resolvedError by remember(route.mediaId, route.episodeNumber, route.initialError) {
+        mutableStateOf<String?>(route.initialError)
+    }
+    var resolvedErrorKind by remember(route.mediaId, route.episodeNumber, route.initialError) {
+        mutableStateOf<ResolutionErrorKind?>(null)
+    }
+
+    var canvasRef by remember(route.mediaId, route.episodeNumber) { mutableStateOf<Canvas?>(null) }
+    var fullscreenReady by remember { mutableStateOf(false) }
+    var lastHwnd by remember(route.mediaId, route.episodeNumber) { mutableLongStateOf(0L) }
+    var attached by remember(route.mediaId, route.episodeNumber) { mutableStateOf(false) }
     var lastClickMs by remember { mutableLongStateOf(0L) }
+    var isMiniplayer by remember { mutableStateOf(false) }
+    var spaceDown by remember { mutableStateOf(false) }
+    var spaceHeld2x by remember { mutableStateOf(false) }
+    var preHoldSpeed by remember { mutableFloatStateOf(settings.defaultSpeed) }
+    var spaceHoldJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val playerScope = rememberCoroutineScope()
+
+    val refreshCanvas: () -> Unit = {
+        canvasRef?.let { c ->
+            SwingUtilities.invokeLater {
+                if (c.isDisplayable) {
+                    if (c.width > 0 && c.height > 0) {
+                        // Nudge Win32 HWND resize event so libmpv D3D11 swapchain matches new bounds
+                        c.setSize(c.width, c.height)
+                    }
+                    c.revalidate()
+                    c.repaint()
+                    c.parent?.revalidate()
+                    c.parent?.repaint()
+                }
+            }
+        }
+    }
 
     val wakeControls = {
         controlsVisible = true
@@ -754,19 +1837,28 @@ fun PlayerScreen(
     }
 
     val switchStreamLive: (ResolvedStream) -> Unit = { target ->
-        if (target.url != activeStream?.url) {
-            val currentPosMs = engine.state.value.positionMs
-            activeStream = target
-            engine.load(
-                url = target.url,
-                headers = target.headers,
-                externalSubtitles = target.subtitles.map {
-                    ExternalTrack(url = it.url, title = it.label, lang = it.lang, headers = it.headers)
-                },
-                externalAudioTracks = route.externalAudioTracks,
-                startPositionMs = currentPosMs,
-                extensionMpvArgs = target.extensionMpvArgs,
-            )
+        if (!isResolvingStream && target.url != activeStream?.url) {
+            if (!DesktopExtensionStreamResolver.isDirectStreamUrl(target.url)) {
+                resolvedError = "Selected server \"${target.sourceName}\" did not provide a direct video stream URL."
+            } else {
+                val currentPosMs = engine.state.value.positionMs
+                resolvedError = null
+                resolvedErrorKind = null
+                activeStream = target
+                if (appState.config.rememberSourceChoice) {
+                    appState.setPerAnimeServer(route.mediaId, "${target.sourceName} · ${target.quality}")
+                }
+                engine.load(
+                    url = target.url,
+                    headers = target.headers,
+                    externalSubtitles = target.subtitles.map {
+                        ExternalTrack(url = it.url, title = it.label, lang = it.lang, headers = it.headers)
+                    },
+                    externalAudioTracks = route.externalAudioTracks,
+                    startPositionMs = currentPosMs,
+                    extensionMpvArgs = target.extensionMpvArgs,
+                )
+            }
             wakeControls()
         }
     }
@@ -776,13 +1868,31 @@ fun PlayerScreen(
         runCatching { focusRequester.requestFocus() }
     }
 
-    // Re-sync floating overlay bounds cleanly across fullscreen/window transitions
+    // Re-sync canvas & floating overlay cleanly across fullscreen/window transitions.
+    // Never show floating JWindow pills while the OS placement transition is still in flight.
     LaunchedEffect(isFullscreen) {
-        overlayController.syncBoundsAndVisibility()
-        delay(50L)
-        overlayController.syncBoundsAndVisibility()
-        delay(150L)
-        overlayController.syncBoundsAndVisibility()
+        if (isFullscreen) {
+            fullscreenReady = false
+            overlayController.setEnabled(false)
+            delay(180L)
+            refreshCanvas()
+            delay(80L)
+            refreshCanvas()
+            fullscreenReady = true
+            overlayController.syncBoundsAndVisibility()
+            runCatching { focusRequester.requestFocus() }
+        } else {
+            fullscreenReady = false
+            overlayController.setEnabled(false)
+            overlayController.getOwnerWindow()?.let { win ->
+                SwingUtilities.invokeLater { win.requestFocus() }
+            }
+            delay(80L)
+            refreshCanvas()
+            delay(160L)
+            refreshCanvas()
+            runCatching { focusRequester.requestFocus() }
+        }
     }
 
     // Dispose floating overlay cleanly when leaving PlayerScreen
@@ -805,13 +1915,172 @@ fun PlayerScreen(
                 }
             }
             engine.release()
+            player.MangayomiJsRunner.cancelEpisodeCalls("${route.mediaId}:${route.episodeNumber}")
         }
     }
 
-    // Queue/load direct stream URL on entry (never pass web page URLs to libmpv)
+    // Resolve episode streams immediately inside PlayerScreen when navigated with resolveOnOpen = true
+    LaunchedEffect(
+        route.mediaId,
+        route.episodeNumber,
+        route.resolveOnOpen,
+        route.streamUrl,
+        route.resolveExtensionId,
+        resolveAttempt,
+        selectedOverrideExtId,
+    ) {
+        if (route.resolveOnOpen && route.streamUrl.isNullOrBlank() && route.initialError.isNullOrBlank()) {
+            val hasRepos = appState.config.showBuiltInRepos || appState.config.extensionRepos.isNotEmpty()
+            // Kick off initial fetch if PlayerScreen was opened directly from Home before repos loaded
+            if (appState.fetchedExtensions.isEmpty() && !appState.isLoadingExtensions && !appState.hasAttemptedExtensionsLoad && hasRepos) {
+                appState.refreshExtensions(force = false)
+            }
+
+            // Wait briefly for an actively running extension repo fetch (never spin forever)
+            if (appState.isLoadingExtensions) {
+                isResolvingStream = true
+                resolvedError = null
+                resolvedErrorKind = null
+                resolveStatusText = "Loading extensions…"
+                val finished = withTimeoutOrNull(9_000L) {
+                    snapshotFlow { appState.isLoadingExtensions }.first { !it }
+                }
+                if (finished == null && appState.fetchedExtensions.isEmpty()) {
+                    resolvedErrorKind = ResolutionErrorKind.TIMEOUT
+                    resolvedError = "Loading extension repositories timed out. Try retrying or check your repositories in Extensions."
+                    isResolvingStream = false
+                    return@LaunchedEffect
+                }
+            }
+
+            val extId = selectedOverrideExtId?.takeIf { it.isNotBlank() }
+                ?: appState.activeAnimeExtensionId(route.mediaId).takeIf { it.isNotBlank() }
+                ?: route.resolveExtensionId?.takeIf { it.isNotBlank() }
+                ?: ""
+            val currentKey = "$extId|$resolveAttempt"
+            if (lastResolvedKey == currentKey && resolvedStreams.isNotEmpty() && activeStream != null && resolvedError == null) {
+                isResolvingStream = false
+                return@LaunchedEffect
+            }
+            val extLabel = if (selectedOverrideExtId != null) {
+                appState.installedAnimeExtensionEntries().firstOrNull { entry ->
+                    val rawKey = entry.pkg.ifBlank { entry.name }
+                    selectedOverrideExtId == "${entry.category}:$rawKey" || selectedOverrideExtId == rawKey
+                }?.name ?: "Extension"
+            } else {
+                appState.activeAnimeExtensionLabel(route.mediaId).takeIf { it.isNotBlank() && it != "No source" } ?: "Extension"
+            }
+            val altTitle = media?.let { m ->
+                when {
+                    !m.titleEnglish.isNullOrBlank() && m.title.equals(m.titleEnglish, ignoreCase = true) ->
+                        m.titleRomaji?.takeIf { it.isNotBlank() && !it.equals(m.title, ignoreCase = true) }
+                    !m.titleRomaji.isNullOrBlank() && m.title.equals(m.titleRomaji, ignoreCase = true) ->
+                        m.titleEnglish?.takeIf { it.isNotBlank() && !it.equals(m.title, ignoreCase = true) }
+                    else ->
+                        m.titleRomaji?.takeIf { it.isNotBlank() && !it.equals(m.title, ignoreCase = true) }
+                            ?: m.titleEnglish?.takeIf { it.isNotBlank() && !it.equals(m.title, ignoreCase = true) }
+                }
+            }
+            isResolvingStream = true
+            resolvedError = null
+            resolvedErrorKind = null
+            resolveStatusText = "Resolving stream from $extLabel…"
+            val episodeSessionKey = "${route.mediaId}:${route.episodeNumber}"
+            player.MangayomiJsRunner.cancelAllOtherEpisodes(episodeSessionKey)
+            player.MangayomiJsRunner.beginEpisodeSession(
+                sessionKey = episodeSessionKey,
+                englishSubOnly = !settings.preferDub || appState.config.englishOnly,
+            )
+            val res = appState.extensionStreamResolver.resolveEpisodeStreams(
+                extensionId = extId,
+                animeTitle = media?.title.orEmpty(),
+                episodeNumber = route.episodeNumber,
+                alternateTitle = altTitle,
+            )
+            res.onSuccess { streams ->
+                val savedServer = if (appState.config.rememberSourceChoice) {
+                    appState.getPerAnimeServer(route.mediaId)
+                } else {
+                    null
+                }
+                val remembered = savedServer?.let { saved ->
+                    streams.firstOrNull { "${it.sourceName} · ${it.quality}".equals(saved, ignoreCase = true) }
+                        ?: streams.firstOrNull { it.sourceName.equals(saved, ignoreCase = true) }
+                        ?: streams.firstOrNull { it.quality.equals(saved, ignoreCase = true) }
+                }
+                val preferred = remembered ?: if (settings.preferDub) {
+                    streams.firstOrNull { isStreamDub(it) } ?: streams.first()
+                } else {
+                    streams.firstOrNull { isStreamSub(it) } ?: streams.first()
+                }
+                if (DesktopExtensionStreamResolver.isDirectStreamUrl(preferred.url)) {
+                    // Priority 0: Start playback immediately with ONLY the first matching stream
+                    // and at most ONE English subtitle when Sub / englishOnly is active.
+                    val isEnglishSub: (player.SubtitleSource) -> Boolean = { sub ->
+                        val tag = "${sub.lang.orEmpty()} ${sub.label.orEmpty()}".lowercase()
+                        tag.contains("en") || tag.contains("english")
+                    }
+                    val initialSubs = if (!settings.preferDub || appState.config.englishOnly) {
+                        val firstEn = preferred.subtitles.firstOrNull(isEnglishSub)
+                            ?: preferred.subtitles.firstOrNull()
+                        listOfNotNull(firstEn)
+                    } else {
+                        emptyList()
+                    }
+                    resolvedStreams = listOf(preferred)
+                    activeStream = preferred
+                    lastResolvedKey = currentKey
+                    resolveStatusText = "Loading video buffer…"
+                    val resumeMs = if (route.startPositionMs > 0L) {
+                        route.startPositionMs
+                    } else {
+                        appState.getResumePosition(route.mediaId, route.episodeNumber)
+                    }
+                    autoplayEndGate.rearm()
+                    appState.recordRecentMedia(route.mediaId, media?.mediaType ?: data.MediaType.ANIME)
+                    engine.load(
+                        url = preferred.url,
+                        headers = preferred.headers,
+                        externalSubtitles = initialSubs.map {
+                            ExternalTrack(url = it.url, title = it.label, lang = it.lang, headers = it.headers)
+                        },
+                        externalAudioTracks = route.externalAudioTracks,
+                        startPositionMs = resumeMs,
+                        extensionMpvArgs = preferred.extensionMpvArgs,
+                    )
+
+                    // Background append in strict priority order WITHOUT touching activeStream or reloading:
+                    //   1) Alternate Audio (Sub <-> Dub)
+                    //   2) Alternate Video / Server qualities
+                    //   3) Remaining Subtitle languages remain lazy metadata inside each stream
+                    val others = streams.filter { it.url != preferred.url }
+                    if (others.isNotEmpty()) {
+                        playerScope.launch {
+                            val altAudio = others.filter {
+                                if (settings.preferDub) isStreamSub(it) else isStreamDub(it)
+                            }
+                            val altVideo = others.filter { it !in altAudio }
+                            val orderedRest = altAudio + altVideo
+                            resolvedStreams = (resolvedStreams + orderedRest).distinctBy { it.url }
+                        }
+                    }
+                } else {
+                    resolvedErrorKind = ResolutionErrorKind.INVALID_STREAM_URL
+                    resolvedError = "Extension \"${preferred.sourceName}\" did not return a direct video stream URL."
+                }
+            }.onFailure { err ->
+                resolvedErrorKind = (err as? ExtensionResolutionException)?.kind
+                resolvedError = err.message ?: "No anime extension source installed or compatible with Windows desktop yet."
+            }
+            isResolvingStream = false
+        }
+    }
+
+    // Queue/load direct stream URL on entry when passed directly (never pass web page URLs to libmpv)
     LaunchedEffect(route.streamUrl, route.episodeNumber, route.initialError) {
         val url = route.streamUrl
         if (route.initialError.isNullOrBlank() && !url.isNullOrBlank() && DesktopExtensionStreamResolver.isDirectStreamUrl(url)) {
+            resolveStatusText = "Loading video buffer…"
             val resumeMs = if (route.startPositionMs > 0L) {
                 route.startPositionMs
             } else {
@@ -830,8 +2099,8 @@ fun PlayerScreen(
     }
 
     // Fetch AniSkip timestamps for this episode
-    LaunchedEffect(route.mediaId, route.episodeNumber, playerState.durationMs / 60_000L) {
-        if (route.initialError.isNullOrBlank() && !route.streamUrl.isNullOrBlank()) {
+    LaunchedEffect(route.mediaId, route.episodeNumber, activeStreamUrl, playerState.durationMs / 60_000L) {
+        if (resolvedError.isNullOrBlank() && !activeStreamUrl.isNullOrBlank()) {
             val epLenSec = (playerState.durationMs / 1000L).coerceAtLeast(0L)
             skipStamps = DesktopAniSkipClient.fetchSkipTimes(
                 anilistMediaId = route.mediaId,
@@ -857,10 +2126,11 @@ fun PlayerScreen(
         }
     }
 
-    val effectiveError: String? = route.initialError?.takeIf { it.isNotBlank() } ?: playerState.lastError
+    val effectiveError: String? = resolvedError?.takeIf { it.isNotBlank() } ?: playerState.lastError
 
     // Auto-hide floating overlay bars after ~2.8s of idle pointer movement during active playback
     val playbackStarted = playerState.isInitialized && (playerState.durationMs > 0L || playerState.positionMs > 0L)
+    val waitingForFirstFrame = !isResolvingStream && !activeStreamUrl.isNullOrBlank() && !playbackStarted && effectiveError == null && playerState.errorMessage == null
     LaunchedEffect(
         lastInteractionMs,
         playerState.isPlaying,
@@ -880,8 +2150,8 @@ fun PlayerScreen(
             playerState.errorMessage == null &&
             effectiveError == null
         ) {
-            delay(2800L)
-            if (System.currentTimeMillis() - lastInteractionMs >= 2600L) {
+            delay(2500L)
+            if (System.currentTimeMillis() - lastInteractionMs >= 2400L) {
                 controlsVisible = false
             }
         } else {
@@ -890,11 +2160,11 @@ fun PlayerScreen(
     }
 
     // Sync overlay visibility & top-left title pill width whenever state changes
-    val showVideoCanvas = playerState.errorMessage == null && effectiveError == null && !route.streamUrl.isNullOrBlank()
+    val showVideoCanvas = !isResolvingStream && playerState.errorMessage == null && effectiveError == null && !activeStreamUrl.isNullOrBlank()
     val showChromeNow = showVideoCanvas && controlsVisible
     val showDrawerNow = showVideoCanvas && drawerOpen
     val hasSkipNow = showVideoCanvas && activeSkipStamp != null
-    val titleText = media?.title ?: "Player"
+    val titleText = media?.displayTitle(appState.config.englishOnly) ?: "Player"
     val epSubText = buildString {
         append("EP ${route.episodeNumber}")
         if (!route.episodeTitle.isNullOrBlank()) {
@@ -910,13 +2180,72 @@ fun PlayerScreen(
         val extraPx = (if (scrobbleNotice) 98 else 0) + (if (playerState.isBuffering) 24 else 0)
         (68 + textPx + extraPx).coerceIn(200, 560)
     }
-    LaunchedEffect(showVideoCanvas, showChromeNow, showDrawerNow, hasSkipNow, topLeftEstWidthPx) {
-        overlayController.setEnabled(showVideoCanvas)
-        overlayController.setOverlayState(
-            chromeVisible = showChromeNow,
-            drawerVisible = showDrawerNow,
-            skipStampActive = hasSkipNow,
-            topLeftWidthPx = topLeftEstWidthPx,
+    // Enable unified native Swing JWindow bottom bar in BOTH watch-page and fullscreen modes.
+    LaunchedEffect(isFullscreen, fullscreenReady, showVideoCanvas, showChromeNow, showOnlineSubDialog) {
+        val useBar = showVideoCanvas && !showOnlineSubDialog && (!isFullscreen || fullscreenReady)
+        overlayController.setEnabled(useBar)
+        overlayController.setChromeVisible(useBar && showChromeNow)
+    }
+
+    // Mirror live player state into the native Swing control bar (throttled internally).
+    val qualityBadgeText = remember(activeStream?.quality) {
+        val q = activeStream?.quality.orEmpty()
+        when {
+            q.contains("2160") || q.contains("4k", ignoreCase = true) -> "4K"
+            q.contains("1080") || q.contains("720") || q.contains("hd", ignoreCase = true) -> "HD"
+            else -> null
+        }
+    }
+    LaunchedEffect(
+        playerState.positionMs / 1000L,
+        playerState.durationMs / 1000L,
+        (playerState.positionMs.toFloat() / playerState.durationMs.coerceAtLeast(1L).toFloat() * 1000f).toInt(),
+        playerState.bufferedPercent.toInt(),
+        playerState.isPlaying,
+        playerState.isMuted,
+        playerState.volume,
+        playerState.speed,
+        playerState.resizeMode,
+        playerState.selectedSubtitleTrackId,
+        playerState.subtitleTracks.size,
+        settings.volumeBoostCap,
+        settings.preferDub,
+        settings.autoSkipOpEd,
+        settings.autoPlayNext,
+        appState.config.rememberSourceChoice,
+        isFullscreen,
+        isMiniplayer,
+        spaceHeld2x,
+        qualityBadgeText,
+        activeStream?.url,
+        availableStreams,
+        skipStamps,
+        activeSkipStamp,
+    ) {
+        overlayController.updateState(
+            positionMs = playerState.positionMs,
+            durationMs = playerState.durationMs,
+            bufferedPercent = playerState.bufferedPercent,
+            isPlaying = playerState.isPlaying,
+            isMuted = playerState.isMuted,
+            volume = playerState.volume,
+            maxVolume = settings.volumeBoostCap.coerceIn(100, 200),
+            speed = playerState.speed,
+            resizeLabel = playerState.resizeMode.label,
+            isFullscreen = isFullscreen,
+            isMiniplayer = isMiniplayer,
+            subtitlesEnabled = playerState.selectedSubtitleTrackId != null,
+            hasSubtitleTracks = playerState.subtitleTracks.isNotEmpty(),
+            preferDub = settings.preferDub,
+            autoSkipOn = settings.autoSkipOpEd,
+            autoPlayOn = settings.autoPlayNext,
+            rememberSourceChoice = appState.config.rememberSourceChoice,
+            isHolding2x = spaceHeld2x,
+            qualityBadge = qualityBadgeText,
+            activeStreamUrl = activeStream?.url,
+            availableStreams = availableStreams,
+            skipStamps = skipStamps,
+            activeSkipStamp = activeSkipStamp,
         )
     }
 
@@ -955,18 +2284,15 @@ fun PlayerScreen(
         val nextEp = route.episodeNumber + delta
         if (nextEp >= 1) {
             val preview = media?.streamingEpisodes?.firstOrNull { it.number == nextEp }
-            val extId = appState.activeAnimeExtensionId()
+            val extId = appState.activeAnimeExtensionId(route.mediaId)
             appState.navigateTo(
                 DesktopRoute.Player(
                     mediaId = route.mediaId,
                     episodeNumber = nextEp,
                     streamUrl = null,
                     episodeTitle = preview?.title,
-                    initialError = if (extId.isBlank()) {
-                        "No anime extension source installed or compatible with Windows desktop yet."
-                    } else {
-                        "Select EP $nextEp from Details to resolve streams with \"${appState.activeAnimeExtensionLabel()}\"."
-                    },
+                    resolveOnOpen = true,
+                    resolveExtensionId = extId,
                 ),
             )
         }
@@ -1008,24 +2334,57 @@ fun PlayerScreen(
     }
 
     val handleKeyEvent: (KeyEvent) -> Boolean = { event ->
-        if (event.type != KeyEventType.KeyDown) {
+        if (event.key == Key.Spacebar) {
+            when (event.type) {
+                KeyEventType.KeyDown -> {
+                    // Ignore OS key-repeat events while Space is held
+                    if (!spaceDown) {
+                        spaceDown = true
+                        spaceHeld2x = false
+                        spaceHoldJob?.cancel()
+                        spaceHoldJob = playerScope.launch {
+                            delay(250L)
+                            if (spaceDown) {
+                                preHoldSpeed = engine.state.value.speed
+                                spaceHeld2x = true
+                                engine.setSpeed(2.0f)
+                                wakeControls()
+                            }
+                        }
+                    }
+                    true
+                }
+                KeyEventType.KeyUp -> {
+                    spaceHoldJob?.cancel()
+                    spaceHoldJob = null
+                    if (spaceHeld2x) {
+                        spaceHeld2x = false
+                        engine.setSpeed(preHoldSpeed)
+                    } else if (spaceDown) {
+                        engine.togglePlayPause()
+                    }
+                    spaceDown = false
+                    wakeControls()
+                    true
+                }
+                else -> true
+            }
+        } else if (event.type != KeyEventType.KeyDown) {
             false
         } else {
             when (event.key) {
-                Key.Spacebar -> {
+                Key.K -> {
                     engine.togglePlayPause()
                     wakeControls()
                     true
                 }
                 Key.DirectionLeft -> {
-                    val sec = if (event.isShiftPressed) 5 else settings.seekTimeSec.coerceAtLeast(1)
-                    engine.seekRelative(-sec)
+                    engine.seekRelative(-5)
                     wakeControls()
                     true
                 }
                 Key.DirectionRight -> {
-                    val sec = if (event.isShiftPressed) 5 else settings.seekTimeSec.coerceAtLeast(1)
-                    engine.seekRelative(sec)
+                    engine.seekRelative(5)
                     wakeControls()
                     true
                 }
@@ -1043,6 +2402,10 @@ fun PlayerScreen(
                     true
                 }
                 Key.F -> {
+                    if (isFullscreen) {
+                        fullscreenReady = false
+                        overlayController.setEnabled(false)
+                    }
                     onToggleFullscreen()
                     wakeControls()
                     true
@@ -1063,7 +2426,11 @@ fun PlayerScreen(
                 Key.Escape -> {
                     when {
                         drawerOpen -> drawerOpen = false
-                        isFullscreen -> onExitFullscreen()
+                        isFullscreen -> {
+                            fullscreenReady = false
+                            overlayController.setEnabled(false)
+                            onExitFullscreen()
+                        }
                         else -> appState.goBack()
                     }
                     true
@@ -1073,7 +2440,7 @@ fun PlayerScreen(
         }
     }
 
-    val currentMediaTitle by rememberUpdatedState(media?.title ?: "Player")
+    val currentMediaTitle by rememberUpdatedState(media?.displayTitle(appState.config.englishOnly) ?: "Player")
     val currentEpisodeLabel by rememberUpdatedState(
         buildString {
             append("EP ${route.episodeNumber}")
@@ -1089,6 +2456,7 @@ fun PlayerScreen(
     val currentSettings by rememberUpdatedState(settings)
     val currentPlayerState by rememberUpdatedState(playerState)
     val currentActiveSkipStamp by rememberUpdatedState(activeSkipStamp)
+    val currentSkipStamps by rememberUpdatedState(skipStamps)
     val currentControlsVisible by rememberUpdatedState(controlsVisible)
     val currentDrawerOpen by rememberUpdatedState(drawerOpen)
     val currentDrawerSection by rememberUpdatedState(drawerSection)
@@ -1096,6 +2464,9 @@ fun PlayerScreen(
     val currentStreamLangFilter by rememberUpdatedState(streamLangFilter)
     val currentScrobbleNotice by rememberUpdatedState(scrobbleNotice)
     val currentActiveStream by rememberUpdatedState(activeStream)
+    val currentPlaybackStarted by rememberUpdatedState(playbackStarted)
+    val currentShowOnlineSubDialog by rememberUpdatedState(showOnlineSubDialog)
+    val currentDismissOnlineSubs by rememberUpdatedState { showOnlineSubDialog = false }
     val currentEffectiveError by rememberUpdatedState(effectiveError)
     val currentHandleKeyEvent by rememberUpdatedState(handleKeyEvent)
     val currentNavigateEpisode by rememberUpdatedState(navigateEpisode)
@@ -1106,39 +2477,207 @@ fun PlayerScreen(
     val currentOnExitFullscreen by rememberUpdatedState(onExitFullscreen)
     val currentAdjustVolume by rememberUpdatedState(adjustVolume)
 
-    // FULL-BLEED VIDEO CONTAINER — libmpv SwingPanel fills 100% of player bounds;
-    // floating top bar, bottom bar, AniSkip pill, and right drawer live in a transparent
-    // owner-bound JWindow + ComposePanel directly over the canvas HWND.
+    // SINGLE STABLE CONTAINER HIERARCHY (Box -> Row -> Column -> Box -> SwingPanel).
+    // Never place the SwingPanel/Win32 HWND inside verticalScroll(...) and never reparent it
+    // with movableContentOf when toggling fullscreen.
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PlayerPalette.Bg)
+            .background(if (isFullscreen) Color.Black else TsubakyColors.Background)
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent(handleKeyEvent)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        if (ev.type == PointerEventType.Move || ev.type == PointerEventType.Enter) {
-                            wakeControls()
-                        } else if (ev.type == PointerEventType.Scroll) {
-                            val scrollY = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                            if (scrollY != 0f) {
-                                adjustVolume(if (scrollY < 0f) 5 else -5)
+            .then(
+                if (isFullscreen) {
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                if (ev.type == PointerEventType.Move || ev.type == PointerEventType.Enter) {
+                                    wakeControls()
+                                }
                             }
                         }
                     }
-                }
-            },
+                } else {
+                    Modifier
+                },
+            ),
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(if (isFullscreen) PaddingValues(0.dp) else PaddingValues(horizontal = 16.dp, vertical = 12.dp)),
+            horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 0.dp else 16.dp),
+        ) {
+            // LEFT / MAIN COLUMN (~73%): pinned 16:9 player + utility strip, scrollable episode/server/details below
+            Column(
+                modifier = Modifier
+                    .weight(if (isFullscreen) 1f else 0.73f)
+                    .fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (isFullscreen) 0.dp else 6.dp),
+            ) {
+                // Slim top player panel bar (outside the gear popup & outside Win32 HWND)
+                if (!isFullscreen) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(7.dp),
+                        color = TsubakyColors.SurfaceContainer,
+                        border = BorderStroke(1.dp, TsubakyColors.Divider),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            // Audio: Sub / Dub
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(TsubakyColors.SurfaceContainerLow)
+                                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(5.dp))
+                                    .padding(1.dp),
+                                horizontalArrangement = Arrangement.spacedBy(1.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                listOf(false to "Sub", true to "Dub").forEach { (dub, label) ->
+                                    val selected = settings.preferDub == dub
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(if (selected) TsubakyColors.PrimaryContainer else Color.Transparent)
+                                            .clickable {
+                                                updateSettings { it.copy(preferDub = dub) }
+                                                val matchingStream = availableStreams.firstOrNull {
+                                                    if (dub) isStreamDub(it) else isStreamSub(it)
+                                                }
+                                                if (matchingStream != null && matchingStream.url != activeStream?.url) {
+                                                    switchStreamLive(matchingStream)
+                                                } else {
+                                                    val matchingTrack = playerState.audioTracks.firstOrNull {
+                                                        if (dub) isEnglishOrDubTrack(it) else !isEnglishOrDubTrack(it)
+                                                    }
+                                                    if (matchingTrack != null) {
+                                                        engine.selectAudioTrack(matchingTrack.id)
+                                                    }
+                                                }
+                                            }
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Online Subtitles search button
+                            Surface(
+                                shape = RoundedCornerShape(5.dp),
+                                color = TsubakyColors.SurfaceContainerLow,
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                modifier = Modifier.clickable {
+                                    showOnlineSubDialog = true
+                                    wakeControls()
+                                },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Subtitles,
+                                        contentDescription = "Online Subtitles",
+                                        tint = TsubakyColors.AccentText,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = "Online Subtitles",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TsubakyColors.OnSurface,
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.weight(1f))
+
+                            CompactUtilityToggle(
+                                label = "Auto-Skip",
+                                checked = settings.autoSkipOpEd,
+                                onToggle = {
+                                    val next = !settings.autoSkipOpEd
+                                    updateSettings { it.copy(autoSkipOpEd = next, autoSkipRecap = next) }
+                                },
+                            )
+                            CompactUtilityToggle(
+                                label = "Auto-Play",
+                                checked = settings.autoPlayNext,
+                                onToggle = {
+                                    updateSettings { it.copy(autoPlayNext = !it.autoPlayNext) }
+                                },
+                            )
+                            CompactUtilityToggle(
+                                label = "Remember",
+                                checked = appState.config.rememberSourceChoice,
+                                onToggle = {
+                                    appState.setRememberSourceChoice(!appState.config.rememberSourceChoice)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // PERMANENT PINNED VIDEO SLOT — outside verticalScroll, pure black background
+                // Controls overlay the bottom of the video frame via owned JWindow (Win32 HWND safe)
+                Box(
+                    modifier = Modifier
+                        .then(
+                            if (isFullscreen) {
+                                Modifier.fillMaxWidth().weight(1f)
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp))
+                            },
+                        )
+                        .background(Color.Black),
+                ) {
         when {
+            isResolvingStream -> {
+                PlayerLoadingState(
+                    statusText = resolveStatusText,
+                    mediaTitle = media?.displayTitle(appState.config.englishOnly),
+                    episodeNumber = route.episodeNumber,
+                    onBack = {
+                        if (isFullscreen) {
+                            fullscreenReady = false
+                            overlayController.setEnabled(false)
+                            onExitFullscreen()
+                        }
+                        appState.goBack()
+                    },
+                )
+            }
             playerState.errorMessage != null -> {
                 MissingMpvOverlay(
                     message = playerState.errorMessage.orEmpty(),
                     searchedLocations = playerState.searchedLocations,
                     onBack = {
-                        if (isFullscreen) onExitFullscreen()
+                        if (isFullscreen) {
+                            fullscreenReady = false
+                            overlayController.setEnabled(false)
+                            onExitFullscreen()
+                        }
                         appState.goBack()
                     },
                     onRetry = {
@@ -1152,688 +2691,227 @@ fun PlayerScreen(
                 )
             }
             effectiveError != null -> {
+                val installedEntries = appState.installedAnimeExtensionEntries()
                 StreamErrorOverlay(
                     errorText = effectiveError,
-                    attemptedUrl = playerState.lastAttemptedUrl ?: route.streamUrl,
+                    errorKind = resolvedErrorKind,
+                    noExtensionsInstalled = appState.config.enabledExtensionPkgs.isEmpty() && installedEntries.isEmpty(),
+                    installedExtensions = installedEntries,
+                    activeExtensionId = selectedOverrideExtId ?: appState.activeAnimeExtensionId(route.mediaId),
+                    attemptedUrl = playerState.lastAttemptedUrl ?: activeStreamUrl,
+                    onRetry = {
+                        lastResolvedKey = null
+                        resolvedError = null
+                        resolvedErrorKind = null
+                        isResolvingStream = true
+                        resolveAttempt += 1
+                    },
+                    onSwitchSource = { extKey ->
+                        appState.setPerAnimeExtension(route.mediaId, extKey)
+                        selectedOverrideExtId = extKey
+                        lastResolvedKey = null
+                        resolvedError = null
+                        resolvedErrorKind = null
+                        isResolvingStream = true
+                        resolveAttempt += 1
+                    },
                     onBack = {
-                        if (isFullscreen) onExitFullscreen()
+                        if (isFullscreen) {
+                            fullscreenReady = false
+                            overlayController.setEnabled(false)
+                            onExitFullscreen()
+                        }
                         appState.goBack()
                     },
                     onOpenExtensions = {
-                        if (isFullscreen) onExitFullscreen()
+                        if (isFullscreen) {
+                            fullscreenReady = false
+                            overlayController.setEnabled(false)
+                            onExitFullscreen()
+                        }
                         appState.navigateTo(DesktopRoute.Extensions)
                     },
                 )
             }
-            route.streamUrl.isNullOrBlank() -> {
+            activeStreamUrl.isNullOrBlank() -> {
+                val installedEntries = appState.installedAnimeExtensionEntries()
                 StreamErrorOverlay(
-                    errorText = "No anime extension source installed or compatible with Windows desktop yet.",
+                    errorText = if (installedEntries.isEmpty() && appState.config.enabledExtensionPkgs.isEmpty()) {
+                        "No anime extension source installed or compatible with Windows desktop yet."
+                    } else {
+                        "No playable stream was resolved for this episode. Try retrying or switching to another source."
+                    },
+                    errorKind = if (installedEntries.isEmpty() && appState.config.enabledExtensionPkgs.isEmpty()) {
+                        ResolutionErrorKind.NO_SOURCE
+                    } else {
+                        ResolutionErrorKind.NO_STREAMS
+                    },
+                    noExtensionsInstalled = appState.config.enabledExtensionPkgs.isEmpty() && installedEntries.isEmpty(),
+                    installedExtensions = installedEntries,
+                    activeExtensionId = selectedOverrideExtId ?: appState.activeAnimeExtensionId(route.mediaId),
                     attemptedUrl = null,
+                    onRetry = {
+                        lastResolvedKey = null
+                        resolvedError = null
+                        resolvedErrorKind = null
+                        isResolvingStream = true
+                        resolveAttempt += 1
+                    },
+                    onSwitchSource = { extKey ->
+                        appState.setPerAnimeExtension(route.mediaId, extKey)
+                        selectedOverrideExtId = extKey
+                        lastResolvedKey = null
+                        resolvedError = null
+                        resolvedErrorKind = null
+                        isResolvingStream = true
+                        resolveAttempt += 1
+                    },
                     onBack = {
-                        if (isFullscreen) onExitFullscreen()
+                        if (isFullscreen) {
+                            fullscreenReady = false
+                            overlayController.setEnabled(false)
+                            onExitFullscreen()
+                        }
                         appState.goBack()
                     },
                     onOpenExtensions = {
-                        if (isFullscreen) onExitFullscreen()
+                        if (isFullscreen) {
+                            fullscreenReady = false
+                            overlayController.setEnabled(false)
+                            onExitFullscreen()
+                        }
                         appState.navigateTo(DesktopRoute.Extensions)
                     },
                 )
             }
             else -> {
-                SwingPanel(
-                    background = PlayerPalette.Bg,
-                    modifier = Modifier.fillMaxSize(),
+                // Solid black Compose backdrop guarantees zero transparent DWM hole
+                // while SwingPanel / AWT Canvas recreates or attaches on episode switch.
+                Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                    androidx.compose.runtime.key(route.mediaId, route.episodeNumber) {
+                        SwingPanel(
+                            background = Color.Black,
+                            modifier = Modifier.fillMaxSize().background(Color.Black),
                     factory = {
                         val bindOverlay: (Canvas) -> Unit = { c ->
-                            @Composable
-                            fun OverlayPillShell(content: @Composable () -> Unit) {
-                                TsubakyTheme(
-                                    themeMode = appState.config.themeMode,
-                                    accentPreset = appState.config.accentPreset,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color.Transparent)
-                                            .padding(2.dp)
-                                            .onPreviewKeyEvent { currentHandleKeyEvent(it) }
-                                            .pointerInput(Unit) {
-                                                awaitPointerEventScope {
-                                                    while (true) {
-                                                        val ev = awaitPointerEvent()
-                                                        when (ev.type) {
-                                                            PointerEventType.Enter -> {
-                                                                controlsHovered = true
-                                                                wakeControls()
-                                                            }
-                                                            PointerEventType.Exit -> controlsHovered = false
-                                                            PointerEventType.Move -> wakeControls()
-                                                            PointerEventType.Scroll -> {
-                                                                val scrollY = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                                                                if (scrollY != 0f) {
-                                                                    currentAdjustVolume(if (scrollY < 0f) 5 else -5)
-                                                                }
-                                                            }
-                                                            else -> Unit
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                    ) {
-                                        content()
-                                    }
-                                }
-                            }
-
                             overlayController.bind(
                                 targetCanvas = c,
-                                topLeftContent = {
-                                    OverlayPillShell {
-                                        val st = currentPlayerState
-                                        val err = currentEffectiveError
-                                        Surface(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .pointerInput(Unit) {
-                                                    awaitEachGesture {
-                                                        val down = awaitFirstDown(requireUnconsumed = true)
-                                                        val startScreen = MouseInfo.getPointerInfo()?.location ?: return@awaitEachGesture
-                                                        val startWin = overlayController.getOwnerWindow()?.location ?: return@awaitEachGesture
-                                                        var didDrag = false
-                                                        while (true) {
-                                                            val event = awaitPointerEvent()
-                                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                                            if (!change.pressed) break
-                                                            val own = overlayController.getOwnerWindow() ?: continue
-                                                            if (isWindowDragBlocked(own, currentIsFullscreen)) continue
-                                                            val curScreen = MouseInfo.getPointerInfo()?.location ?: continue
-                                                            val dx = curScreen.x - startScreen.x
-                                                            val dy = curScreen.y - startScreen.y
-                                                            if (!didDrag && (abs(dx) >= WINDOW_DRAG_THRESHOLD_PX || abs(dy) >= WINDOW_DRAG_THRESHOLD_PX)) {
-                                                                didDrag = true
-                                                            }
-                                                            if (didDrag) {
-                                                                own.setLocation(startWin.x + dx, startWin.y + dy)
-                                                                overlayController.syncBoundsAndVisibility()
-                                                                change.consume()
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                            shape = RoundedCornerShape(percent = 50),
-                                            color = PlayerPalette.Chrome,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize().padding(start = 6.dp, end = 16.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                PillIconButton(
-                                                    onClick = {
-                                                        if (currentIsFullscreen) currentOnExitFullscreen()
-                                                        appState.goBack()
-                                                    },
-                                                    sizeDp = 34,
-                                                ) {
-                                                    Icon(
-                                                        Icons.AutoMirrored.Rounded.ArrowBack,
-                                                        contentDescription = "Back",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                }
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = currentMediaTitle,
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = Color.White,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Text(
-                                                        text = currentEpisodeLabel,
-                                                        fontSize = 11.sp,
-                                                        color = PlayerPalette.Muted,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
-                                                if (st.isBuffering && st.errorMessage == null && err == null) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier.size(15.dp),
-                                                        color = Color(0xFF7B91FF),
-                                                        strokeWidth = 2.dp,
-                                                    )
-                                                }
-                                                if (currentScrobbleNotice) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(percent = 50),
-                                                        color = Color(0xFF2B47E8).copy(alpha = 0.25f),
-                                                        border = BorderStroke(1.dp, Color(0xFF7B91FF).copy(alpha = 0.6f)),
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Rounded.Check,
-                                                                contentDescription = null,
-                                                                tint = Color(0xFF7B91FF),
-                                                                modifier = Modifier.size(12.dp),
-                                                            )
-                                                            Text(
-                                                                "Synced EP ${route.episodeNumber}",
-                                                                fontSize = 10.5.sp,
-                                                                color = Color.White,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                            )
-                                                        }
-                                                    }
-                                                }
+                                barCallbacks = PlayerOverlayController.BarCallbacks(
+                                    onTogglePlayPause = {
+                                        engine.togglePlayPause()
+                                        wakeControls()
+                                    },
+                                    onPrevEpisode = {
+                                        currentNavigateEpisode(-1)
+                                        wakeControls()
+                                    },
+                                    onNextEpisode = {
+                                        currentNavigateEpisode(1)
+                                        wakeControls()
+                                    },
+                                    onSeekTo = { ms ->
+                                        engine.seekTo(ms)
+                                        wakeControls()
+                                    },
+                                    onToggleMute = {
+                                        engine.toggleMute()
+                                        wakeControls()
+                                    },
+                                    onSetVolume = { vol ->
+                                        engine.setVolume(vol)
+                                        currentUpdateSettings { it.copy(volume = vol) }
+                                        wakeControls()
+                                    },
+                                    onToggleSubtitles = {
+                                        val liveState = engine.state.value
+                                        val tracks = liveState.subtitleTracks
+                                        if (tracks.isNotEmpty()) {
+                                            val currentSubId = liveState.selectedSubtitleTrackId
+                                            if (currentSubId != null) {
+                                                lastSelectedSubTrackId = currentSubId
+                                                engine.selectSubtitleTrack(null)
+                                            } else {
+                                                val restoreTrack = lastSelectedSubTrackId?.let { id ->
+                                                    tracks.firstOrNull { it.id == id }
+                                                } ?: tracks.first()
+                                                lastSelectedSubTrackId = restoreTrack.id
+                                                engine.selectSubtitleTrack(restoreTrack.id)
                                             }
                                         }
-                                    }
-                                },
-                                subDubContent = {
-                                    OverlayPillShell {
-                                        val preferDub = currentSettings.preferDub
-                                        Surface(
-                                            modifier = Modifier.fillMaxSize(),
-                                            shape = RoundedCornerShape(percent = 50),
-                                            color = PlayerPalette.Chrome,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize().padding(3.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                            ) {
-                                                listOf(false to "SUB", true to "DUB").forEach { (isDub, label) ->
-                                                    val selected = preferDub == isDub
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .fillMaxHeight()
-                                                            .clip(RoundedCornerShape(percent = 50))
-                                                            .background(
-                                                                if (selected) {
-                                                                    Brush.horizontalGradient(listOf(Color(0xFF2B47E8), Color(0xFF7B91FF)))
-                                                                } else {
-                                                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                                                                },
-                                                            )
-                                                            .clickable {
-                                                                currentUpdateSettings { it.copy(preferDub = isDub) }
-                                                                val matching = availableStreams.firstOrNull { if (isDub) isStreamDub(it) else isStreamSub(it) }
-                                                                if (matching != null && matching.url != currentActiveStream?.url) {
-                                                                    currentSwitchStreamLive(matching)
-                                                                }
-                                                            },
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Text(
-                                                            text = label,
-                                                            fontSize = 11.sp,
-                                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                            color = if (selected) Color.White else PlayerPalette.Muted,
-                                                        )
-                                                    }
-                                                }
+                                        wakeControls()
+                                    },
+                                    onOpenOnlineSubtitles = {
+                                        showOnlineSubDialog = true
+                                        wakeControls()
+                                    },
+                                    onSkipStamp = { stamp ->
+                                        autoSkippedIds = autoSkippedIds + stamp.skipId
+                                        engine.seekTo((stamp.endTimeSec * 1000.0).toLong())
+                                        wakeControls()
+                                    },
+                                    onSetSpeed = { spd ->
+                                        engine.setSpeed(spd)
+                                        currentUpdateSettings { it.copy(defaultSpeed = spd) }
+                                        wakeControls()
+                                    },
+                                    onSelectStream = { stream ->
+                                        currentSwitchStreamLive(stream)
+                                        wakeControls()
+                                    },
+                                    onTogglePreferDub = { dub ->
+                                        currentUpdateSettings { it.copy(preferDub = dub) }
+                                        val matchingStream = availableStreams.firstOrNull {
+                                            if (dub) isStreamDub(it) else isStreamSub(it)
+                                        }
+                                        if (matchingStream != null && matchingStream.url != currentActiveStream?.url) {
+                                            currentSwitchStreamLive(matchingStream)
+                                        } else {
+                                            val matchingTrack = currentPlayerState.audioTracks.firstOrNull {
+                                                if (dub) isEnglishOrDubTrack(it) else !isEnglishOrDubTrack(it)
+                                            }
+                                            if (matchingTrack != null) {
+                                                engine.selectAudioTrack(matchingTrack.id)
                                             }
                                         }
-                                    }
-                                },
-                                topActionsContent = {
-                                    OverlayPillShell {
-                                        val st = currentPlayerState
-                                        val err = currentEffectiveError
-                                        val activeTab = if (currentDrawerOpen && st.errorMessage == null && err == null) currentDrawerSection else null
-                                        Surface(
-                                            modifier = Modifier.fillMaxSize(),
-                                            shape = RoundedCornerShape(percent = 50),
-                                            color = PlayerPalette.Chrome,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                            ) {
-                                                PillIconButton(onClick = { currentOpenDrawerTab(DrawerSection.SERVERS) }, sizeDp = 34) {
-                                                    Icon(
-                                                        Icons.Rounded.Dns,
-                                                        contentDescription = "Servers & Quality",
-                                                        tint = if (activeTab == DrawerSection.SERVERS) Color(0xFF7B91FF) else Color.White,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                }
-                                                PillIconButton(onClick = { currentOpenDrawerTab(DrawerSection.AUDIO) }, sizeDp = 34) {
-                                                    Icon(
-                                                        Icons.Rounded.Audiotrack,
-                                                        contentDescription = "Audio Tracks",
-                                                        tint = if (activeTab == DrawerSection.AUDIO) Color(0xFF7B91FF) else Color.White,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                }
-                                                PillIconButton(onClick = { currentOpenDrawerTab(DrawerSection.SUBTITLES) }, sizeDp = 34) {
-                                                    Icon(
-                                                        Icons.Rounded.Subtitles,
-                                                        contentDescription = "Subtitles",
-                                                        tint = if (activeTab == DrawerSection.SUBTITLES) Color(0xFF7B91FF) else Color.White,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                }
-                                                PillIconButton(onClick = { currentOpenDrawerTab(DrawerSection.VIDEO) }, sizeDp = 34) {
-                                                    Icon(
-                                                        Icons.Rounded.Tune,
-                                                        contentDescription = "Video & Playback Settings",
-                                                        tint = if (activeTab == DrawerSection.VIDEO || activeTab == DrawerSection.PLAYBACK) {
-                                                            Color(0xFF7B91FF)
-                                                        } else {
-                                                            Color.White
-                                                        },
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                }
-                                                PillIconButton(
-                                                    onClick = {
-                                                        currentOnToggleFullscreen()
-                                                        wakeControls()
-                                                    },
-                                                    sizeDp = 34,
-                                                ) {
-                                                    Icon(
-                                                        if (currentIsFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                                        contentDescription = if (currentIsFullscreen) "Exit Fullscreen" else "Fullscreen",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(22.dp),
-                                                    )
-                                                }
-                                            }
+                                        wakeControls()
+                                    },
+                                    onToggleAutoSkip = {
+                                        val next = !currentSettings.autoSkipOpEd
+                                        currentUpdateSettings { it.copy(autoSkipOpEd = next, autoSkipRecap = next) }
+                                        wakeControls()
+                                    },
+                                    onToggleAutoPlay = {
+                                        currentUpdateSettings { it.copy(autoPlayNext = !it.autoPlayNext) }
+                                        wakeControls()
+                                    },
+                                    onToggleRememberSourceChoice = { remember ->
+                                        appState.setRememberSourceChoice(remember)
+                                        wakeControls()
+                                    },
+                                    onToggleMiniplayer = {
+                                        isMiniplayer = !isMiniplayer
+                                        wakeControls()
+                                    },
+                                    onCycleResizeMode = {
+                                        val nextMode = engine.cycleResizeMode()
+                                        currentUpdateSettings { it.copy(resizeMode = nextMode.id) }
+                                        wakeControls()
+                                    },
+                                    onToggleFullscreen = {
+                                        if (currentIsFullscreen) {
+                                            fullscreenReady = false
+                                            overlayController.setEnabled(false)
                                         }
-                                    }
-                                },
-                                seekBarContent = {
-                                    OverlayPillShell {
-                                        val st = currentPlayerState
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(percent = 50))
-                                                .background(PlayerPalette.Chrome)
-                                                .padding(horizontal = 8.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            VideoSeekBar(
-                                                positionMs = st.positionMs,
-                                                durationMs = st.durationMs,
-                                                bufferedPercent = st.bufferedPercent,
-                                                skipStamps = skipStamps,
-                                                onSeekTo = { ms ->
-                                                    engine.seekTo(ms)
-                                                    wakeControls()
-                                                },
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                        }
-                                    }
-                                },
-                                playPauseContent = {
-                                    OverlayPillShell {
-                                        val st = currentPlayerState
-                                        val playInteraction = remember { MutableInteractionSource() }
-                                        val playHovered by playInteraction.collectIsHoveredAsState()
-                                        Surface(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(CircleShape)
-                                                .hoverable(interactionSource = playInteraction)
-                                                .clickable(
-                                                    interactionSource = playInteraction,
-                                                    indication = null,
-                                                    onClick = {
-                                                        engine.togglePlayPause()
-                                                        wakeControls()
-                                                    },
-                                                ),
-                                            shape = CircleShape,
-                                            color = if (playHovered) Color(0xFF2B47E8) else PlayerPalette.Chrome,
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    if (st.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                                    contentDescription = if (st.isPlaying) "Pause" else "Play",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(22.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                },
-                                transportContent = {
-                                    OverlayPillShell {
-                                        val cfg = currentSettings
-                                        Surface(
-                                            modifier = Modifier.fillMaxSize(),
-                                            shape = RoundedCornerShape(percent = 50),
-                                            color = PlayerPalette.Chrome,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                            ) {
-                                                PillIconButton(onClick = { currentNavigateEpisode(-1) }, sizeDp = 34) {
-                                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous Episode", tint = Color.White, modifier = Modifier.size(20.dp))
-                                                }
-                                                PillIconButton(
-                                                    onClick = {
-                                                        engine.seekRelative(-cfg.seekTimeSec.coerceAtLeast(1))
-                                                        wakeControls()
-                                                    },
-                                                    sizeDp = 34,
-                                                ) {
-                                                    Icon(Icons.Rounded.Replay10, contentDescription = "-${cfg.seekTimeSec}s", tint = Color.White, modifier = Modifier.size(20.dp))
-                                                }
-                                                PillIconButton(
-                                                    onClick = {
-                                                        engine.seekRelative(cfg.seekTimeSec.coerceAtLeast(1))
-                                                        wakeControls()
-                                                    },
-                                                    sizeDp = 34,
-                                                ) {
-                                                    Icon(Icons.Rounded.Forward10, contentDescription = "+${cfg.seekTimeSec}s", tint = Color.White, modifier = Modifier.size(20.dp))
-                                                }
-                                                PillIconButton(onClick = { currentNavigateEpisode(1) }, sizeDp = 34) {
-                                                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next Episode", tint = Color.White, modifier = Modifier.size(20.dp))
-                                                }
-                                            }
-                                        }
-                                    }
-                                },
-                                volumeContent = {
-                                    OverlayPillShell {
-                                        val st = currentPlayerState
-                                        val cfg = currentSettings
-                                        Surface(
-                                            modifier = Modifier.fillMaxSize(),
-                                            shape = RoundedCornerShape(percent = 50),
-                                            color = PlayerPalette.Chrome,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize().padding(start = 4.dp, end = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                            ) {
-                                                PillIconButton(
-                                                    onClick = {
-                                                        engine.toggleMute()
-                                                        wakeControls()
-                                                    },
-                                                    sizeDp = 34,
-                                                ) {
-                                                    val volIcon = when {
-                                                        st.isMuted || st.volume == 0 -> Icons.AutoMirrored.Rounded.VolumeOff
-                                                        st.volume < 50 -> Icons.AutoMirrored.Rounded.VolumeMute
-                                                        else -> Icons.AutoMirrored.Rounded.VolumeUp
-                                                    }
-                                                    Icon(volIcon, contentDescription = "Mute", tint = Color.White, modifier = Modifier.size(20.dp))
-                                                }
-                                                val maxVol = cfg.volumeBoostCap.coerceIn(100, 200).toFloat()
-                                                SlimVolumeSlider(
-                                                    value = if (st.isMuted) 0f else st.volume.toFloat().coerceIn(0f, maxVol),
-                                                    maxValue = maxVol,
-                                                    onValueChange = { volF ->
-                                                        val vol = volF.roundToInt()
-                                                        engine.setVolume(vol)
-                                                        currentUpdateSettings { it.copy(volume = vol) }
-                                                        wakeControls()
-                                                    },
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                Text(
-                                                    text = if (st.isMuted) "0%" else "${st.volume}%",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = PlayerPalette.Muted,
-                                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                                    modifier = Modifier.width(34.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                },
-                                timeContent = {
-                                    OverlayPillShell {
-                                        val st = currentPlayerState
-                                        Surface(
-                                            modifier = Modifier.fillMaxSize(),
-                                            shape = RoundedCornerShape(percent = 50),
-                                            color = PlayerPalette.Chrome,
-                                        ) {
-                                            Box(
-                                                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = "${formatTimeMs(st.positionMs)} / ${formatTimeMs(st.durationMs)}",
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = Color.White,
-                                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
-                                },
-                                skipQuickContent = {
-                                    OverlayPillShell {
-                                        val cfg = currentSettings
-                                        val skipInteraction = remember { MutableInteractionSource() }
-                                        val skipHovered by skipInteraction.collectIsHoveredAsState()
-                                        Surface(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(percent = 50))
-                                                .hoverable(interactionSource = skipInteraction)
-                                                .clickable(
-                                                    interactionSource = skipInteraction,
-                                                    indication = null,
-                                                    onClick = {
-                                                        engine.seekRelative(cfg.skipTimeSec.coerceAtLeast(1))
-                                                        wakeControls()
-                                                    },
-                                                ),
-                                            shape = RoundedCornerShape(percent = 50),
-                                            color = if (skipHovered) Color(0xFF2B2620) else PlayerPalette.Chrome,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center,
-                                            ) {
-                                                Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text(
-                                                    text = "+${cfg.skipTimeSec}s",
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
-                                },
-                                skipStampContent = {
-                                    OverlayPillShell {
-                                        val skipStamp = currentActiveSkipStamp
-                                        val stampInteraction = remember { MutableInteractionSource() }
-                                        val stampHovered by stampInteraction.collectIsHoveredAsState()
-                                        Surface(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(percent = 50))
-                                                .hoverable(interactionSource = stampInteraction)
-                                                .clickable(
-                                                    interactionSource = stampInteraction,
-                                                    indication = null,
-                                                    onClick = {
-                                                        if (skipStamp != null) {
-                                                            autoSkippedIds = autoSkippedIds + skipStamp.skipId
-                                                            engine.seekTo((skipStamp.endTimeSec * 1000.0).toLong())
-                                                            wakeControls()
-                                                        }
-                                                    },
-                                                ),
-                                            shape = RoundedCornerShape(percent = 50),
-                                            color = if (stampHovered) Color(0xFF2B47E8) else Color(0xFF1F2752),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center,
-                                            ) {
-                                                Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color(0xFF7B91FF), modifier = Modifier.size(14.dp))
-                                                Spacer(Modifier.width(5.dp))
-                                                Text(
-                                                    text = skipStamp?.label ?: "Skip",
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
-                                },
-                                rightControlsContent = {
-                                    OverlayPillShell {
-                                        val st = currentPlayerState
-                                        Surface(
-                                            modifier = Modifier.fillMaxSize(),
-                                            shape = RoundedCornerShape(percent = 50),
-                                            color = PlayerPalette.Chrome,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                            ) {
-                                                Box {
-                                                    val speedInteraction = remember { MutableInteractionSource() }
-                                                    val speedHovered by speedInteraction.collectIsHoveredAsState()
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .height(32.dp)
-                                                            .clip(RoundedCornerShape(percent = 50))
-                                                            .background(if (speedHovered) Color.White.copy(alpha = 0.14f) else Color.Transparent)
-                                                            .hoverable(interactionSource = speedInteraction)
-                                                            .clickable(
-                                                                interactionSource = speedInteraction,
-                                                                indication = null,
-                                                                onClick = { speedMenuOpen = true },
-                                                            )
-                                                            .padding(horizontal = 9.dp),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Text(
-                                                            text = formatSpeed(st.speed),
-                                                            fontSize = 11.5.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = Color.White,
-                                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                                        )
-                                                    }
-                                                    DropdownMenu(
-                                                        expanded = currentSpeedMenuOpen,
-                                                        onDismissRequest = { speedMenuOpen = false },
-                                                        modifier = Modifier.background(PlayerPalette.Card),
-                                                    ) {
-                                                        SPEED_OPTIONS.forEach { spd ->
-                                                            DropdownMenuItem(
-                                                                text = {
-                                                                    Text(
-                                                                        text = formatSpeed(spd),
-                                                                        color = if (abs(spd - st.speed) < 0.01f) Color(0xFF7B91FF) else PlayerPalette.Ink,
-                                                                        fontWeight = if (abs(spd - st.speed) < 0.01f) FontWeight.Bold else FontWeight.Normal,
-                                                                    )
-                                                                },
-                                                                onClick = {
-                                                                    engine.setSpeed(spd)
-                                                                    currentUpdateSettings { it.copy(defaultSpeed = spd) }
-                                                                    speedMenuOpen = false
-                                                                    wakeControls()
-                                                                },
-                                                            )
-                                                        }
-                                                    }
-                                                }
-
-                                                val fitInteraction = remember { MutableInteractionSource() }
-                                                val fitHovered by fitInteraction.collectIsHoveredAsState()
-                                                Row(
-                                                    modifier = Modifier
-                                                        .height(32.dp)
-                                                        .clip(RoundedCornerShape(percent = 50))
-                                                        .background(if (fitHovered) Color.White.copy(alpha = 0.14f) else Color.Transparent)
-                                                        .hoverable(interactionSource = fitInteraction)
-                                                        .clickable(
-                                                            interactionSource = fitInteraction,
-                                                            indication = null,
-                                                            onClick = {
-                                                                val nextMode = engine.cycleResizeMode()
-                                                                currentUpdateSettings { it.copy(resizeMode = nextMode.id) }
-                                                                wakeControls()
-                                                            },
-                                                        )
-                                                        .padding(horizontal = 9.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                ) {
-                                                    Icon(
-                                                        Icons.Rounded.AspectRatio,
-                                                        contentDescription = "Aspect Ratio",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(15.dp),
-                                                    )
-                                                    Text(
-                                                        text = st.resizeMode.label,
-                                                        fontSize = 11.5.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = Color.White,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                },
-                                drawerContent = {
-                                    OverlayPillShell {
-                                        val st = currentPlayerState
-                                        val cfg = currentSettings
-                                        PlayerSettingsDrawer(
-                                            activeSection = currentDrawerSection,
-                                            onSelectSection = { drawerSection = it },
-                                            settings = cfg,
-                                            playerState = st,
-                                            availableStreams = availableStreams,
-                                            activeStreamUrl = currentActiveStream?.url,
-                                            streamLangFilter = currentStreamLangFilter,
-                                            onStreamLangFilterChange = { streamLangFilter = it },
-                                            onSelectStream = currentSwitchStreamLive,
-                                            onUpdateSettings = currentUpdateSettings,
-                                            onSelectSpeed = { spd ->
-                                                engine.setSpeed(spd)
-                                                currentUpdateSettings { it.copy(defaultSpeed = spd) }
-                                            },
-                                            onSelectAudioTrack = { id -> engine.selectAudioTrack(id) },
-                                            onSelectSubtitleTrack = { id -> engine.selectSubtitleTrack(id) },
-                                            onClose = { drawerOpen = false },
-                                        )
-                                    }
-                                },
+                                        currentOnToggleFullscreen()
+                                        wakeControls()
+                                    },
+                                    onHoverChanged = { hovered ->
+                                        controlsHovered = hovered
+                                    },
+                                    onUserActivity = {
+                                        wakeControls()
+                                    },
+                                ),
                             )
                         }
 
@@ -1854,10 +2932,24 @@ fun PlayerScreen(
                         val canvas = object : Canvas() {
                             override fun addNotify() {
                                 super.addNotify()
+                                canvasRef = this
                                 tryAttach(this)
                             }
+
+                            override fun update(g: java.awt.Graphics) {
+                                paint(g)
+                            }
+
+                            override fun paint(g: java.awt.Graphics) {
+                                if (!attached || !currentPlaybackStarted) {
+                                    g.color = java.awt.Color.BLACK
+                                    g.fillRect(0, 0, width, height)
+                                }
+                            }
                         }
-                        canvas.background = java.awt.Color(14, 13, 11)
+                        canvasRef = canvas
+                        canvas.isFocusable = false
+                        canvas.background = java.awt.Color.BLACK
                         canvas.addComponentListener(
                             object : ComponentAdapter() {
                                 override fun componentResized(e: ComponentEvent?) = tryAttach(canvas)
@@ -1871,14 +2963,18 @@ fun PlayerScreen(
                         }
 
                         // Drag-to-move window + single-click play/pause + double-click fullscreen
+                        // Clicking while gear popup or online subtitle dialog is open dismisses them
+                        // and consumes the click without toggling play/pause.
                         var pressScreenPt: Point? = null
                         var pressWindowPt: Point? = null
                         var didDragWindow = false
+                        var consumedOverlayDismiss = false
 
                         canvas.addMouseMotionListener(
                             object : MouseMotionAdapter() {
                                 override fun mouseMoved(e: MouseEvent?) = wakeControls()
                                 override fun mouseDragged(e: MouseEvent) {
+                                    if (consumedOverlayDismiss) return
                                     val startScreen = pressScreenPt ?: return
                                     val startWin = pressWindowPt ?: return
                                     val parentWin = SwingUtilities.getWindowAncestor(canvas) ?: return
@@ -1902,6 +2998,20 @@ fun PlayerScreen(
                         canvas.addMouseListener(
                             object : MouseAdapter() {
                                 override fun mousePressed(e: MouseEvent) {
+                                    val closedGear = overlayController.dismissGearMenu()
+                                    val closedSubs = currentShowOnlineSubDialog
+                                    if (closedSubs) {
+                                        currentDismissOnlineSubs()
+                                    }
+                                    if (closedGear || closedSubs) {
+                                        consumedOverlayDismiss = true
+                                        pressScreenPt = null
+                                        pressWindowPt = null
+                                        didDragWindow = false
+                                        wakeControls()
+                                        return
+                                    }
+                                    consumedOverlayDismiss = false
                                     runCatching { focusRequester.requestFocus() }
                                     wakeControls()
                                     if (!SwingUtilities.isLeftMouseButton(e)) return
@@ -1917,6 +3027,13 @@ fun PlayerScreen(
                                 }
 
                                 override fun mouseReleased(e: MouseEvent) {
+                                    if (consumedOverlayDismiss) {
+                                        consumedOverlayDismiss = false
+                                        pressScreenPt = null
+                                        pressWindowPt = null
+                                        didDragWindow = false
+                                        return
+                                    }
                                     val wasDrag = didDragWindow
                                     pressScreenPt = null
                                     pressWindowPt = null
@@ -1924,11 +3041,19 @@ fun PlayerScreen(
                                     if (wasDrag || !SwingUtilities.isLeftMouseButton(e)) return
                                     if (e.clickCount >= 2) {
                                         lastClickMs = 0L
+                                        if (currentIsFullscreen) {
+                                            fullscreenReady = false
+                                            overlayController.setEnabled(false)
+                                        }
                                         currentOnToggleFullscreen()
                                     } else {
                                         val now = System.currentTimeMillis()
                                         if (now - lastClickMs in 1L..280L) {
                                             lastClickMs = 0L
+                                            if (currentIsFullscreen) {
+                                                fullscreenReady = false
+                                                overlayController.setEnabled(false)
+                                            }
                                             currentOnToggleFullscreen()
                                         } else {
                                             lastClickMs = now
@@ -1938,13 +3063,823 @@ fun PlayerScreen(
                                 }
                             },
                         )
-                        canvas.addMouseWheelListener { e ->
-                            currentAdjustVolume(if (e.wheelRotation < 0) 5 else -5)
-                        }
                         canvas
                     },
                 )
+                    }
+                }
             }
+        }
+        }
+
+                // Watch-page siblings below the pinned Win32 HWND (zero overlap with SwingPanel!)
+                if (!isFullscreen) {
+                    // Slim Cream Ink buffer/first-frame bar right under the video box
+                    if (waitingForFirstFrame || (playerState.isBuffering && playbackStarted)) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = PlayerPalette.Chrome,
+                            border = BorderStroke(1.dp, PlayerPalette.Border),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(12.dp),
+                                        strokeWidth = 2.dp,
+                                        color = TsubakyColors.Primary,
+                                    )
+                                    Text(
+                                        text = if (waitingForFirstFrame) "Loading video buffer…" else "Buffering…",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = PlayerPalette.Muted,
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(999.dp)),
+                                    color = TsubakyColors.Primary,
+                                    trackColor = PlayerPalette.CardHigh,
+                                )
+                            }
+                        }
+                    }
+
+                    // 2) Independently scrollable bottom section (episode/audio/server bar + real anime details)
+                    // Redundant playback/utility buttons now live inside the unified player UI & settings gear.
+                    // Keeps the top SwingPanel / Win32 HWND completely stationary while scrolling.
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // Current Episode & Compact Audio/Server Bar + sleek expandable tabs
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = TsubakyColors.SurfaceContainer,
+                            border = BorderStroke(1.dp, TsubakyColors.Divider),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    // Episode info
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = "Episode ${route.episodeNumber}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TsubakyColors.OnBackground,
+                                            )
+                                            media?.episodes?.let { total ->
+                                                Text(
+                                                    text = "of $total",
+                                                    fontSize = 11.5.sp,
+                                                    color = TsubakyColors.OnSurfaceVariant,
+                                                )
+                                            }
+                                            if (scrobbleNotice) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = TsubakyColors.PrimaryContainer,
+                                                    border = BorderStroke(1.dp, TsubakyColors.Primary),
+                                                ) {
+                                                    Text(
+                                                        text = "Progress saved",
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = TsubakyColors.AccentText,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        val epSubtitle = listOfNotNull(
+                                            route.episodeTitle?.takeIf { it.isNotBlank() },
+                                            media?.startDate?.takeIf { it.isNotBlank() },
+                                        ).joinToString(" · ")
+                                        if (epSubtitle.isNotEmpty()) {
+                                            Text(
+                                                text = epSubtitle,
+                                                fontSize = 11.5.sp,
+                                                color = TsubakyColors.OnSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Full Real Anime Details Section (NO placeholders, NO Related section)
+                        if (media != null) {
+                            WatchPageMediaDetailsCard(media = media)
+                        }
+                    }
+                }
+            }
+
+            // RIGHT SIDEBAR (~27% width): Independent scroll with range dropdown, filter, view switcher
+            if (!isFullscreen) {
+                WatchPageEpisodeSidebar(
+                    appState = appState,
+                    media = media,
+                    currentEpisodeNumber = route.episodeNumber,
+                    modifier = Modifier.weight(0.27f).fillMaxHeight(),
+                    onEpisodeClick = { ep ->
+                        if (ep.number != route.episodeNumber) {
+                            val extId = appState.activeAnimeExtensionId(route.mediaId)
+                            appState.navigateTo(
+                                DesktopRoute.Player(
+                                    mediaId = route.mediaId,
+                                    episodeNumber = ep.number,
+                                    streamUrl = null,
+                                    episodeTitle = ep.title,
+                                    resolveOnOpen = true,
+                                    resolveExtensionId = extId,
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    if (showOnlineSubDialog) {
+        OnlineSubtitleSearchDialog(
+            initialQuery = media?.displayTitle(appState.config.englishOnly).orEmpty(),
+            initialEpisode = route.episodeNumber,
+            isMovie = media?.format.equals("MOVIE", ignoreCase = true),
+            anchorCanvas = canvasRef,
+            isFullscreen = isFullscreen,
+            onDismiss = { showOnlineSubDialog = false },
+            onSelectLoaded = { filePath, display, lang ->
+                engine.addSubtitleTrack(path = filePath, title = display, lang = lang)
+                showOnlineSubDialog = false
+                wakeControls()
+            },
+        )
+    }
+}
+
+@Composable
+private fun OnlineSubtitleSearchDialog(
+    initialQuery: String,
+    initialEpisode: Int,
+    isMovie: Boolean,
+    anchorCanvas: Canvas?,
+    isFullscreen: Boolean,
+    onDismiss: () -> Unit,
+    onSelectLoaded: (filePath: String, display: String, lang: String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf(initialQuery) }
+    var episodeText by remember { mutableStateOf(initialEpisode.coerceAtLeast(1).toString()) }
+    var seasonText by remember { mutableStateOf("1") }
+    var langCode by remember { mutableStateOf("en") }
+    var isSearching by remember { mutableStateOf(false) }
+    var downloadingId by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var results by remember { mutableStateOf<List<OnlineSubtitleCandidate>>(emptyList()) }
+    var hasSearched by remember { mutableStateOf(false) }
+
+    val runSearch: () -> Unit = {
+        val ep = episodeText.trim().toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val sn = seasonText.trim().toIntOrNull()?.coerceAtLeast(1) ?: 1
+        isSearching = true
+        errorText = null
+        hasSearched = true
+        scope.launch {
+            val res = DesktopOnlineSubtitles.search(
+                query = query,
+                episode = ep,
+                season = sn,
+                language = langCode,
+                isMovie = isMovie,
+            )
+            res.onSuccess { list ->
+                results = list
+                if (list.isEmpty()) errorText = "No matching subtitles found for this query/episode."
+            }.onFailure { err ->
+                results = emptyList()
+                errorText = err.message ?: "Subtitle search failed."
+            }
+            isSearching = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (initialQuery.isNotBlank()) runSearch()
+    }
+
+    var langMenuExpanded by remember { mutableStateOf(false) }
+    val languageOptions = remember {
+        listOf(
+            "en" to "English",
+            "es" to "Spanish",
+            "fr" to "French",
+            "de" to "German",
+            "pt" to "Portuguese",
+            "ja" to "Japanese",
+            "it" to "Italian",
+            "ru" to "Russian",
+            "ar" to "Arabic",
+            "all" to "All",
+        )
+    }
+    val activeLangLabel = languageOptions.firstOrNull { it.first == langCode }?.second ?: langCode.uppercase()
+
+    // Modeless top-level Window so it paints above the heavyweight libmpv HWND
+    // WITHOUT triggering the Windows modal alert chime ("ding") when clicking outside.
+    androidx.compose.ui.window.Window(
+        onCloseRequest = onDismiss,
+        state = androidx.compose.ui.window.rememberWindowState(width = 270.dp, height = 250.dp),
+        title = "Online Subtitles",
+        undecorated = true,
+        transparent = true,
+        alwaysOnTop = true,
+        resizable = false,
+        onPreviewKeyEvent = { ev ->
+            if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
+                if (langMenuExpanded) {
+                    langMenuExpanded = false
+                } else {
+                    onDismiss()
+                }
+                true
+            } else {
+                false
+            }
+        },
+    ) {
+        // Anchor to bottom-right corner of the video Canvas, sitting just above the bottom control bar.
+        // Uses AWT screen coordinates directly on java.awt.Window so Windows DPI scaling matches natively.
+        DisposableEffect(window, anchorCanvas, isFullscreen) {
+            val positionAboveBar = {
+                val c = anchorCanvas
+                if (c != null && c.isShowing && c.width > 0 && c.height > 0) {
+                    runCatching {
+                        val loc = c.locationOnScreen
+                        val pw = window.width.takeIf { it > 0 } ?: 270
+                        val ph = window.height.takeIf { it > 0 } ?: 250
+                        val margin = 8
+                        val barH = CONTROL_BAR_HEIGHT_PX.coerceAtMost(c.height)
+                        val gap = 6
+
+                        val rawX = loc.x + c.width - pw - margin
+                        val rawY = loc.y + c.height - barH - ph - gap
+
+                        val gc = c.graphicsConfiguration
+                            ?: java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                                .defaultScreenDevice.defaultConfiguration
+                        val screen = gc.bounds
+                        val clampedX = rawX.coerceIn(screen.x + 4, (screen.x + screen.width - pw - 4).coerceAtLeast(screen.x + 4))
+                        val clampedY = rawY.coerceIn(screen.y + 4, (screen.y + screen.height - ph - 4).coerceAtLeast(screen.y + 4))
+                        window.setLocation(clampedX, clampedY)
+                    }
+                }
+            }
+
+            SwingUtilities.invokeLater { positionAboveBar() }
+
+            val compListener = object : ComponentAdapter() {
+                override fun componentMoved(e: ComponentEvent?) = positionAboveBar()
+                override fun componentResized(e: ComponentEvent?) = positionAboveBar()
+            }
+            val hierBoundsListener = object : HierarchyBoundsAdapter() {
+                override fun ancestorMoved(e: HierarchyEvent?) = positionAboveBar()
+                override fun ancestorResized(e: HierarchyEvent?) = positionAboveBar()
+            }
+            val ownerWin = anchorCanvas?.let { SwingUtilities.getWindowAncestor(it) }
+            anchorCanvas?.addComponentListener(compListener)
+            anchorCanvas?.addHierarchyBoundsListener(hierBoundsListener)
+            ownerWin?.addComponentListener(compListener)
+
+            val focusListener = object : java.awt.event.WindowFocusListener {
+                override fun windowGainedFocus(e: java.awt.event.WindowEvent?) = positionAboveBar()
+                override fun windowLostFocus(e: java.awt.event.WindowEvent?) {
+                    if (!langMenuExpanded) {
+                        onDismiss()
+                    }
+                }
+            }
+            window.addWindowFocusListener(focusListener)
+            onDispose {
+                window.removeWindowFocusListener(focusListener)
+                anchorCanvas?.removeComponentListener(compListener)
+                anchorCanvas?.removeHierarchyBoundsListener(hierBoundsListener)
+                ownerWin?.removeComponentListener(compListener)
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(10.dp),
+            color = TsubakyColors.SurfaceContainer.copy(alpha = 0.84f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+            shadowElevation = 10.dp,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // Title / IMDb input (no title header row — click video or Esc to close)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(TsubakyColors.SurfaceContainerLow.copy(alpha = 0.9f))
+                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text("Title or IMDb ID", fontSize = 10.5.sp, color = TsubakyColors.OnSurfaceVariant, maxLines = 1)
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = TsubakyColors.OnSurface, fontSize = 11.sp),
+                            cursorBrush = SolidColor(TsubakyColors.Primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                // Inline S / EP + single compact Language dropdown + Search button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(TsubakyColors.SurfaceContainerLow.copy(alpha = 0.9f))
+                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text("S", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TsubakyColors.OnSurfaceVariant)
+                        BasicTextField(
+                            value = seasonText,
+                            onValueChange = { seasonText = it.filter(Char::isDigit).take(2) },
+                            singleLine = true,
+                            textStyle = TextStyle(color = TsubakyColors.OnSurface, fontSize = 10.5.sp),
+                            cursorBrush = SolidColor(TsubakyColors.Primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .width(48.dp)
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(TsubakyColors.SurfaceContainerLow.copy(alpha = 0.9f))
+                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text("EP", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TsubakyColors.OnSurfaceVariant)
+                        BasicTextField(
+                            value = episodeText,
+                            onValueChange = { episodeText = it.filter(Char::isDigit).take(4) },
+                            singleLine = true,
+                            textStyle = TextStyle(color = TsubakyColors.OnSurface, fontSize = 10.5.sp),
+                            cursorBrush = SolidColor(TsubakyColors.Primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(TsubakyColors.SurfaceContainerLow.copy(alpha = 0.9f))
+                                .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
+                                .clickable { langMenuExpanded = true }
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = activeLangLabel,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TsubakyColors.OnSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Language",
+                                tint = TsubakyColors.OnSurfaceVariant,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = langMenuExpanded,
+                            onDismissRequest = { langMenuExpanded = false },
+                            containerColor = TsubakyColors.SurfaceContainer,
+                            border = BorderStroke(1.dp, TsubakyColors.Divider),
+                        ) {
+                            languageOptions.forEach { (code, name) ->
+                                val selected = code == langCode
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = name,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                                        )
+                                    },
+                                    trailingIcon = if (selected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = TsubakyColors.AccentText,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        langCode = code
+                                        langMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = runSearch,
+                        enabled = !isSearching && query.isNotBlank(),
+                        modifier = Modifier.height(26.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TsubakyColors.Primary,
+                            contentColor = TsubakyColors.OnPrimary,
+                        ),
+                    ) {
+                        Text(if (isSearching) "…" else "Search", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (isSearching) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.dp),
+                        color = TsubakyColors.Primary,
+                        trackColor = TsubakyColors.SurfaceContainerLow,
+                    )
+                }
+
+                errorText?.let { err ->
+                    Text(
+                        text = err,
+                        fontSize = 10.sp,
+                        color = if (results.isEmpty()) Color(0xFFF59E0B) else TsubakyColors.OnSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (results.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(TsubakyColors.SurfaceContainerLow.copy(alpha = 0.72f))
+                                .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(6.dp))
+                                .verticalScroll(rememberScrollState())
+                                .padding(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            results.forEach { item ->
+                                val loadingThis = downloadingId == item.id
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(TsubakyColors.SurfaceContainer.copy(alpha = 0.9f))
+                                        .clickable(enabled = downloadingId == null) {
+                                            downloadingId = item.id
+                                            errorText = null
+                                            scope.launch {
+                                                val dl = DesktopOnlineSubtitles.downloadToTempFile(item)
+                                                dl.onSuccess { file ->
+                                                    onSelectLoaded(file.absolutePath, item.display, item.language)
+                                                }.onFailure { err ->
+                                                    errorText = err.message ?: "Failed to download subtitle."
+                                                }
+                                                downloadingId = null
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.display,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = TsubakyColors.OnSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${item.provider} · ${item.format}",
+                                            fontSize = 9.sp,
+                                            color = TsubakyColors.OnSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    if (loadingThis) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(13.dp),
+                                            strokeWidth = 2.dp,
+                                            color = TsubakyColors.Primary,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Load",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TsubakyColors.AccentText,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (!isSearching && hasSearched && errorText == null) {
+                        Text("No subtitles found.", fontSize = 10.5.sp, color = TsubakyColors.OnSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactUtilityToggle(
+    label: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (checked) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainerLow)
+            .border(
+                1.dp,
+                if (checked) TsubakyColors.Primary.copy(alpha = 0.7f) else TsubakyColors.Divider,
+                RoundedCornerShape(5.dp),
+            )
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(if (checked) TsubakyColors.Primary else TsubakyColors.Outline.copy(alpha = 0.5f)),
+        )
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (checked) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WatchPageMediaDetailsCard(media: data.AnimeMedia) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = TsubakyColors.SurfaceContainer,
+        border = BorderStroke(1.dp, TsubakyColors.Divider),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            // Left: Cover poster thumbnail
+            Box(
+                modifier = Modifier
+                    .width(120.dp)
+                    .aspectRatio(0.70f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp)),
+            ) {
+                RemoteArtwork(
+                    url = media.coverUrl,
+                    title = media.displayTitle(LocalEnglishOnlyTitles.current),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // Right: Real title, genre chips, synopsis, and 2-column metadata grid
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (LocalEnglishOnlyTitles.current) {
+                            media.displayTitle(true)
+                        } else {
+                            media.titleEnglish?.takeIf { it.isNotBlank() } ?: media.title
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TsubakyColors.OnBackground,
+                    )
+                    val romaji = media.titleRomaji?.takeIf { it.isNotBlank() && !it.equals(media.titleEnglish ?: media.title, ignoreCase = true) }
+                    if (romaji != null) {
+                        Text(
+                            text = romaji,
+                            fontSize = 12.sp,
+                            color = TsubakyColors.OnSurfaceVariant,
+                        )
+                    }
+                }
+
+                if (media.genres.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        media.genres.forEach { genre ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = TsubakyColors.SurfaceContainerHigh,
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                            ) {
+                                Text(
+                                    text = genre,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = TsubakyColors.OnSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (media.description.isNotBlank()) {
+                    Text(
+                        text = media.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        lineHeight = 18.sp,
+                        color = TsubakyColors.OnSurfaceVariant,
+                    )
+                }
+
+                HorizontalDivider(color = TsubakyColors.Divider)
+
+                val seasonText = listOfNotNull(
+                    media.season?.lowercase()?.replaceFirstChar { it.uppercase() },
+                    media.seasonYear?.toString(),
+                ).joinToString(" ").ifBlank { "—" }
+
+                val statusText = media.status
+                    .replace('_', ' ')
+                    .lowercase()
+                    .split(' ')
+                    .joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
+                    .ifBlank { "—" }
+
+                val metadataPairs = listOf(
+                    "Format" to media.format.ifBlank { "—" },
+                    "Status" to statusText,
+                    "Episodes" to (media.episodes?.toString() ?: "—"),
+                    "Rating" to (media.averageScore?.let { "$it/100" } ?: "—"),
+                    "Duration" to (media.duration?.let { "$it min" } ?: "—"),
+                    "Season" to seasonText,
+                    "Start Date" to (media.startDate ?: "—"),
+                    "End Date" to (media.endDate ?: "—"),
+                    "Country" to (media.countryOfOrigin ?: "—"),
+                    "Adult" to if (media.isAdult) "Yes" else "No",
+                    "Studios" to media.studios.joinToString(", ").ifBlank { "—" },
+                )
+
+                metadataPairs.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        pair.forEach { (label, value) ->
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = TsubakyColors.OnSurfaceVariant,
+                                )
+                                Text(
+                                    text = value,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TsubakyColors.OnSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerLoadingState(
+    statusText: String,
+    mediaTitle: String?,
+    episodeNumber: Int,
+    onBack: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.dp,
+                color = TsubakyColors.Primary,
+            )
+            Text(
+                text = if (!mediaTitle.isNullOrBlank()) "$mediaTitle · EP $episodeNumber" else statusText,
+                fontSize = 12.sp,
+                color = PlayerPalette.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "Cancel",
+                fontSize = 11.sp,
+                color = PlayerPalette.Muted.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onBack)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
         }
     }
 }
@@ -2197,7 +4132,7 @@ private fun PlayerTopBar(
                         Icon(
                             Icons.Rounded.Tune,
                             contentDescription = "Video & Playback Settings",
-                            tint = if (activeDrawerTab == DrawerSection.VIDEO || activeDrawerTab == DrawerSection.PLAYBACK) {
+                            tint = if (activeDrawerTab == DrawerSection.VIDEO) {
                                 Color(0xFF7B91FF)
                             } else {
                                 Color.White
@@ -2948,14 +4883,160 @@ private fun PlayerSettingsDrawer(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                PlayerTabContent(
+                    activeSection = activeSection,
+                    settings = settings,
+                    playerState = playerState,
+                    availableStreams = availableStreams,
+                    activeStreamUrl = activeStreamUrl,
+                    streamLangFilter = streamLangFilter,
+                    onStreamLangFilterChange = onStreamLangFilterChange,
+                    onSelectStream = onSelectStream,
+                    rememberSourceChoice = false,
+                    onToggleRememberSourceChoice = {},
+                    onUpdateSettings = onUpdateSettings,
+                    onSelectSpeed = onSelectSpeed,
+                    onSelectAudioTrack = onSelectAudioTrack,
+                    onSelectSubtitleTrack = onSelectSubtitleTrack,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerWatchTabsPanel(
+    activeSection: DrawerSection,
+    onSelectSection: (DrawerSection) -> Unit,
+    settings: DesktopPlayerSettings,
+    playerState: DesktopPlayerState,
+    availableStreams: List<ResolvedStream>,
+    activeStreamUrl: String?,
+    streamLangFilter: StreamLangFilter,
+    onStreamLangFilterChange: (StreamLangFilter) -> Unit,
+    onSelectStream: (ResolvedStream) -> Unit,
+    onUpdateSettings: ((DesktopPlayerSettings) -> DesktopPlayerSettings) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onSelectAudioTrack: (Int?) -> Unit,
+    onSelectSubtitleTrack: (Int?) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = PlayerPalette.Chrome,
+        border = BorderStroke(1.dp, PlayerPalette.Border),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                DrawerSection.entries.forEach { sec ->
+                    val selected = sec == activeSection
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) TsubakyColors.Primary.copy(alpha = 0.22f) else PlayerPalette.Card)
+                            .border(
+                                1.dp,
+                                if (selected) TsubakyColors.Primary else PlayerPalette.Border,
+                                RoundedCornerShape(8.dp),
+                            )
+                            .clickable { onSelectSection(sec) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = sec.label,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) TsubakyColors.AccentText else PlayerPalette.Muted,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = PlayerPalette.Border)
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PlayerTabContent(
+                    activeSection = activeSection,
+                    settings = settings,
+                    playerState = playerState,
+                    availableStreams = availableStreams,
+                    activeStreamUrl = activeStreamUrl,
+                    streamLangFilter = streamLangFilter,
+                    onStreamLangFilterChange = onStreamLangFilterChange,
+                    onSelectStream = onSelectStream,
+                    rememberSourceChoice = false,
+                    onToggleRememberSourceChoice = {},
+                    onUpdateSettings = onUpdateSettings,
+                    onSelectSpeed = onSelectSpeed,
+                    onSelectAudioTrack = onSelectAudioTrack,
+                    onSelectSubtitleTrack = onSelectSubtitleTrack,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerTabContent(
+    activeSection: DrawerSection,
+    settings: DesktopPlayerSettings,
+    playerState: DesktopPlayerState,
+    availableStreams: List<ResolvedStream>,
+    activeStreamUrl: String?,
+    streamLangFilter: StreamLangFilter,
+    onStreamLangFilterChange: (StreamLangFilter) -> Unit,
+    onSelectStream: (ResolvedStream) -> Unit,
+    rememberSourceChoice: Boolean,
+    onToggleRememberSourceChoice: (Boolean) -> Unit,
+    onUpdateSettings: ((DesktopPlayerSettings) -> DesktopPlayerSettings) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onSelectAudioTrack: (Int?) -> Unit,
+    onSelectSubtitleTrack: (Int?) -> Unit,
+) {
                 when (activeSection) {
                     DrawerSection.SERVERS -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StreamLangFilter.entries.forEach { filter ->
-                                DrawerChip(
-                                    label = filter.label,
-                                    selected = streamLangFilter == filter,
-                                    onClick = { onStreamLangFilterChange(filter) },
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StreamLangFilter.entries.forEach { filter ->
+                                    DrawerChip(
+                                        label = filter.label,
+                                        selected = streamLangFilter == filter,
+                                        onClick = { onStreamLangFilterChange(filter) },
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onToggleRememberSourceChoice(!rememberSourceChoice) }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Remember choice",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PlayerPalette.Muted,
+                                )
+                                Switch(
+                                    checked = rememberSourceChoice,
+                                    onCheckedChange = onToggleRememberSourceChoice,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = TsubakyColors.Primary,
+                                    ),
                                 )
                             }
                         }
@@ -3116,66 +5197,566 @@ private fun PlayerSettingsDrawer(
                             }
                         }
                     }
+                }
+}
 
-                    DrawerSection.PLAYBACK -> {
-                        DrawerSectionLabel("Playback Speed")
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
-                                DrawerChip(
-                                    label = formatSpeed(spd),
-                                    selected = abs(playerState.speed - spd) < 0.01f,
-                                    onClick = { onSelectSpeed(spd) },
-                                )
+@Composable
+private fun WatchPageControlBar(
+    playerState: DesktopPlayerState,
+    settings: DesktopPlayerSettings,
+    skipStamps: List<AniSkipStamp>,
+    activeSkipStamp: AniSkipStamp?,
+    speedMenuOpen: Boolean,
+    onSpeedMenuOpenChange: (Boolean) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onPrevEpisode: () -> Unit,
+    onNextEpisode: () -> Unit,
+    onSeekBy: (Int) -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onToggleMute: () -> Unit,
+    onSetVolume: (Int) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onSkipStamp: (AniSkipStamp) -> Unit,
+    onToggleFullscreen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = PlayerPalette.Chrome,
+        border = BorderStroke(1.dp, PlayerPalette.Border),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            VideoSeekBar(
+                positionMs = playerState.positionMs,
+                durationMs = playerState.durationMs,
+                bufferedPercent = playerState.bufferedPercent,
+                skipStamps = skipStamps,
+                onSeekTo = onSeekTo,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PillIconButton(onClick = onPrevEpisode, sizeDp = 32) {
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous Episode", tint = PlayerPalette.Ink, modifier = Modifier.size(18.dp))
+                }
+                PillIconButton(onClick = { onSeekBy(-settings.seekTimeSec.coerceAtLeast(1)) }, sizeDp = 32) {
+                    Icon(Icons.Rounded.Replay10, contentDescription = "Seek Back", tint = PlayerPalette.Ink, modifier = Modifier.size(17.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(TsubakyColors.Primary)
+                        .clickable(onClick = onTogglePlayPause),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (playerState.isPlaying) "Pause" else "Play",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                PillIconButton(onClick = { onSeekBy(settings.seekTimeSec.coerceAtLeast(1)) }, sizeDp = 32) {
+                    Icon(Icons.Rounded.Forward10, contentDescription = "Seek Forward", tint = PlayerPalette.Ink, modifier = Modifier.size(17.dp))
+                }
+                PillIconButton(onClick = onNextEpisode, sizeDp = 32) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next Episode", tint = PlayerPalette.Ink, modifier = Modifier.size(18.dp))
+                }
+
+                // Volume mute + slider
+                PillIconButton(onClick = onToggleMute, sizeDp = 30) {
+                    Icon(
+                        imageVector = when {
+                            playerState.isMuted || playerState.volume == 0 -> Icons.AutoMirrored.Rounded.VolumeOff
+                            playerState.volume < 50 -> Icons.AutoMirrored.Rounded.VolumeMute
+                            else -> Icons.AutoMirrored.Rounded.VolumeUp
+                        },
+                        contentDescription = "Mute",
+                        tint = PlayerPalette.Ink,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Slider(
+                    value = playerState.volume.toFloat(),
+                    onValueChange = { onSetVolume(it.roundToInt()) },
+                    valueRange = 0f..settings.volumeBoostCap.coerceIn(100, 200).toFloat(),
+                    modifier = Modifier.width(88.dp).height(24.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = TsubakyColors.Primary,
+                        activeTrackColor = TsubakyColors.Primary,
+                        inactiveTrackColor = PlayerPalette.CardHigh,
+                    ),
+                )
+
+                Text(
+                    text = "${formatTimeMs(playerState.positionMs)} / ${formatTimeMs(playerState.durationMs)}",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = PlayerPalette.Muted,
+                    maxLines = 1,
+                )
+
+                Spacer(Modifier.weight(1f))
+
+                if (activeSkipStamp != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(TsubakyColors.PrimaryContainer)
+                            .border(1.dp, TsubakyColors.Primary, RoundedCornerShape(999.dp))
+                            .clickable { onSkipStamp(activeSkipStamp) }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "Skip ${activeSkipStamp.skipType.uppercase()}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TsubakyColors.AccentText,
+                        )
+                    }
+                }
+
+                // Speed menu
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(PlayerPalette.Card)
+                            .border(1.dp, PlayerPalette.Border, RoundedCornerShape(8.dp))
+                            .clickable { onSpeedMenuOpenChange(!speedMenuOpen) }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = "${String.format("%.2f", playerState.speed).trimEnd('0').trimEnd('.')}x",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PlayerPalette.Ink,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = speedMenuOpen,
+                        onDismissRequest = { onSpeedMenuOpenChange(false) },
+                    ) {
+                        SPEED_OPTIONS.forEach { spd ->
+                            DropdownMenuItem(
+                                text = { Text("${spd}x") },
+                                onClick = {
+                                    onSelectSpeed(spd)
+                                    onSpeedMenuOpenChange(false)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                PillIconButton(onClick = onToggleFullscreen, sizeDp = 32) {
+                    Icon(
+                        imageVector = Icons.Rounded.Fullscreen,
+                        contentDescription = "Fullscreen (F)",
+                        tint = PlayerPalette.Ink,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchPageEpisodeSidebar(
+    appState: DesktopAppState,
+    media: data.AnimeMedia?,
+    currentEpisodeNumber: Int,
+    modifier: Modifier = Modifier,
+    onEpisodeClick: (EpisodeItem) -> Unit,
+) {
+    val totalEps = remember(media, currentEpisodeNumber) {
+        (media?.episodes ?: maxOf(media?.streamingEpisodes?.size ?: 0, currentEpisodeNumber)).coerceAtLeast(1)
+    }
+    val seasonOffset = media?.seasonOffset ?: 0
+    val previewsByNumber = remember(media?.streamingEpisodes) {
+        media?.streamingEpisodes.orEmpty().associateBy { it.number }
+    }
+    val viewMode = appState.config.episodesViewMode.uppercase()
+    val oldestFirst = appState.config.episodesOldestFirst
+    var filterQuery by remember(media?.id) { mutableStateOf("") }
+    var rangeMenuExpanded by remember(media?.id) { mutableStateOf(false) }
+
+    val rangeSize = 100
+    val totalRanges = ((totalEps - 1) / rangeSize) + 1
+    var selectedRangeIdx by remember(media?.id, currentEpisodeNumber) {
+        mutableStateOf(((currentEpisodeNumber - 1).coerceAtLeast(0) / rangeSize).coerceIn(0, (totalRanges - 1).coerceAtLeast(0)))
+    }
+
+    val allEpisodes = remember(media?.id, totalEps, seasonOffset, previewsByNumber) {
+        (1..totalEps).map { epNum ->
+            val preview = previewsByNumber[epNum]
+            val seasonalNum = computeSeasonalEpisode(epNum, seasonOffset).takeIf { it > 0 } ?: epNum
+            EpisodeItem(
+                number = epNum,
+                seasonalNumber = seasonalNum,
+                title = preview?.title?.takeIf { it.isNotBlank() } ?: "Episode $seasonalNum",
+                thumbnailUrl = preview?.thumbnailUrl,
+                watched = (media?.progress ?: 0) >= epNum,
+                isCurrent = epNum == currentEpisodeNumber,
+            )
+        }
+    }
+
+    val episodes = remember(allEpisodes, filterQuery, selectedRangeIdx, totalRanges, oldestFirst) {
+        val trimmed = filterQuery.trim()
+        val base = if (trimmed.isNotEmpty()) {
+            allEpisodes.filter {
+                it.seasonalNumber.toString().contains(trimmed) ||
+                    it.number.toString().contains(trimmed) ||
+                    it.title.contains(trimmed, ignoreCase = true)
+            }
+        } else if (totalRanges > 1) {
+            val start = selectedRangeIdx * rangeSize + 1
+            val end = ((selectedRangeIdx + 1) * rangeSize).coerceAtMost(allEpisodes.size)
+            allEpisodes.filter { it.number in start..end }
+        } else {
+            allEpisodes
+        }
+        if (oldestFirst) base else base.reversed()
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = TsubakyColors.SurfaceContainer,
+        border = BorderStroke(1.dp, TsubakyColors.Divider),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Header + Range Dropdown + Filter Search + Persistent View Style Switcher
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Episodes ($totalEps)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TsubakyColors.OnBackground,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (totalRanges > 1) {
+                            Box {
+                                val start = selectedRangeIdx * rangeSize + 1
+                                val end = ((selectedRangeIdx + 1) * rangeSize).coerceAtMost(totalEps)
+                                Row(
+                                    modifier = Modifier
+                                        .height(26.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(TsubakyColors.SurfaceContainerLow)
+                                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(7.dp))
+                                        .clickable { rangeMenuExpanded = true }
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = "$start–$end",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TsubakyColors.OnSurface,
+                                    )
+                                    Icon(
+                                        Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "Episode range",
+                                        tint = TsubakyColors.OnSurfaceVariant,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = rangeMenuExpanded,
+                                    onDismissRequest = { rangeMenuExpanded = false },
+                                ) {
+                                    repeat(totalRanges) { idx ->
+                                        val rStart = idx * rangeSize + 1
+                                        val rEnd = ((idx + 1) * rangeSize).coerceAtMost(totalEps)
+                                        DropdownMenuItem(
+                                            text = { Text("$rStart–$rEnd") },
+                                            onClick = {
+                                                selectedRangeIdx = idx
+                                                rangeMenuExpanded = false
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(TsubakyColors.SurfaceContainerLow)
+                                .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(7.dp))
+                                .clickable { appState.setEpisodesOldestFirst(!oldestFirst) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.SwapVert,
+                                contentDescription = if (oldestFirst) "Oldest first" else "Newest first",
+                                tint = TsubakyColors.OnSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
 
-                        HorizontalDivider(color = PlayerPalette.Border)
-                        DrawerSectionLabel("Audio & Subtitle Sync")
-                        DrawerStepperRow(
-                            label = "Audio Delay",
-                            valueText = "${settings.audioDelayMs} ms",
-                            onMinus = { onUpdateSettings { it.copy(audioDelayMs = (it.audioDelayMs - 50).coerceIn(-10_000, 10_000)) } },
-                            onPlus = { onUpdateSettings { it.copy(audioDelayMs = (it.audioDelayMs + 50).coerceIn(-10_000, 10_000)) } },
+                // Compact episode filter / search box
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(TsubakyColors.SurfaceContainerLow)
+                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(7.dp))
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = TsubakyColors.OnSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (filterQuery.isEmpty()) {
+                            Text(
+                                text = "Find episode…",
+                                fontSize = 11.sp,
+                                color = TsubakyColors.OnSurfaceVariant,
+                            )
+                        }
+                        BasicTextField(
+                            value = filterQuery,
+                            onValueChange = { filterQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = TsubakyColors.OnSurface,
+                                fontSize = 11.sp,
+                            ),
+                            cursorBrush = SolidColor(TsubakyColors.Primary),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        DrawerStepperRow(
-                            label = "Subtitle Delay",
-                            valueText = "${settings.subtitleDelayMs} ms",
-                            onMinus = { onUpdateSettings { it.copy(subtitleDelayMs = (it.subtitleDelayMs - 50).coerceIn(-10_000, 10_000)) } },
-                            onPlus = { onUpdateSettings { it.copy(subtitleDelayMs = (it.subtitleDelayMs + 50).coerceIn(-10_000, 10_000)) } },
+                    }
+                    if (filterQuery.isNotEmpty()) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Clear",
+                            tint = TsubakyColors.OnSurfaceVariant,
+                            modifier = Modifier
+                                .size(13.dp)
+                                .clickable { filterQuery = "" },
                         )
-                        DrawerSliderRow(
-                            label = "Subtitle Speed",
-                            valueText = "${String.format("%.2f", settings.subtitleSpeed)}x",
-                            value = settings.subtitleSpeed,
-                            range = 0.5f..2.0f,
-                            onChange = { v -> onUpdateSettings { it.copy(subtitleSpeed = (v * 20).roundToInt() / 20f) } },
-                        )
+                    }
+                }
 
-                        HorizontalDivider(color = PlayerPalette.Border)
-                        DrawerSectionLabel("Audio & Automation")
-                        DrawerToggleRow("Audio Night Mode", settings.audioNightMode) { v ->
-                            onUpdateSettings { it.copy(audioNightMode = v) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(TsubakyColors.SurfaceContainerLow)
+                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(8.dp))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    listOf(
+                        Triple("GRID", Icons.Rounded.GridView, "Grid"),
+                        Triple("LIST", Icons.AutoMirrored.Rounded.FormatListBulleted, "List"),
+                        Triple("NUMBERS", Icons.Rounded.Apps, "Numbers"),
+                    ).forEach { (mode, icon, label) ->
+                        val selected = viewMode == mode
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (selected) TsubakyColors.PrimaryContainer else Color.Transparent)
+                                .border(
+                                    width = if (selected) 1.dp else 0.dp,
+                                    color = if (selected) TsubakyColors.Primary.copy(alpha = 0.7f) else Color.Transparent,
+                                    shape = RoundedCornerShape(6.dp),
+                                )
+                                .clickable { appState.setEpisodesViewMode(mode) }
+                                .padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                tint = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = label,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                                maxLines = 1,
+                            )
                         }
-                        DrawerToggleRow("Hardware Decode", settings.hardwareDecode) { v ->
-                            onUpdateSettings { it.copy(hardwareDecode = v) }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = TsubakyColors.Divider)
+
+            // Scrollable Episode Items matching selected viewMode
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                when (viewMode) {
+                    "NUMBERS" -> {
+                        episodes.chunked(4).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                rowItems.forEach { ep ->
+                                    val isActive = ep.number == currentEpisodeNumber
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                when {
+                                                    isActive -> TsubakyColors.PrimaryContainer
+                                                    ep.watched -> TsubakyColors.SurfaceContainerHigh.copy(alpha = 0.6f)
+                                                    else -> TsubakyColors.SurfaceContainerLow
+                                                },
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (isActive) TsubakyColors.Primary else TsubakyColors.Divider,
+                                                RoundedCornerShape(8.dp),
+                                            )
+                                            .clickable { onEpisodeClick(ep) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "${ep.seasonalNumber}",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isActive) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                                        )
+                                    }
+                                }
+                                repeat(4 - rowItems.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
                         }
-                        DrawerToggleRow("Auto-Play Next", settings.autoPlayNext) { v ->
-                            onUpdateSettings { it.copy(autoPlayNext = v) }
+                    }
+                    "GRID" -> {
+                        episodes.chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowItems.forEach { ep ->
+                                    val isActive = ep.number == currentEpisodeNumber
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isActive) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainerLow)
+                                            .border(
+                                                1.dp,
+                                                if (isActive) TsubakyColors.Primary else TsubakyColors.Divider,
+                                                RoundedCornerShape(8.dp),
+                                            )
+                                            .clickable { onEpisodeClick(ep) }
+                                            .padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = "EP ${ep.seasonalNumber}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isActive) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                                        )
+                                        Text(
+                                            text = ep.title,
+                                            fontSize = 10.sp,
+                                            color = TsubakyColors.OnSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                repeat(2 - rowItems.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
                         }
-                        DrawerToggleRow("Auto-Skip OP/ED", settings.autoSkipOpEd) { v ->
-                            onUpdateSettings { it.copy(autoSkipOpEd = v) }
-                        }
-                        DrawerToggleRow("Auto-Skip Recap", settings.autoSkipRecap) { v ->
-                            onUpdateSettings { it.copy(autoSkipRecap = v) }
-                        }
-                        DrawerToggleRow("Auto-Skip Filler", settings.autoSkipFiller) { v ->
-                            onUpdateSettings { it.copy(autoSkipFiller = v) }
-                        }
-                        DrawerToggleRow("Incognito Mode", settings.incognitoMode) { v ->
-                            onUpdateSettings { it.copy(incognitoMode = v) }
+                    }
+                    else -> {
+                        episodes.forEach { ep ->
+                            val isActive = ep.number == currentEpisodeNumber
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isActive) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainerLow)
+                                    .border(
+                                        1.dp,
+                                        if (isActive) TsubakyColors.Primary else TsubakyColors.Divider,
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .clickable { onEpisodeClick(ep) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (isActive) TsubakyColors.Primary else TsubakyColors.SurfaceContainerHigh,
+                                ) {
+                                    Text(
+                                        text = "${ep.seasonalNumber}",
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isActive) Color.White else TsubakyColors.OnSurface,
+                                    )
+                                }
+                                Text(
+                                    text = ep.title,
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isActive) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -3260,16 +5841,48 @@ private fun MissingMpvOverlay(
 @Composable
 private fun StreamErrorOverlay(
     errorText: String,
+    errorKind: ResolutionErrorKind?,
+    noExtensionsInstalled: Boolean,
+    installedExtensions: List<data.DesktopExtensionEntry>,
+    activeExtensionId: String,
     attemptedUrl: String?,
+    onRetry: () -> Unit,
+    onSwitchSource: (String) -> Unit,
     onBack: () -> Unit,
     onOpenExtensions: () -> Unit,
 ) {
+    var switchMenuExpanded by remember { mutableStateOf(false) }
+
+    val lowerErr = errorText.lowercase()
+    val (heading, subtitle) = when {
+        noExtensionsInstalled ->
+            "No Anime Extension Source Installed" to "Enable a desktop-compatible JS extension to stream episodes"
+        errorKind == ResolutionErrorKind.NO_SEARCH_RESULTS || lowerErr.contains("0 search results") ->
+            "No Search Results Found" to "The extension couldn't find this anime title"
+        errorKind == ResolutionErrorKind.NO_EPISODES || lowerErr.contains("0 episodes") ->
+            "No Episodes Found" to "The extension matched this anime but returned 0 episodes"
+        errorKind == ResolutionErrorKind.NO_STREAMS || lowerErr.contains("no playable stream") ->
+            "No Playable Streams" to "The extension returned no playable video links for this episode"
+        errorKind == ResolutionErrorKind.TIMEOUT || lowerErr.contains("timed out") || lowerErr.contains("timeout") ->
+            "Extension Timed Out" to "The source took too long to respond"
+        errorKind == ResolutionErrorKind.ANDROID_APK_UNSUPPORTED ->
+            "Android Extension Not Supported" to "Desktop requires a JS, API, or local source"
+        errorKind == ResolutionErrorKind.EXTENSION_ERROR ->
+            "Extension Error" to "The source encountered an error while resolving streams"
+        errorKind == ResolutionErrorKind.INVALID_STREAM_URL ->
+            "Invalid Stream URL" to "The source did not return a playable direct video link"
+        errorKind == ResolutionErrorKind.NO_SOURCE ->
+            "Extension Not Found" to "The selected source isn't available in loaded repositories"
+        else ->
+            "Stream Resolution Failed" to "Unable to start playback for this episode"
+    }
+
     Box(
         modifier = Modifier.fillMaxSize().background(PlayerPalette.Bg).padding(32.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.width(560.dp),
+            modifier = Modifier.width(600.dp),
             shape = RoundedCornerShape(16.dp),
             color = PlayerPalette.Chrome,
             border = BorderStroke(1.dp, PlayerPalette.Border),
@@ -3292,31 +5905,82 @@ private fun StreamErrorOverlay(
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = TsubakyColors.AccentText, modifier = Modifier.size(20.dp))
                     }
                     Column {
-                        Text("No Compatible Video Stream Source", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PlayerPalette.Ink)
-                        Text("Playback requires a resolved direct stream from an extension", style = MaterialTheme.typography.bodySmall, color = PlayerPalette.Muted)
+                        Text(heading, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PlayerPalette.Ink)
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PlayerPalette.Muted)
                     }
                 }
                 Text(errorText, style = MaterialTheme.typography.bodySmall, color = PlayerPalette.Ink, lineHeight = 19.sp)
-                if (!attemptedUrl.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = PlayerPalette.Card,
-                        border = BorderStroke(1.dp, PlayerPalette.Border),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Stream URL:", style = MaterialTheme.typography.labelSmall, color = PlayerPalette.Muted, fontWeight = FontWeight.SemiBold)
-                            Text(attemptedUrl, fontSize = 11.5.sp, color = PlayerPalette.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     OutlinedButton(onClick = onBack, border = BorderStroke(1.dp, PlayerPalette.Border), colors = ButtonDefaults.outlinedButtonColors(contentColor = PlayerPalette.Ink)) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Back")
                     }
-                    Spacer(Modifier.width(10.dp))
+                    if (installedExtensions.isNotEmpty()) {
+                        Box {
+                            OutlinedButton(
+                                onClick = { switchMenuExpanded = true },
+                                border = BorderStroke(1.dp, PlayerPalette.Border),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = PlayerPalette.Ink),
+                            ) {
+                                Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Switch Source")
+                            }
+                            DropdownMenu(
+                                expanded = switchMenuExpanded,
+                                onDismissRequest = { switchMenuExpanded = false },
+                                containerColor = TsubakyColors.SurfaceContainer,
+                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                            ) {
+                                installedExtensions.forEach { ext ->
+                                    val extKey = "${ext.category}:${ext.pkg.ifBlank { ext.name }}"
+                                    val selected = extKey == activeExtensionId || ext.pkg == activeExtensionId
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = ext.name,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                                            )
+                                        },
+                                        trailingIcon = if (selected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = TsubakyColors.AccentText,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            switchMenuExpanded = false
+                                            onSwitchSource(extKey)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (!noExtensionsInstalled) {
+                        OutlinedButton(
+                            onClick = onRetry,
+                            border = BorderStroke(1.dp, TsubakyColors.Primary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TsubakyColors.AccentText),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Retry")
+                        }
+                    }
                     Button(onClick = onOpenExtensions, colors = ButtonDefaults.buttonColors(containerColor = TsubakyColors.Primary, contentColor = Color.White)) {
                         Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))

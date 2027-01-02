@@ -92,6 +92,11 @@ object DesktopAnimeSourceRegistry {
 
 enum class ResolutionErrorKind {
     NO_SOURCE,
+    NO_SEARCH_RESULTS,
+    NO_EPISODES,
+    NO_STREAMS,
+    EXTENSION_ERROR,
+    TIMEOUT,
     ANDROID_APK_UNSUPPORTED,
     INVALID_STREAM_URL,
 }
@@ -106,14 +111,16 @@ interface ExtensionStreamResolver {
         extensionId: String,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String? = null,
     ): Result<ResolvedStream>
 
     suspend fun resolveEpisodeStreams(
         extensionId: String,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String? = null,
     ): Result<List<ResolvedStream>> =
-        resolveEpisodeStream(extensionId, animeTitle, episodeNumber).map { listOf(it) }
+        resolveEpisodeStream(extensionId, animeTitle, episodeNumber, alternateTitle).map { listOf(it) }
 }
 
 /**
@@ -130,13 +137,15 @@ open class CompositeExtensionStreamResolver(
         extensionId: String,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String?,
     ): Result<ResolvedStream> =
-        resolveEpisodeStreams(extensionId, animeTitle, episodeNumber).map { it.first() }
+        resolveEpisodeStreams(extensionId, animeTitle, episodeNumber, alternateTitle).map { it.first() }
 
     override suspend fun resolveEpisodeStreams(
         extensionId: String,
         animeTitle: String,
         episodeNumber: Int,
+        alternateTitle: String?,
     ): Result<List<ResolvedStream>> {
         val trimmed = extensionId.trim()
         if (trimmed.isEmpty()) {
@@ -166,20 +175,23 @@ open class CompositeExtensionStreamResolver(
                     ),
                     animeTitle = animeTitle,
                     episodeNumber = episodeNumber,
+                    alternateTitle = alternateTitle,
                 )
             }
             val match = builtIn.search(animeTitle).firstOrNull()
+                ?: alternateTitle?.takeIf { it.isNotBlank() && !it.equals(animeTitle, ignoreCase = true) }
+                    ?.let { builtIn.search(it).firstOrNull() }
                 ?: return Result.failure(
                     ExtensionResolutionException(
-                        message = "Source \"${builtIn.name}\" found no match for \"$animeTitle\".",
-                        kind = ResolutionErrorKind.NO_SOURCE,
+                        message = "Source \"${builtIn.name}\" returned 0 search results for \"$animeTitle\".",
+                        kind = ResolutionErrorKind.NO_SEARCH_RESULTS,
                     ),
                 )
             val ep = builtIn.fetchEpisodes(match.id).firstOrNull { it.number == episodeNumber }
                 ?: return Result.failure(
                     ExtensionResolutionException(
-                        message = "Source \"${builtIn.name}\" has no EP $episodeNumber for \"$animeTitle\".",
-                        kind = ResolutionErrorKind.NO_SOURCE,
+                        message = "Source \"${builtIn.name}\" returned 0 episodes matching EP $episodeNumber for \"$animeTitle\".",
+                        kind = ResolutionErrorKind.NO_EPISODES,
                     ),
                 )
             val streams = builtIn.fetchStreams(ep.id).filter { isDirectStreamUrl(it.url) }
@@ -188,8 +200,8 @@ open class CompositeExtensionStreamResolver(
             } else {
                 Result.failure(
                     ExtensionResolutionException(
-                        message = "Source \"${builtIn.name}\" returned no direct stream URLs for EP $episodeNumber.",
-                        kind = ResolutionErrorKind.INVALID_STREAM_URL,
+                        message = "Source \"${builtIn.name}\" returned no playable streams for EP $episodeNumber.",
+                        kind = ResolutionErrorKind.NO_STREAMS,
                     ),
                 )
             }
@@ -197,21 +209,18 @@ open class CompositeExtensionStreamResolver(
 
         // 2. Dispatch across registered ExtensionDrivers
         val entry = lookupExtension(trimmed)
-            ?: DesktopExtensionEntry(
-                name = trimmed.substringAfter(':').ifBlank { trimmed },
-                pkg = trimmed,
-                version = "",
-                lang = "",
-                repoName = "",
-                repoUrl = "",
-                category = "Anime",
-                isBuiltIn = false,
+            ?: return Result.failure(
+                ExtensionResolutionException(
+                    message = "Extension \"$trimmed\" was not found in your currently loaded repositories. " +
+                        "Check Extensions or try switching source.",
+                    kind = ResolutionErrorKind.NO_SOURCE,
+                ),
             )
 
         val driver = drivers.firstOrNull { it.canHandle(entry) }
             ?: AndroidApkFallbackDriver()
         System.err.println("[ExtensionHub] Dispatching \"${entry.name}\" (${driver.format}) -> ${driver.driverName}")
-        return driver.resolveEpisodeStreams(entry, animeTitle, episodeNumber)
+        return driver.resolveEpisodeStreams(entry, animeTitle, episodeNumber, alternateTitle)
     }
 
     companion object {

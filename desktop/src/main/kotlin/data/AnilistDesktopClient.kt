@@ -47,6 +47,11 @@ object AnilistDesktopClient {
         season
         episodes
         chapters
+        duration
+        startDate { year month day }
+        endDate { year month day }
+        countryOfOrigin
+        isAdult
         nextAiringEpisode { episode }
         status
         averageScore
@@ -434,10 +439,20 @@ object AnilistDesktopClient {
             )
         }.orEmpty().sortedBy { it.number }
 
+        val titleEnglish = titleObj?.get("english")?.strOrNull()
+        val titleRomaji = titleObj?.get("romaji")?.strOrNull()
+        val duration = obj["duration"]?.jsonPrimitive?.intOrNull
+        val startDate = formatFuzzyDate(obj["startDate"] as? JsonObject)
+        val endDate = formatFuzzyDate(obj["endDate"] as? JsonObject)
+        val countryOfOrigin = obj["countryOfOrigin"]?.strOrNull()
+        val isAdult = runCatching { obj["isAdult"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() }.getOrNull() ?: false
+
         return AnimeMedia(
             id = id,
             mediaType = type,
             title = title,
+            titleEnglish = titleEnglish,
+            titleRomaji = titleRomaji,
             subtitle = if (romaji.isNotBlank() && romaji != title) romaji else genres.take(3).joinToString(" · "),
             coverUrl = coverUrl,
             bannerUrl = bannerUrl,
@@ -445,6 +460,11 @@ object AnilistDesktopClient {
             seasonYear = obj["seasonYear"]?.jsonPrimitive?.intOrNull,
             season = obj["season"]?.strOrNull(),
             episodes = count,
+            duration = duration,
+            startDate = startDate,
+            endDate = endDate,
+            countryOfOrigin = countryOfOrigin,
+            isAdult = isAdult,
             nextAiringEpisode = nextAiringEpisode,
             status = obj["status"]?.strOrNull() ?: "FINISHED",
             averageScore = obj["averageScore"]?.jsonPrimitive?.intOrNull,
@@ -456,6 +476,23 @@ object AnilistDesktopClient {
             userScore = userScore,
             streamingEpisodes = streamingEpisodes,
         )
+    }
+
+    private fun formatFuzzyDate(obj: JsonObject?): String? {
+        if (obj == null) return null
+        val year = obj["year"]?.jsonPrimitive?.intOrNull ?: return null
+        val month = obj["month"]?.jsonPrimitive?.intOrNull
+        val day = obj["day"]?.jsonPrimitive?.intOrNull
+        val monthNames = arrayOf(
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        )
+        val monthLabel = month?.takeIf { it in 1..12 }?.let { monthNames[it - 1] }
+        return when {
+            monthLabel != null && day != null && day > 0 -> "$monthLabel $day, $year"
+            monthLabel != null -> "$monthLabel $year"
+            else -> year.toString()
+        }
     }
 
     private fun JsonElement.strOrNull(): String? {
