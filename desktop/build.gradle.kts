@@ -37,6 +37,11 @@ compose.desktop {
 
             windows {
                 iconFile.set(project.file("src/main/resources/icon.ico"))
+                menu = true
+                menuGroup = "Tsubaky Media"
+                shortcut = true
+                dirChooser = true
+                perUserInstall = true
             }
         }
     }
