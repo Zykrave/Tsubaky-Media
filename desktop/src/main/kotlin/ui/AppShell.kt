@@ -46,8 +46,19 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.TooltipPlacement
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -66,13 +77,24 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.unit.DpOffset
+import data.MediaListStatus
+import data.MediaType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -271,11 +293,29 @@ fun WindowScope.AppShell(
                 }
             }
 
-            Row(modifier = Modifier.fillMaxSize()) {
-                if (appState.currentRoute !is DesktopRoute.Login && !isFullscreenPlayer) {
-                    LeftIconRail(appState = appState)
-                    VerticalDivider(thickness = 1.dp, color = TsubakyColors.Divider)
-                }
+            val showFloatingRail = appState.currentRoute !is DesktopRoute.Login &&
+                appState.currentRoute !is DesktopRoute.Player &&
+                !isFullscreenPlayer
+            var expandedPanelTab by remember { mutableStateOf<String?>(null) }
+
+            // Close the connected panel if the user navigates to Player, Login, or hides Manga while open.
+            LaunchedEffect(appState.currentRoute, appState.config.hideManga) {
+                if (!showFloatingRail) expandedPanelTab = null
+                if (appState.config.hideManga && expandedPanelTab == "MANGA") expandedPanelTab = null
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onPreviewKeyEvent { ev ->
+                        if (expandedPanelTab != null && ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
+                            expandedPanelTab = null
+                            true
+                        } else {
+                            false
+                        }
+                    },
+            ) {
                 var swipeAccumX by remember { mutableFloatStateOf(0f) }
                 var swipeDirection by remember { mutableIntStateOf(0) } // -1 = Back (left), +1 = Forward (right)
                 var swipeTargetProgress by remember { mutableFloatStateOf(0f) }
@@ -303,8 +343,8 @@ fun WindowScope.AppShell(
 
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                        .fillMaxSize()
+                        .padding(start = if (showFloatingRail) 76.dp else 0.dp)
                         .onPointerEvent(PointerEventType.Scroll, pass = PointerEventPass.Final) { event ->
                             if (isFullscreenPlayer) return@onPointerEvent
                             val change = event.changes.firstOrNull() ?: return@onPointerEvent
@@ -382,6 +422,18 @@ fun WindowScope.AppShell(
                             )
                         }
                     }
+                }
+
+                // Floating Pill Navigation Rail + Connected Curved-Neck Panel (overlays page without resizing it)
+                if (showFloatingRail) {
+                    FloatingNavOverlay(
+                        appState = appState,
+                        expandedTab = expandedPanelTab,
+                        onToggleTab = { tabKey ->
+                            expandedPanelTab = if (expandedPanelTab == tabKey) null else tabKey
+                        },
+                        onClosePanel = { expandedPanelTab = null },
+                    )
                 }
             }
         }
@@ -738,176 +790,400 @@ private fun WindowCaptionButton(
 }
 
 @Composable
-private fun LeftIconRail(appState: DesktopAppState) {
+private fun FloatingNavOverlay(
+    appState: DesktopAppState,
+    expandedTab: String?,
+    onToggleTab: (String) -> Unit,
+    onClosePanel: () -> Unit,
+) {
     val route = appState.currentRoute
+    val hideManga = appState.config.hideManga
+    val railWidth = 52.dp
+    val neckGap = 14.dp
+    val panelWidth = 228.dp
+    val pillMargin = 12.dp
 
-    Column(
-        modifier = Modifier
-            .width(56.dp)
-            .fillMaxHeight()
-            .background(TsubakyColors.TitleBar)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Tabs: Anime, Manga, Home, Search, Extensions
-        RailNavItem(
-            icon = Icons.Rounded.LiveTv,
-            label = "Anime",
-            selected = route is DesktopRoute.AnimeList,
-            onClick = { appState.navigateTo(DesktopRoute.AnimeList()) },
+    // Center Y of each expandable icon relative to the top of the floating pill rail (paddingTop = 10.dp + 44.dp slot).
+    val targetNeckY = when (expandedTab) {
+        "MANGA" -> 76.dp
+        else -> 32.dp // "ANIME"
+    }
+    val animatedNeckY by animateDpAsState(
+        targetValue = targetNeckY,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "navNeckGlideY",
+    )
+
+    val panelOpen = expandedTab == "ANIME" || (expandedTab == "MANGA" && !hideManga)
+    val panelProgress = remember { Animatable(0f) }
+    LaunchedEffect(panelOpen) {
+        panelProgress.animateTo(
+            targetValue = if (panelOpen) 1f else 0f,
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
         )
-        if (!appState.config.hideManga) {
-            RailNavItem(
-                icon = Icons.AutoMirrored.Rounded.MenuBook,
-                label = "Manga",
-                selected = route is DesktopRoute.MangaList,
-                onClick = { appState.navigateTo(DesktopRoute.MangaList()) },
+    }
+
+    val panelColor = TsubakyColors.SurfaceContainer
+    val panelBorder = TsubakyColors.Divider
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Transparent click-outside catcher (does not dim or resize the page).
+        if (panelOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClosePanel,
+                    ),
             )
         }
-        RailNavItem(
-            icon = Icons.Rounded.Home,
-            label = "Home",
-            selected = route is DesktopRoute.Home,
-            onClick = { appState.navigateTo(DesktopRoute.Home) },
-        )
-        RailNavItem(
-            icon = Icons.Rounded.Search,
-            label = "Search",
-            selected = route is DesktopRoute.Search,
-            onClick = { appState.navigateTo(DesktopRoute.Search) },
-        )
-        RailNavItem(
-            icon = Icons.Rounded.Extension,
-            label = "Extensions",
-            selected = route is DesktopRoute.Extensions,
-            onClick = { appState.navigateTo(DesktopRoute.Extensions) },
-        )
 
-        Spacer(Modifier.weight(1f))
-
-        // Bottom utility stack: Settings button above Profile avatar (with 5200ms dev neon ring)
-        RailNavItem(
-            icon = Icons.Rounded.Settings,
-            label = "Settings",
-            selected = route is DesktopRoute.Settings,
-            onClick = { appState.navigateTo(DesktopRoute.Settings) },
-        )
-        Spacer(Modifier.height(4.dp))
-
-        val profileSelected = route is DesktopRoute.Profile
+        // Floating vertical pill rail + curved neck + connected panel
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (profileSelected) TsubakyColors.SurfaceContainer else Color.Transparent)
-                .border(
-                    width = 1.dp,
-                    color = if (profileSelected) TsubakyColors.Divider else Color.Transparent,
-                    shape = RoundedCornerShape(10.dp),
-                )
-                .clickable { appState.navigateTo(DesktopRoute.Profile) }
-                .padding(vertical = 5.dp),
-            contentAlignment = Alignment.Center,
+                .fillMaxHeight()
+                .padding(start = pillMargin, top = pillMargin, bottom = pillMargin),
         ) {
-            if (profileSelected) {
+            // Smooth curved liquid-bridge neck + connected floating panel (drawn behind the icon hits cleanly)
+            if (panelProgress.value > 0.01f) {
+                val p = panelProgress.value
+                val panelOriginY = (animatedNeckY.value / 320f).coerceIn(0.08f, 0.5f)
+                val neckY = animatedNeckY
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(2.5.dp)
-                        .height(18.dp)
-                        .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    TsubakyColors.Primary.copy(alpha = 0.65f),
-                                    TsubakyColors.Primary,
-                                    TsubakyColors.Primary.copy(alpha = 0.65f),
-                                ),
-                            ),
-                        ),
-                )
+                        .offset(x = railWidth - 2.dp, y = 0.dp)
+                        .width(neckGap + panelWidth + 4.dp)
+                        .height(300.dp)
+                        .graphicsLayer {
+                            alpha = p
+                            val s = 0.88f + 0.12f * p
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = TransformOrigin(0f, panelOriginY)
+                        },
+                ) {
+                    // Curved Bézier neck connecting the pill rail directly to the rounded panel
+                    Canvas(
+                        modifier = Modifier
+                            .width(neckGap + 8.dp)
+                            .fillMaxHeight(),
+                    ) {
+                        val cy = neckY.toPx()
+                        val half = 18.dp.toPx()
+                        val flare = 16.dp.toPx()
+                        val w = size.width
+
+                        val bridge = Path().apply {
+                            moveTo(0f, cy - half - flare)
+                            cubicTo(
+                                0f, cy - half * 0.6f,
+                                w, cy - half * 0.6f,
+                                w, cy - half - flare * 0.45f,
+                            )
+                            lineTo(w, cy + half + flare * 0.45f)
+                            cubicTo(
+                                w, cy + half * 0.6f,
+                                0f, cy + half * 0.6f,
+                                0f, cy + half + flare,
+                            )
+                            close()
+                        }
+                        drawPath(bridge, color = panelColor)
+
+                        val topEdge = Path().apply {
+                            moveTo(0f, cy - half - flare)
+                            cubicTo(
+                                0f, cy - half * 0.6f,
+                                w, cy - half * 0.6f,
+                                w, cy - half - flare * 0.45f,
+                            )
+                        }
+                        val bottomEdge = Path().apply {
+                            moveTo(0f, cy + half + flare)
+                            cubicTo(
+                                0f, cy + half * 0.6f,
+                                w, cy + half * 0.6f,
+                                w, cy + half + flare * 0.45f,
+                            )
+                        }
+                        drawPath(topEdge, color = panelBorder, style = Stroke(width = 1.dp.toPx()))
+                        drawPath(bottomEdge, color = panelBorder, style = Stroke(width = 1.dp.toPx()))
+                    }
+
+                    // Connected rounded floating panel
+                    Surface(
+                        modifier = Modifier
+                            .offset(x = neckGap + 2.dp)
+                            .width(panelWidth)
+                            .fillMaxHeight(),
+                        shape = RoundedCornerShape(24.dp),
+                        color = panelColor,
+                        border = BorderStroke(1.dp, panelBorder),
+                        shadowElevation = 16.dp,
+                    ) {
+                        val isMangaPanel = expandedTab == "MANGA"
+                        val targetType = if (isMangaPanel) MediaType.MANGA else MediaType.ANIME
+                        val listsMap = if (isMangaPanel) appState.mangaLists else appState.animeLists
+                        val activeStatus = when {
+                            isMangaPanel && route is DesktopRoute.MangaList -> route.status
+                            !isMangaPanel && route is DesktopRoute.AnimeList -> route.status
+                            else -> null
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp, vertical = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = if (isMangaPanel) "Manga" else "Anime",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = TsubakyColors.OnBackground,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                            HorizontalDivider(color = TsubakyColors.Divider, modifier = Modifier.padding(bottom = 4.dp))
+
+                            MediaListStatus.entries.forEach { status ->
+                                val count = listsMap[status]?.size ?: 0
+                                val isRowSelected = activeStatus == status
+                                val rowInteraction = remember { MutableInteractionSource() }
+                                val rowHovered by rowInteraction.collectIsHoveredAsState()
+                                val rowBg by animateColorAsState(
+                                    targetValue = when {
+                                        isRowSelected -> TsubakyColors.PrimaryContainer
+                                        rowHovered -> TsubakyColors.SurfaceContainerHigh.copy(alpha = 0.7f)
+                                        else -> Color.Transparent
+                                    },
+                                    animationSpec = tween(150),
+                                    label = "navPanelRowBg",
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(rowBg)
+                                        .border(
+                                            width = if (isRowSelected) 1.dp else 0.dp,
+                                            color = if (isRowSelected) TsubakyColors.Primary.copy(alpha = 0.6f) else Color.Transparent,
+                                            shape = RoundedCornerShape(12.dp),
+                                        )
+                                        .hoverable(rowInteraction)
+                                        .clickable(interactionSource = rowInteraction, indication = null) {
+                                            val dest = if (isMangaPanel) {
+                                                DesktopRoute.MangaList(status)
+                                            } else {
+                                                DesktopRoute.AnimeList(status)
+                                            }
+                                            appState.navigateTo(dest)
+                                            onClosePanel()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = status.labelFor(targetType),
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isRowSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isRowSelected) TsubakyColors.OnSurface else TsubakyColors.OnSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = "$count",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isRowSelected) TsubakyColors.Primary else TsubakyColors.OnSurfaceVariant.copy(alpha = 0.75f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            ProfileAvatarWithDevRing(
-                userId = appState.userProfile.id,
-                userName = appState.userProfile.name,
-                avatarUrl = appState.userProfile.avatarUrl,
-                size = 30.dp,
-            )
+
+            // Floating vertical pill rail (fully rounded ends)
+            Surface(
+                modifier = Modifier
+                    .width(railWidth)
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(999.dp),
+                color = panelColor,
+                border = BorderStroke(1.dp, panelBorder),
+                shadowElevation = 14.dp,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    // Preserved exact order: Anime, Manga (if visible), Home, Search, Extensions
+                    FloatingRailIcon(
+                        icon = Icons.Rounded.LiveTv,
+                        tooltip = "Anime",
+                        selected = route is DesktopRoute.AnimeList || expandedTab == "ANIME",
+                        onClick = { onToggleTab("ANIME") },
+                    )
+                    if (!hideManga) {
+                        FloatingRailIcon(
+                            icon = Icons.AutoMirrored.Rounded.MenuBook,
+                            tooltip = "Manga",
+                            selected = route is DesktopRoute.MangaList || expandedTab == "MANGA",
+                            onClick = { onToggleTab("MANGA") },
+                        )
+                    }
+                    FloatingRailIcon(
+                        icon = Icons.Rounded.Home,
+                        tooltip = "Home",
+                        selected = route is DesktopRoute.Home && expandedTab == null,
+                        onClick = {
+                            onClosePanel()
+                            appState.navigateTo(DesktopRoute.Home)
+                        },
+                    )
+                    FloatingRailIcon(
+                        icon = Icons.Rounded.Search,
+                        tooltip = "Search",
+                        selected = route is DesktopRoute.Search && expandedTab == null,
+                        onClick = {
+                            onClosePanel()
+                            appState.navigateTo(DesktopRoute.Search)
+                        },
+                    )
+                    FloatingRailIcon(
+                        icon = Icons.Rounded.Extension,
+                        tooltip = "Extensions",
+                        selected = route is DesktopRoute.Extensions && expandedTab == null,
+                        onClick = {
+                            onClosePanel()
+                            appState.navigateTo(DesktopRoute.Extensions)
+                        },
+                    )
+
+                    Spacer(Modifier.weight(1f))
+
+                    // Bottom utility stack: Settings + Profile avatar
+                    FloatingRailIcon(
+                        icon = Icons.Rounded.Settings,
+                        tooltip = "Settings",
+                        selected = route is DesktopRoute.Settings && expandedTab == null,
+                        onClick = {
+                            onClosePanel()
+                            appState.navigateTo(DesktopRoute.Settings)
+                        },
+                    )
+
+                    val profileSelected = route is DesktopRoute.Profile
+                    val profileInteraction = remember { MutableInteractionSource() }
+                    FloatingRailTooltip(label = "Profile") {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .desktopCardScale(profileInteraction, hoverScale = 1.05f, pressScale = DesktopMotion.PRESS_SCALE)
+                                .clip(CircleShape)
+                                .border(
+                                    width = if (profileSelected) 2.dp else 0.dp,
+                                    color = if (profileSelected) TsubakyColors.Primary else Color.Transparent,
+                                    shape = CircleShape,
+                                )
+                                .hoverable(profileInteraction)
+                                .clickable(interactionSource = profileInteraction, indication = null) {
+                                    onClosePanel()
+                                    appState.navigateTo(DesktopRoute.Profile)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ProfileAvatarWithDevRing(
+                                userId = appState.userProfile.id,
+                                userName = appState.userProfile.name,
+                                avatarUrl = appState.userProfile.avatarUrl,
+                                size = 32.dp,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RailNavItem(
-    icon: ImageVector,
+private fun FloatingRailTooltip(
     label: String,
+    content: @Composable () -> Unit,
+) {
+    TooltipArea(
+        tooltip = {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = TsubakyColors.SurfaceContainerHigh,
+                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                shadowElevation = 6.dp,
+            ) {
+                Text(
+                    text = label,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TsubakyColors.OnSurface,
+                )
+            }
+        },
+        delayMillis = 280,
+        tooltipPlacement = TooltipPlacement.ComponentRect(
+            anchor = Alignment.CenterEnd,
+            alignment = Alignment.CenterEnd,
+            offset = DpOffset(10.dp, 0.dp),
+        ),
+        content = content,
+    )
+}
+
+@Composable
+private fun FloatingRailIcon(
+    icon: ImageVector,
+    tooltip: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val isHovered by interaction.collectIsHoveredAsState()
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            selected -> TsubakyColors.Primary
+            isHovered -> TsubakyColors.SurfaceContainerHigh.copy(alpha = 0.8f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(160),
+        label = "railIconBg",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) TsubakyColors.OnPrimary else TsubakyColors.OnSurfaceVariant,
+        animationSpec = tween(160),
+        label = "railIconTint",
+    )
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .hoverable(interaction)
-            .background(
-                when {
-                    selected -> TsubakyColors.SurfaceContainer
-                    isHovered -> TsubakyColors.SurfaceContainerHigh.copy(alpha = 0.5f)
-                    else -> Color.Transparent
-                },
-            )
-            .border(
-                width = 1.dp,
-                color = if (selected) TsubakyColors.Divider else Color.Transparent,
-                shape = RoundedCornerShape(8.dp),
-            )
-            .clickable(onClick = onClick),
-    ) {
-        if (selected) {
-            // Cream Ink notch plate: slim accent brush stroke on the left edge
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(vertical = 8.dp)
-                    .width(2.5.dp)
-                    .height(18.dp)
-                    .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                TsubakyColors.Primary.copy(alpha = 0.65f),
-                                TsubakyColors.Primary,
-                                TsubakyColors.Primary.copy(alpha = 0.65f),
-                            ),
-                        ),
-                    ),
-            )
-        }
-        Column(
+    FloatingRailTooltip(label = tooltip) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .size(40.dp)
+                .desktopCardScale(interaction, hoverScale = 1.05f, pressScale = DesktopMotion.PRESS_SCALE)
+                .clip(RoundedCornerShape(14.dp))
+                .background(bgColor)
+                .hoverable(interaction)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = label,
-                fontSize = 9.5.sp,
-                maxLines = 1,
-                softWrap = false,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) TsubakyColors.OnSurface else TsubakyColors.OnSurfaceVariant,
+                contentDescription = tooltip,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp),
             )
         }
     }

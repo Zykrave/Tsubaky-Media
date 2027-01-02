@@ -17,17 +17,32 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jetbrains.skia.Image as SkiaImage
 import theme.TsubakyColors
-import java.util.concurrent.ConcurrentHashMap
+import java.util.LinkedHashMap
 import java.util.concurrent.TimeUnit
 
 object DesktopImageCache {
-    private val cache = ConcurrentHashMap<String, ImageBitmap>()
+    private const val MAX_CACHE_ENTRIES = 260
+
+    private val lock = Any()
+    private val lruCache = object : LinkedHashMap<String, ImageBitmap>(MAX_CACHE_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean {
+            return size > MAX_CACHE_ENTRIES
+        }
+    }
+    private val inFlight = HashMap<String, Deferred<ImageBitmap?>>()
+
+    // Dedicated scope so cancelling one caller's composition NEVER cancels another caller waiting on the same URL.
+    private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -35,20 +50,36 @@ object DesktopImageCache {
 
     suspend fun load(url: String?): ImageBitmap? {
         if (url.isNullOrBlank()) return null
-        cache[url]?.let { return it }
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                val req = Request.Builder().url(url).build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@runCatching null
-                    val bytes = resp.body?.bytes() ?: return@runCatching null
-                    val bitmap = SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap()
-                    if (cache.size > 160) cache.clear()
-                    cache[url] = bitmap
-                    bitmap
+
+        val deferred: Deferred<ImageBitmap?> = synchronized(lock) {
+            lruCache[url]?.let { return it }
+            inFlight[url]?.let { return@synchronized it }
+            loaderScope.async {
+                try {
+                    val req = Request.Builder().url(url).build()
+                    val decoded = client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val bytes = resp.body?.bytes() ?: return@use null
+                        SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap()
+                    }
+                    if (decoded != null) {
+                        synchronized(lock) {
+                            lruCache[url] = decoded
+                        }
+                    }
+                    decoded
+                } catch (_: Throwable) {
+                    // Never cache failures.
+                    null
+                } finally {
+                    synchronized(lock) {
+                        inFlight.remove(url)
+                    }
                 }
-            }.getOrNull()
+            }.also { inFlight[url] = it }
         }
+
+        return deferred.await()
     }
 }
 

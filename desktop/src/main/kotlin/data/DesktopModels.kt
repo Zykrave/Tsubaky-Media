@@ -188,8 +188,6 @@ data class DesktopConfig(
     val playerSettings: DesktopPlayerSettings = DesktopPlayerSettings(),
     val episodeResumePositions: Map<String, Long> = emptyMap(),
     val recentMediaTimestamps: Map<String, Long> = emptyMap(),
-    val hiddenFromHomeMediaIds: Set<Int> = emptySet(),
-    val privateListMediaIds: Set<Int> = emptySet(),
 ) {
     val hasSavedSession: Boolean
         get() = !anilistToken.isNullOrBlank() || !malAccessToken.isNullOrBlank()

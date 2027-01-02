@@ -38,6 +38,7 @@ sealed class DesktopRoute {
     data object Profile : DesktopRoute()
     data object Settings : DesktopRoute()
     data class Details(val mediaId: Int) : DesktopRoute()
+    data class Catalog(val categoryKey: String, val title: String) : DesktopRoute()
     data class Player(
         val mediaId: Int,
         val episodeNumber: Int,
@@ -94,6 +95,33 @@ class DesktopAppState(private val scope: CoroutineScope) {
 
     var mangaLists by mutableStateOf<Map<MediaListStatus, List<AnimeMedia>>>(emptyListMap())
         private set
+
+    data class HomeRowState(
+        val items: List<AnimeMedia> = emptyList(),
+        val isLoading: Boolean = false,
+        val error: String? = null,
+        val hasLoaded: Boolean = false,
+        val hasNextPage: Boolean = false,
+    )
+
+    data class CatalogPageState(
+        val items: List<AnimeMedia> = emptyList(),
+        val page: Int = 0,
+        val hasNextPage: Boolean = true,
+        val isLoading: Boolean = false,
+        val error: String? = null,
+    )
+
+    var homeRowStates by mutableStateOf<Map<data.HomeCatalogCategory, HomeRowState>>(emptyMap())
+        private set
+    private val inFlightHomeBatches = mutableSetOf<data.HomeCatalogCategory>()
+
+    var catalogStates by mutableStateOf<Map<data.HomeCatalogCategory, CatalogPageState>>(emptyMap())
+        private set
+
+    // Preserved scroll positions so returning from Details / See all / Player restores the exact spot.
+    var homeVerticalScrollPx by mutableIntStateOf(0)
+    val homeRowScrollState = mutableMapOf<String, Pair<Int, Int>>()
 
     var browseFilter by mutableStateOf(
         BrowseFilterState(
@@ -243,8 +271,99 @@ class DesktopAppState(private val scope: CoroutineScope) {
     fun findMedia(mediaId: Int): AnimeMedia? {
         return trendingAnime.firstOrNull { it.id == mediaId }
             ?: browseResults.firstOrNull { it.id == mediaId }
+            ?: homeRowStates.values.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.id == mediaId }
+            ?: catalogStates.values.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.id == mediaId }
             ?: animeLists.values.flatten().firstOrNull { it.id == mediaId }
             ?: mangaLists.values.flatten().firstOrNull { it.id == mediaId }
+    }
+
+    fun requestHomeBatch(categories: List<data.HomeCatalogCategory>) {
+        val needed = categories.filter { cat ->
+            val st = homeRowStates[cat]
+            cat !in inFlightHomeBatches && (st == null || (!st.hasLoaded && !st.isLoading && st.error == null))
+        }
+        if (needed.isEmpty()) return
+        inFlightHomeBatches.addAll(needed)
+        homeRowStates = homeRowStates + needed.associateWith { cat ->
+            (homeRowStates[cat] ?: HomeRowState()).copy(isLoading = true, error = null)
+        }
+        scope.launch {
+            try {
+                val results = data.HomeCatalogClient.fetchBatch(
+                    categories = needed,
+                    perPage = 28,
+                    token = config.anilistToken,
+                )
+                val updated = homeRowStates.toMutableMap()
+                results.forEach { (cat, res) ->
+                    res.onSuccess { page ->
+                        updated[cat] = HomeRowState(
+                            items = mergeLocalEntryState(page.items).distinctBy { it.id },
+                            isLoading = false,
+                            error = null,
+                            hasLoaded = true,
+                            hasNextPage = page.hasNextPage,
+                        )
+                    }.onFailure { err ->
+                        updated[cat] = (updated[cat] ?: HomeRowState()).copy(
+                            isLoading = false,
+                            error = err.message ?: "Failed to load ${cat.title}",
+                            hasLoaded = false,
+                        )
+                    }
+                }
+                homeRowStates = updated
+            } finally {
+                inFlightHomeBatches.removeAll(needed.toSet())
+            }
+        }
+    }
+
+    fun retryHomeRow(category: data.HomeCatalogCategory) {
+        homeRowStates = homeRowStates + (category to HomeRowState(isLoading = false, error = null, hasLoaded = false))
+        requestHomeBatch(listOf(category))
+    }
+
+    fun ensureCatalogLoaded(category: data.HomeCatalogCategory) {
+        val cur = catalogStates[category]
+        if (cur == null || (cur.items.isEmpty() && !cur.isLoading && cur.error == null)) {
+            loadNextCatalogPage(category)
+        }
+    }
+
+    fun loadNextCatalogPage(category: data.HomeCatalogCategory) {
+        val cur = catalogStates[category] ?: CatalogPageState()
+        if (cur.isLoading || !cur.hasNextPage) return
+        val nextPage = cur.page + 1
+        catalogStates = catalogStates + (category to cur.copy(isLoading = true, error = null))
+        scope.launch {
+            val res = data.HomeCatalogClient.fetchPage(
+                category = category,
+                page = nextPage,
+                perPage = 30,
+                token = config.anilistToken,
+            )
+            val latest = catalogStates[category] ?: cur
+            res.onSuccess { page ->
+                val merged = (latest.items + mergeLocalEntryState(page.items)).distinctBy { it.id }
+                catalogStates = catalogStates + (
+                    category to CatalogPageState(
+                        items = merged,
+                        page = page.page,
+                        hasNextPage = page.hasNextPage,
+                        isLoading = false,
+                        error = null,
+                    )
+                )
+            }.onFailure { err ->
+                catalogStates = catalogStates + (
+                    category to latest.copy(
+                        isLoading = false,
+                        error = err.message ?: "Failed to load page $nextPage",
+                    )
+                )
+            }
+        }
     }
 
     fun recentTimestamp(media: AnimeMedia): Long =
@@ -272,7 +391,7 @@ class DesktopAppState(private val scope: CoroutineScope) {
                 mangaLists[MediaListStatus.CURRENT].orEmpty()
         }
         return combined
-            .filterNot { it.id in config.hiddenFromHomeMediaIds }
+            .distinctBy { it.mediaType to it.id }
             .sortedByDescending { recentTimestamp(it) }
     }
 
@@ -314,8 +433,6 @@ class DesktopAppState(private val scope: CoroutineScope) {
         status: MediaListStatus,
         progress: Int,
         score: Int,
-        isPrivate: Boolean = media.id in config.privateListMediaIds,
-        hideFromHome: Boolean = media.id in config.hiddenFromHomeMediaIds,
     ) {
         val total = media.episodes
         val clampedProgress = if (total != null) {
@@ -329,12 +446,8 @@ class DesktopAppState(private val scope: CoroutineScope) {
             progress = clampedProgress,
             userScore = clampedScore,
         )
-        val nextHidden = if (hideFromHome) config.hiddenFromHomeMediaIds + media.id else config.hiddenFromHomeMediaIds - media.id
-        val nextPrivate = if (isPrivate) config.privateListMediaIds + media.id else config.privateListMediaIds - media.id
         val key = "${updated.mediaType.apiValue}:${updated.id}"
         config = config.copy(
-            hiddenFromHomeMediaIds = nextHidden,
-            privateListMediaIds = nextPrivate,
             recentMediaTimestamps = config.recentMediaTimestamps + (key to System.currentTimeMillis()),
         )
         DesktopConfigStore.save(config)
@@ -369,11 +482,6 @@ class DesktopAppState(private val scope: CoroutineScope) {
         } else {
             animeLists = animeLists.mapValues { (_, list) -> list.filterNot { it.id == media.id } }
         }
-        config = config.copy(
-            hiddenFromHomeMediaIds = config.hiddenFromHomeMediaIds - media.id,
-            privateListMediaIds = config.privateListMediaIds - media.id,
-        )
-        DesktopConfigStore.save(config)
         statusBanner = "Removed ${media.displayTitle(config.englishOnly)} from list."
     }
 

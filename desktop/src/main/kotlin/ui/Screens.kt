@@ -44,9 +44,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
@@ -88,6 +90,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -107,6 +110,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -114,6 +118,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -219,37 +224,85 @@ fun DesktopScreenHost(appState: DesktopAppState) {
                 quickEditMedia = media
             },
         ) {
-            when (val route = appState.currentRoute) {
-                is DesktopRoute.Login -> LoginScreen(appState)
-                is DesktopRoute.AnimeList -> MediaListScreen(appState, MediaType.ANIME, route.status)
-                is DesktopRoute.MangaList -> MediaListScreen(appState, MediaType.MANGA, route.status)
-                is DesktopRoute.Home -> HomeScreen(appState)
-                is DesktopRoute.Search -> SearchScreen(appState)
-                is DesktopRoute.Extensions -> ExtensionsScreen(appState)
-                is DesktopRoute.Profile -> ProfileScreen(appState)
-                is DesktopRoute.Settings -> SettingsScreen(appState)
-                is DesktopRoute.Details -> DetailsScreen(appState, mediaId = route.mediaId)
-                is DesktopRoute.Player -> {
-                    var lastFsToggleMs by remember { mutableStateOf(0L) }
-                    val isFullscreen = appState.isPlayerFullscreen
-                    PlayerScreen(
-                        appState = appState,
-                        route = route,
-                        isFullscreen = isFullscreen,
-                        onToggleFullscreen = {
-                            val now = System.currentTimeMillis()
-                            if (now - lastFsToggleMs >= 350L) {
-                                lastFsToggleMs = now
-                                appState.updatePlayerFullscreen(!appState.isPlayerFullscreen)
-                            }
-                        },
-                        onExitFullscreen = {
-                            if (appState.isPlayerFullscreen) {
-                                lastFsToggleMs = System.currentTimeMillis()
-                                appState.updatePlayerFullscreen(false)
-                            }
-                        },
-                    )
+            val currentRoute = appState.currentRoute
+            val isPlayerRoute = currentRoute is DesktopRoute.Player
+            val density = LocalDensity.current
+            var lastStackDepth by remember { mutableIntStateOf(0) }
+            val currentStackDepth = if (appState.canGoBack) 1 else 0
+            val routeAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
+            val routeOffsetY = remember { androidx.compose.animation.core.Animatable(0f) }
+            var previousRoute by remember { mutableStateOf<DesktopRoute?>(null) }
+            LaunchedEffect(currentRoute) {
+                val prev = previousRoute
+                previousRoute = currentRoute
+                if (isPlayerRoute || prev is DesktopRoute.Player) {
+                    routeAlpha.snapTo(1f)
+                    routeOffsetY.snapTo(0f)
+                } else {
+                    val isBack = prev != null && currentStackDepth < lastStackDepth
+                    val slidePx = with(density) { DesktopMotion.PAGE_SLIDE_DP.dp.toPx() }
+                    routeAlpha.snapTo(0f)
+                    routeOffsetY.snapTo(if (isBack) -slidePx else slidePx)
+                    kotlinx.coroutines.coroutineScope {
+                        launch {
+                            routeAlpha.animateTo(
+                                1f,
+                                tween(DesktopMotion.PAGE_DURATION_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                            )
+                        }
+                        launch {
+                            routeOffsetY.animateTo(
+                                0f,
+                                tween(DesktopMotion.PAGE_DURATION_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                            )
+                        }
+                    }
+                }
+                lastStackDepth = currentStackDepth
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (!isPlayerRoute) {
+                            alpha = routeAlpha.value
+                            translationY = routeOffsetY.value
+                        }
+                    },
+            ) {
+                when (val route = currentRoute) {
+                    is DesktopRoute.Login -> LoginScreen(appState)
+                    is DesktopRoute.AnimeList -> MediaListScreen(appState, MediaType.ANIME, route.status)
+                    is DesktopRoute.MangaList -> MediaListScreen(appState, MediaType.MANGA, route.status)
+                    is DesktopRoute.Home -> HomeScreen(appState)
+                    is DesktopRoute.Search -> SearchScreen(appState)
+                    is DesktopRoute.Extensions -> ExtensionsScreen(appState)
+                    is DesktopRoute.Profile -> ProfileScreen(appState)
+                    is DesktopRoute.Settings -> SettingsScreen(appState)
+                    is DesktopRoute.Details -> DetailsScreen(appState, mediaId = route.mediaId)
+                    is DesktopRoute.Catalog -> CatalogScreen(appState, route.categoryKey, route.title)
+                    is DesktopRoute.Player -> {
+                        var lastFsToggleMs by remember { mutableStateOf(0L) }
+                        val isFullscreen = appState.isPlayerFullscreen
+                        PlayerScreen(
+                            appState = appState,
+                            route = route,
+                            isFullscreen = isFullscreen,
+                            onToggleFullscreen = {
+                                val now = System.currentTimeMillis()
+                                if (now - lastFsToggleMs >= 350L) {
+                                    lastFsToggleMs = now
+                                    appState.updatePlayerFullscreen(!appState.isPlayerFullscreen)
+                                }
+                            },
+                            onExitFullscreen = {
+                                if (appState.isPlayerFullscreen) {
+                                    lastFsToggleMs = System.currentTimeMillis()
+                                    appState.updatePlayerFullscreen(false)
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -285,12 +338,17 @@ private fun QuickEditMediaPopup(
         "DROPPED" to ("Dropped" to MediaListStatus.DROPPED),
     )
 
-    var selectedKey by remember(media.id) {
-        mutableStateOf(media.listStatus?.apiValue ?: MediaListStatus.CURRENT.apiValue)
+    val resolvedMedia = remember(media.id, appState.animeLists, appState.mangaLists) {
+        val pool = if (isManga) appState.mangaLists else appState.animeLists
+        pool.values.flatten().firstOrNull { it.id == media.id } ?: media
     }
-    var progressValue by remember(media.id) { mutableIntStateOf(media.progress) }
-    var progressText by remember(media.id) { mutableStateOf(media.progress.toString()) }
-    var scoreText by remember(media.id) { mutableStateOf(if (media.userScore > 0) media.userScore.toString() else "") }
+
+    var selectedKey by remember(media.id) {
+        mutableStateOf<String?>(resolvedMedia.listStatus?.apiValue)
+    }
+    var progressValue by remember(media.id) { mutableIntStateOf(resolvedMedia.progress) }
+    var progressText by remember(media.id) { mutableStateOf(resolvedMedia.progress.toString()) }
+    var scoreText by remember(media.id) { mutableStateOf(if (resolvedMedia.userScore > 0) resolvedMedia.userScore.toString() else "") }
 
     val positionProvider = remember(anchorOffset) {
         object : PopupPositionProvider {
@@ -323,7 +381,7 @@ private fun QuickEditMediaPopup(
         ),
     ) {
         Surface(
-            modifier = Modifier.width(296.dp),
+            modifier = Modifier.width(296.dp).desktopPopIn(),
             shape = RoundedCornerShape(12.dp),
             color = TsubakyColors.SurfaceContainer,
             border = BorderStroke(1.dp, TsubakyColors.Divider),
@@ -360,8 +418,13 @@ private fun QuickEditMediaPopup(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val metaText = listOfNotNull(
+                            resolvedMedia.format,
+                            resolvedMedia.seasonYear?.toString(),
+                            if (resolvedMedia.listStatus == null && selectedKey == null) "Not in list" else null,
+                        ).joinToString(" · ")
                         Text(
-                            text = listOfNotNull(media.format, media.seasonYear?.toString()).joinToString(" · "),
+                            text = metaText,
                             fontSize = 10.5.sp,
                             color = TsubakyColors.OnSurfaceVariant,
                             maxLines = 1,
@@ -512,33 +575,35 @@ private fun QuickEditMediaPopup(
                 ) {
                     IconButton(
                         onClick = {
-                            appState.deleteMediaFromList(media)
+                            appState.deleteMediaFromList(resolvedMedia)
                             onDismiss()
                         },
+                        enabled = resolvedMedia.listStatus != null,
                         modifier = Modifier
                             .size(30.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF3A1E20)),
+                            .background(if (resolvedMedia.listStatus != null) Color(0xFF3A1E20) else TsubakyColors.SurfaceContainerLow),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "Delete from list",
-                            tint = Color(0xFFFF7A7A),
+                            tint = if (resolvedMedia.listStatus != null) Color(0xFFFF7A7A) else TsubakyColors.OnSurfaceVariant.copy(alpha = 0.45f),
                             modifier = Modifier.size(15.dp),
                         )
                     }
                     Button(
                         onClick = {
                             val resolvedStatus = statusChoices.firstOrNull { it.first == selectedKey }?.second?.second
-                                ?: MediaListStatus.CURRENT
+                                ?: return@Button
                             appState.saveQuickEdit(
-                                media = media,
+                                media = resolvedMedia,
                                 status = resolvedStatus,
                                 progress = progressValue,
                                 score = scoreText.toIntOrNull() ?: 0,
                             )
                             onDismiss()
                         },
+                        enabled = selectedKey != null,
                         modifier = Modifier.height(30.dp),
                         shape = RoundedCornerShape(999.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
@@ -1081,10 +1146,45 @@ fun HomeScreen(appState: DesktopAppState) {
         }
     }
 
+    val homeScrollState = rememberScrollState(initial = appState.homeVerticalScrollPx)
+    val homeScrollScope = rememberCoroutineScope()
+    DisposableEffect(homeScrollState) {
+        onDispose {
+            appState.homeVerticalScrollPx = homeScrollState.value
+        }
+    }
+    val batch1 = remember {
+        listOf(
+            data.HomeCatalogCategory.POPULAR_THIS_SEASON,
+            data.HomeCatalogCategory.TOP_RATED,
+            data.HomeCatalogCategory.MOVIES,
+        )
+    }
+    val batch2 = remember {
+        listOf(
+            data.HomeCatalogCategory.ACTION,
+            data.HomeCatalogCategory.ROMANCE,
+            data.HomeCatalogCategory.FANTASY,
+        )
+    }
+    LaunchedEffect(homeScrollState.value) {
+        appState.homeVerticalScrollPx = homeScrollState.value
+        if (homeScrollState.value >= 120) {
+            appState.requestHomeBatch(batch1)
+        }
+        if (homeScrollState.value >= 640) {
+            appState.requestHomeBatch(batch2)
+        }
+    }
+    LaunchedEffect(Unit) {
+        appState.requestHomeBatch(batch1)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .smoothWheelVerticalScroll(homeScrollState, homeScrollScope)
+            .verticalScroll(homeScrollState),
     ) {
         // 1) Top Auto-Advancing Hero Carousel
         if (heroItems.isNotEmpty()) {
@@ -1449,6 +1549,25 @@ fun HomeScreen(appState: DesktopAppState) {
                         )
                     }
                 }
+
+                // Expanded Lazy Catalog Rows (6 unique categories in 2 small batches of 3)
+                (batch1 + batch2).forEach { category ->
+                    val rowState = appState.homeRowStates[category]
+                    HomeCatalogCarouselSection(
+                        category = category,
+                        state = rowState,
+                        appState = appState,
+                        onSeeAll = {
+                            appState.homeVerticalScrollPx = homeScrollState.value
+                            appState.navigateTo(DesktopRoute.Catalog(category.key, category.title))
+                        },
+                        onRetry = { appState.retryHomeRow(category) },
+                        onItemClick = { media ->
+                            appState.homeVerticalScrollPx = homeScrollState.value
+                            appState.navigateTo(DesktopRoute.Details(media.id))
+                        },
+                    )
+                }
             }
 
             Spacer(Modifier.width(10.dp))
@@ -1500,6 +1619,307 @@ fun HomeScreen(appState: DesktopAppState) {
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeCatalogCarouselSection(
+    category: data.HomeCatalogCategory,
+    state: DesktopAppState.HomeRowState?,
+    appState: DesktopAppState,
+    onSeeAll: () -> Unit,
+    onRetry: () -> Unit,
+    onItemClick: (AnimeMedia) -> Unit,
+) {
+    val saved = appState.homeRowScrollState[category.key]
+    val rowListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = saved?.first ?: 0,
+        initialFirstVisibleItemScrollOffset = saved?.second ?: 0,
+    )
+    val rowScope = rememberCoroutineScope()
+    DisposableEffect(category.key, rowListState) {
+        onDispose {
+            appState.homeRowScrollState[category.key] =
+                rowListState.firstVisibleItemIndex to rowListState.firstVisibleItemScrollOffset
+        }
+    }
+
+    HomeSectionBlock(
+        title = category.title,
+        actionLabel = "See all →",
+        onAction = onSeeAll,
+    ) {
+        when {
+            state == null || (state.isLoading && state.items.isEmpty()) -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    repeat(6) {
+                        Box(
+                            modifier = Modifier
+                                .width(148.dp)
+                                .aspectRatio(0.70f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(TsubakyColors.SurfaceContainerHigh.copy(alpha = 0.55f))
+                                .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp)),
+                        )
+                    }
+                }
+            }
+            state.error != null && state.items.isEmpty() -> {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = TsubakyColors.SurfaceContainer,
+                    border = BorderStroke(1.dp, TsubakyColors.Divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = state.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TsubakyColors.OnSurfaceVariant,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp),
+                        )
+                        Button(
+                            onClick = onRetry,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp),
+                        ) {
+                            Text("Retry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+            state.items.isEmpty() -> {
+                Text(
+                    text = "No titles available right now.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TsubakyColors.OnSurfaceVariant,
+                )
+            }
+            else -> {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    // Intentionally NO horizontal mouse-wheel trap so vertical page scrolling stays natural.
+                    LazyRow(
+                        state = rowListState,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(end = 44.dp),
+                    ) {
+                        items(
+                            items = state.items.distinctBy { it.id },
+                            key = { media -> "cat_${category.key}_${media.id}" },
+                        ) { media ->
+                            Box(modifier = Modifier.width(148.dp)) {
+                                SearchFramelessPosterTile(
+                                    media = media,
+                                    onClick = { onItemClick(media) },
+                                )
+                            }
+                        }
+                    }
+
+                    if (rowListState.canScrollBackward) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 4.dp, bottom = 28.dp)
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0E0D14).copy(alpha = 0.88f))
+                                .border(1.dp, TsubakyColors.Divider, CircleShape)
+                                .clickable {
+                                    rowScope.launch {
+                                        rowListState.animateScrollBy(-480f, tween(240))
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronLeft,
+                                contentDescription = "Scroll left",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    if (rowListState.canScrollForward) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 4.dp, bottom = 28.dp)
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0E0D14).copy(alpha = 0.88f))
+                                .border(1.dp, TsubakyColors.Divider, CircleShape)
+                                .clickable {
+                                    rowScope.launch {
+                                        rowListState.animateScrollBy(480f, tween(240))
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Scroll right",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogScreen(
+    appState: DesktopAppState,
+    categoryKey: String,
+    title: String,
+) {
+    val category = remember(categoryKey) {
+        data.HomeCatalogCategory.fromKey(categoryKey) ?: data.HomeCatalogCategory.TOP_RATED
+    }
+    val state = appState.catalogStates[category] ?: DesktopAppState.CatalogPageState()
+    val gridState = rememberLazyGridState()
+    val scrollScope = rememberCoroutineScope()
+
+    LaunchedEffect(category) {
+        appState.ensureCatalogLoaded(category)
+    }
+
+    LaunchedEffect(gridState, state.items.size, state.hasNextPage, state.isLoading) {
+        snapshotFlow {
+            val layoutInfo = gridState.layoutInfo
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible to layoutInfo.totalItemsCount
+        }.collect { (lastVisible, total) ->
+            if (total > 0 && lastVisible >= total - 8 && state.hasNextPage && !state.isLoading && state.error == null) {
+                appState.loadNextCatalogPage(category)
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(TsubakyColors.SurfaceContainer)
+                    .border(1.dp, TsubakyColors.Divider, CircleShape)
+                    .clickable { appState.goBack() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = "Back to Home",
+                    tint = TsubakyColors.OnSurface,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = TsubakyColors.OnBackground,
+            )
+            if (state.items.isNotEmpty()) {
+                Text(
+                    text = "(${state.items.size}${if (state.hasNextPage) "+" else ""})",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TsubakyColors.OnSurfaceVariant,
+                )
+            }
+        }
+
+        if (state.items.isEmpty() && state.isLoading) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 152.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(18) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.70f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(TsubakyColors.SurfaceContainerHigh.copy(alpha = 0.55f))
+                            .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp)),
+                    )
+                }
+            }
+        } else if (state.items.isEmpty() && state.error != null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(state.error, color = TsubakyColors.OnSurfaceVariant)
+                    Button(onClick = { appState.loadNextCatalogPage(category) }, shape = RoundedCornerShape(10.dp)) {
+                        Text("Retry", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Adaptive(minSize = 152.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .smoothWheelGridScroll(gridState, scrollScope),
+            ) {
+                items(
+                    items = state.items.distinctBy { it.id },
+                    key = { media -> "seeall_${category.key}_${media.id}" },
+                ) { media ->
+                    SearchFramelessPosterTile(
+                        media = media,
+                        onClick = { appState.navigateTo(DesktopRoute.Details(media.id)) },
+                    )
+                }
+                if (state.isLoading || state.error != null) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (state.isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.dp,
+                                    color = TsubakyColors.Primary,
+                                )
+                            } else if (state.error != null) {
+                                Button(
+                                    onClick = { appState.loadNextCatalogPage(category) },
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Text("Retry loading more", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1604,7 +2024,7 @@ private fun HomeContinueWatchingCarousel(
             },
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(items, key = { "${it.mediaType.apiValue}-${it.id}" }) { media ->
+        items(items.distinctBy { it.mediaType to it.id }, key = { "${it.mediaType.apiValue}-${it.id}" }) { media ->
             val onQuickEdit = LocalQuickEditMedia.current
             val playZoneInteraction = remember { MutableInteractionSource() }
             val playZoneHovered by playZoneInteraction.collectIsHoveredAsState()
@@ -2535,9 +2955,10 @@ private fun SearchFramelessPosterTile(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .desktopCardScale(interaction)
             .hoverable(interaction)
             .onRightClick { onQuickEdit(media) }
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
@@ -2965,9 +3386,10 @@ private fun MediaListFramelessPosterTile(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .desktopCardScale(interaction)
             .hoverable(interaction)
             .onRightClick { onQuickEdit(media) }
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(

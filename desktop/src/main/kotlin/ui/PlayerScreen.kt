@@ -1,5 +1,7 @@
 package ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -29,6 +31,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +49,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
@@ -53,6 +60,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -60,9 +68,11 @@ import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -179,15 +189,18 @@ import javax.swing.SwingUtilities
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Dedicated Cream Ink dark palette for the floating video player chrome
+// Scoped dark purple palette for the Player Screen only (does not affect other screens)
 private object PlayerPalette {
-    val Bg = Color(0xFF0E0D0B)
-    val Chrome = Color(0xFF171512)
-    val Card = Color(0xFF26221D)
-    val CardHigh = Color(0xFF302B25)
-    val Ink = Color(0xFFF2EBDD)
-    val Muted = Color(0xFFBEB5A7)
-    val Border = Color(0xFF3F3930)
+    val Bg = Color(0xFF05040A)
+    val Chrome = Color(0xFF0E0D14)
+    val Card = Color(0xFF0E0D14)
+    val CardHigh = Color(0xFF171520)
+    val Accent = Color(0xFF8EA6F8)
+    val OnAccent = Color(0xFF0C1020)
+    val SelectedBg = Color(0xFF26305A)
+    val Ink = Color(0xFFFFFFFF)
+    val Muted = Color(0xFFB8B5C3)
+    val Border = Color(0xFF22202C)
 }
 
 private const val WINDOW_DRAG_THRESHOLD_PX = 5
@@ -215,7 +228,9 @@ private const val TIME_H_PX = 38
 private const val SKIP_QUICK_W_PX = 76
 private const val SKIP_PILL_W_PX = 108
 private const val SKIP_PILL_H_PX = 38
-private const val CONTROL_BAR_HEIGHT_PX = 56
+private const val CONTROL_BAR_HEIGHT_PX = 114
+private const val HOVER_PREVIEW_H_PX = 28
+private const val SUB_DIALOG_BOTTOM_OFFSET_PX = 78
 
 /**
  * Single unified native Swing [JWindow] YouTube-style control bar anchored flush to the
@@ -247,27 +262,30 @@ private class PlayerOverlayController {
         val onToggleFullscreen: () -> Unit,
         val onHoverChanged: (Boolean) -> Unit,
         val onUserActivity: () -> Unit,
+        val onVideoClick: (isDoubleClick: Boolean) -> Unit,
     )
 
     private var canvas: Canvas? = null
     private var owner: Window? = null
     private var barWindow: JWindow? = null
+    private var skipWindow: JWindow? = null
     private var gearPopupWindow: JWindow? = null
     private var callbacks: BarCallbacks? = null
 
     // Cached fonts, colors, and RenderingHints (avoid per-frame allocations)
-    private val bgColor = java.awt.Color(0x12, 0x12, 0x16)
-    private val popupBgColor = java.awt.Color(0x1E, 0x1E, 0x22)
-    private val borderColor = java.awt.Color(0x2D, 0x2A, 0x33)
-    private val buttonHoverColor = java.awt.Color(0x28, 0x26, 0x30)
-    private val popupHoverColor = java.awt.Color(0x30, 0x30, 0x38)
-    private val accentColor = java.awt.Color(0x2B, 0x47, 0xE8)
-    private val accentHoverColor = java.awt.Color(0x3D, 0x5A, 0xFA)
-    private val inkColor = java.awt.Color(0xF2, 0xEB, 0xDD)
-    private val mutedColor = java.awt.Color(0xB8, 0xB0, 0xA2)
-    private val trackBgColor = java.awt.Color(0x2E, 0x2C, 0x35)
-    private val bufColor = java.awt.Color(255, 255, 255, 92)
-    private val skipMarkerColor = java.awt.Color(0x7B, 0x91, 0xFF, 165)
+    private val bgColor = java.awt.Color(0x0E, 0x0D, 0x14)
+    private val popupBgColor = java.awt.Color(0x14, 0x12, 0x1C)
+    private val borderColor = java.awt.Color(0x22, 0x20, 0x2C)
+    private val buttonHoverColor = java.awt.Color(0x23, 0x20, 0x30)
+    private val popupHoverColor = java.awt.Color(0x26, 0x30, 0x5A)
+    private val accentColor = java.awt.Color(0x8E, 0xA6, 0xF8)
+    private val accentHoverColor = java.awt.Color(0xA6, 0xBA, 0xFA)
+    private val onAccentColor = java.awt.Color(0x0C, 0x10, 0x20)
+    private val inkColor = java.awt.Color(0xFF, 0xFF, 0xFF)
+    private val mutedColor = java.awt.Color(0xB8, 0xB5, 0xC3)
+    private val trackBgColor = java.awt.Color(0x2A, 0x27, 0x36)
+    private val bufColor = java.awt.Color(255, 255, 255, 84)
+    private val skipMarkerColor = java.awt.Color(0x8E, 0xA6, 0xF8, 180)
 
     private val boldFont11 = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 11)
     private val boldFont12 = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 12)
@@ -302,6 +320,7 @@ private class PlayerOverlayController {
     private var availableStreams: List<ResolvedStream> = emptyList()
     private var skipStamps: List<AniSkipStamp> = emptyList()
     private var activeSkipStamp: AniSkipStamp? = null
+    private var episodeTitleText: String = ""
 
     private var lastRenderedPosSec: Long = -1L
     private var lastRenderedDurSec: Long = -1L
@@ -327,6 +346,7 @@ private class PlayerOverlayController {
     private var muteBtn: javax.swing.JButton? = null
     private var volumeLabel: javax.swing.JLabel? = null
     private var timeLabel: javax.swing.JLabel? = null
+    private var episodeLabel: javax.swing.JLabel? = null
     private var hold2xLabel: javax.swing.JLabel? = null
     private var subNoticeLabel: javax.swing.JLabel? = null
     private var subNoticeTimer: javax.swing.Timer? = null
@@ -337,14 +357,21 @@ private class PlayerOverlayController {
     private var resizeBtn: javax.swing.JButton? = null
     private var fullscreenBtn: javax.swing.JButton? = null
     private var lastRenderedHasSubs: Boolean = false
+    private var lastRenderedEpisodeTitle: String = ""
 
     private var draggingSeek: Boolean = false
     private var hoverSeek: Boolean = false
+    private var hoverSeekX: Int = -1
+    private var hoverSeekFrac: Float = -1f
     private var updatingSeekSlider: Boolean = false
     private var draggingVolume: Boolean = false
     private var volumeExpanded: Boolean = false
     private var gearMenuOpen: Boolean = false
     private var gearSpeedSubpanel: Boolean = false
+    private var fadeAlpha: Float = 0f
+    private var fadeTarget: Float = 0f
+    private var fadeTimer: javax.swing.Timer? = null
+    private var barContentRef: javax.swing.JPanel? = null
 
     private var overlayEnabled: Boolean = false
     private var showChrome: Boolean = true
@@ -409,17 +436,18 @@ private class PlayerOverlayController {
         if (w == null) return false
         val own = owner ?: return false
         val bw = barWindow
+        val sw = skipWindow
         val gw = gearPopupWindow
         var cur: Window? = w
         while (cur != null) {
-            if (cur === own || cur === bw || cur === gw) return true
+            if (cur === own || cur === bw || cur === sw || cur === gw) return true
             cur = cur.owner
         }
         return false
     }
 
-    private fun canShowOverlay(): Boolean {
-        if (disposed || !overlayEnabled || (!showChrome && !isHolding2x && !gearMenuOpen)) return false
+    private fun isAppWindowReady(): Boolean {
+        if (disposed || !overlayEnabled) return false
         val c = canvas ?: return false
         val own = owner ?: return false
         if (!c.isDisplayable || !c.isShowing || c.width <= 0 || c.height <= 0) return false
@@ -438,11 +466,80 @@ private class PlayerOverlayController {
         return true
     }
 
+    private fun canShowOverlay(): Boolean {
+        if (!isAppWindowReady()) return false
+        return showChrome || isHolding2x || gearMenuOpen || draggingSeek || draggingVolume
+    }
+
+    private fun canShowSkipOverlay(): Boolean {
+        if (!isAppWindowReady()) return false
+        return activeSkipStamp != null
+    }
+
+    private fun stopFadeTimer() {
+        fadeTimer?.stop()
+        fadeTimer = null
+    }
+
+    private fun animateFade(show: Boolean) {
+        val bw = barWindow ?: return
+        val target = if (show) 1f else 0f
+        if (show) {
+            if (bw.isVisible && fadeTarget == 1f && (fadeTimer != null || fadeAlpha >= 1f)) return
+        } else {
+            if (!bw.isVisible) {
+                fadeAlpha = 0f
+                fadeTarget = 0f
+                return
+            }
+            if (fadeTarget == 0f && (fadeTimer != null || fadeAlpha <= 0f)) return
+        }
+        fadeTarget = target
+        stopFadeTimer()
+        if (show && !bw.isVisible) {
+            fadeAlpha = 0.05f
+            bw.isAlwaysOnTop = true
+            bw.isVisible = true
+            bw.toFront()
+            barContentRef?.repaint()
+        }
+        val stepMs = 16
+        val durationMs = if (show) 140f else 220f
+        val delta = stepMs / durationMs
+        val timer = javax.swing.Timer(stepMs) {
+            val next = if (show) {
+                (fadeAlpha + delta).coerceAtMost(1f)
+            } else {
+                (fadeAlpha - delta).coerceAtLeast(0f)
+            }
+            fadeAlpha = next
+            barContentRef?.repaint()
+            if ((show && next >= 1f) || (!show && next <= 0f)) {
+                stopFadeTimer()
+                if (!show && !canShowOverlay()) {
+                    bw.isAlwaysOnTop = false
+                    if (bw.isVisible) bw.isVisible = false
+                }
+            }
+        }
+        fadeTimer = timer
+        timer.start()
+    }
+
     private fun hideAll() {
         focusGraceTimer?.stop()
         focusGraceUntilMs = 0L
+        stopFadeTimer()
+        fadeAlpha = 0f
+        fadeTarget = 0f
         closeGearMenu()
         barWindow?.let { w ->
+            w.isAlwaysOnTop = false
+            if (w.isVisible) {
+                w.isVisible = false
+            }
+        }
+        skipWindow?.let { w ->
             w.isAlwaysOnTop = false
             if (w.isVisible) {
                 w.isVisible = false
@@ -523,6 +620,7 @@ private class PlayerOverlayController {
         availableStreams: List<ResolvedStream>,
         skipStamps: List<AniSkipStamp>,
         activeSkipStamp: AniSkipStamp?,
+        episodeTitle: String = "",
     ) {
         this.positionMs = positionMs
         this.durationMs = durationMs
@@ -547,6 +645,7 @@ private class PlayerOverlayController {
         this.availableStreams = availableStreams
         this.skipStamps = skipStamps
         this.activeSkipStamp = activeSkipStamp
+        this.episodeTitleText = episodeTitle
 
         val runOnEdt = {
             if (!disposed && barWindow != null) {
@@ -581,13 +680,27 @@ private class PlayerOverlayController {
             lastRenderedDurSec = durSec
             timeLabel?.text = "${formatTimeMs(positionMs)} / ${formatTimeMs(durationMs)}"
         }
+        if (lastRenderedEpisodeTitle != episodeTitleText) {
+            lastRenderedEpisodeTitle = episodeTitleText
+            episodeLabel?.text = episodeTitleText
+            episodeLabel?.toolTipText = episodeTitleText.takeIf { it.isNotBlank() }
+        }
         if (lastRenderedStampId != stampId) {
             lastRenderedStampId = stampId
             skipStampBtn?.let { btn ->
                 val st = activeSkipStamp
-                btn.isVisible = st != null
-                if (st != null) btn.text = st.label
+                if (st != null) {
+                    val label = when {
+                        st.skipType.contains("op", ignoreCase = true) -> "Skip Intro"
+                        st.skipType.contains("ed", ignoreCase = true) -> "Skip Outro"
+                        st.skipType.contains("recap", ignoreCase = true) -> "Skip Recap"
+                        else -> st.label
+                    }
+                    btn.text = label
+                    btn.toolTipText = label
+                }
             }
+            scheduleSync()
         }
         if (lastRenderedHold2x != isHolding2x) {
             lastRenderedHold2x = isHolding2x
@@ -674,12 +787,13 @@ private class PlayerOverlayController {
     private fun makeFlatButton(
         text: String? = null,
         icon: javax.swing.Icon? = null,
-        prefW: Int = 0,
-        prefH: Int = 30,
-        bg: java.awt.Color = bgColor,
-        hoverBg: java.awt.Color = buttonHoverColor,
-        fg: java.awt.Color = inkColor,
+        prefW: Int = 40,
+        prefH: Int = 40,
+        bg: java.awt.Color = java.awt.Color(0, 0, 0, 0),
+        hoverBg: java.awt.Color = java.awt.Color(255, 255, 255, 38),
+        fg: java.awt.Color = java.awt.Color.WHITE,
         useBold12: Boolean = false,
+        circularHover: Boolean = true,
         tooltip: String? = null,
         onClick: () -> Unit,
     ): javax.swing.JButton {
@@ -694,14 +808,15 @@ private class PlayerOverlayController {
                 isFocusable = false
                 foreground = fg
                 font = if (useBold12) boldFont12 else boldFont11
+                toolTipText = tooltip
                 cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
-                margin = java.awt.Insets(0, 4, 0, 4)
+                margin = java.awt.Insets(0, 2, 0, 2)
                 if (prefW > 0) {
                     preferredSize = java.awt.Dimension(prefW, prefH)
                     minimumSize = java.awt.Dimension(prefW, prefH)
                     maximumSize = java.awt.Dimension(prefW, prefH)
                 } else {
-                    preferredSize = java.awt.Dimension(preferredSize.width.coerceAtLeast(30), prefH)
+                    preferredSize = java.awt.Dimension(preferredSize.width.coerceAtLeast(40), prefH)
                 }
                 addMouseListener(
                     object : MouseAdapter() {
@@ -721,8 +836,18 @@ private class PlayerOverlayController {
             override fun paintComponent(g: java.awt.Graphics) {
                 val g2 = g.create() as java.awt.Graphics2D
                 g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
-                g2.color = if (hovered) hoverBg else bg
-                g2.fillRoundRect(1, 1, width - 2, height - 2, 8, 8)
+                if (hovered && hoverBg.alpha > 0) {
+                    g2.color = hoverBg
+                    if (circularHover) {
+                        val d = minOf(width, height) - 4
+                        g2.fillOval((width - d) / 2, (height - d) / 2, d, d)
+                    } else {
+                        g2.fillRoundRect(2, 4, width - 4, height - 8, 10, 10)
+                    }
+                } else if (bg.alpha > 0) {
+                    g2.color = bg
+                    g2.fillRoundRect(1, 1, width - 2, height - 2, 8, 8)
+                }
                 g2.dispose()
                 super.paintComponent(g)
             }
@@ -736,17 +861,17 @@ private class PlayerOverlayController {
     }
 
     private fun makePlayPauseIcon(playing: Boolean): javax.swing.Icon = object : javax.swing.Icon {
-        override fun getIconWidth() = 14
-        override fun getIconHeight() = 14
+        override fun getIconWidth() = 18
+        override fun getIconHeight() = 18
         override fun paintIcon(c: java.awt.Component?, g: java.awt.Graphics, x: Int, y: Int) {
             val g2 = g.create() as java.awt.Graphics2D
             g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
             g2.color = java.awt.Color.WHITE
             if (playing) {
-                g2.fillRoundRect(x + 2, y + 1, 4, 12, 2, 2)
-                g2.fillRoundRect(x + 8, y + 1, 4, 12, 2, 2)
+                g2.fillRoundRect(x + 3, y + 2, 4, 14, 2, 2)
+                g2.fillRoundRect(x + 11, y + 2, 4, 14, 2, 2)
             } else {
-                g2.fillPolygon(intArrayOf(x + 3, x + 3, x + 13), intArrayOf(y + 1, y + 13, y + 7), 3)
+                g2.fillPolygon(intArrayOf(x + 4, x + 4, x + 16), intArrayOf(y + 2, y + 16, y + 9), 3)
             }
             g2.dispose()
         }
@@ -1043,24 +1168,136 @@ private class PlayerOverlayController {
         gw.pack()
     }
 
-    private fun createControlBarWindow(winOwner: Window): JWindow {
-        val root = object : JPanel(BorderLayout()) {
+    private fun installEmptyAreaClickForwarding(comp: java.awt.Component) {
+        comp.addMouseListener(
+            object : MouseAdapter() {
+                override fun mouseReleased(e: MouseEvent) {
+                    if (!SwingUtilities.isLeftMouseButton(e)) return
+                    if (e.source !== comp) return
+                    callbacks?.onVideoClick?.invoke(e.clickCount >= 2)
+                }
+            },
+        )
+    }
+
+    private fun createSkipPillWindow(winOwner: Window): JWindow {
+        val btn = object : javax.swing.JButton("Skip Intro") {
+            private var hovered = false
+            init {
+                isOpaque = false
+                isContentAreaFilled = false
+                isBorderPainted = false
+                isFocusPainted = false
+                isFocusable = false
+                foreground = java.awt.Color.WHITE
+                font = boldFont12
+                cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+                preferredSize = java.awt.Dimension(116, 36)
+                addMouseListener(object : MouseAdapter() {
+                    override fun mouseEntered(e: MouseEvent?) { hovered = true; repaint() }
+                    override fun mouseExited(e: MouseEvent?) { hovered = false; repaint() }
+                })
+                addActionListener {
+                    activeSkipStamp?.let { callbacks?.onSkipStamp?.invoke(it) }
+                }
+            }
             override fun paintComponent(g: java.awt.Graphics) {
                 val g2 = g.create() as java.awt.Graphics2D
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                val fill = if (hovered) java.awt.Color(0x26, 0x30, 0x5A, 238) else java.awt.Color(0x14, 0x12, 0x1C, 224)
+                g2.color = fill
+                g2.fillRoundRect(1, 1, width - 2, height - 2, 18, 18)
+                g2.color = accentColor
+                g2.stroke = stroke16
+                g2.drawRoundRect(1, 1, width - 2, height - 2, 18, 18)
+                g2.dispose()
+                super.paintComponent(g)
+            }
+        }
+        skipStampBtn = btn
+        val wrap = JPanel(BorderLayout()).apply {
+            isOpaque = false
+            background = java.awt.Color(0, 0, 0, 0)
+            add(btn, BorderLayout.CENTER)
+        }
+        return JWindow(winOwner).apply {
+            focusableWindowState = false
+            isAlwaysOnTop = true
+            background = java.awt.Color(0, 0, 0, 0)
+            contentPane = wrap
+            pack()
+        }
+    }
+
+    private fun createControlBarWindow(winOwner: Window): JWindow {
+        val root = object : JPanel(BorderLayout()) {
+            private var offscreen: java.awt.image.BufferedImage? = null
+
+            private fun paintContents(g2: java.awt.Graphics2D) {
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                // Soft transparent-to-dark bottom gradient (starts below the hover preview strip)
+                val gradTop = HOVER_PREVIEW_H_PX.coerceAtMost(height)
                 g2.paint = java.awt.GradientPaint(
-                    0f, 0f, java.awt.Color(0x16, 0x16, 0x1C),
-                    0f, height.toFloat(), java.awt.Color(0x0B, 0x0B, 0x0F),
+                    0f, gradTop.toFloat(), java.awt.Color(5, 4, 10, 0),
+                    0f, height.toFloat(), java.awt.Color(5, 4, 10, 215),
                 )
-                g2.fillRect(0, 0, width, height)
-                g2.color = java.awt.Color(255, 255, 255, 26)
-                g2.fillRect(0, 0, width, 1)
+                g2.fillRect(0, gradTop, width, (height - gradTop).coerceAtLeast(0))
+
+                // Floating hover time preview pill (drawn inside top 28px transparent space so it never clips)
+                if ((hoverSeek || draggingSeek) && durationMs > 0L && hoverSeekX >= 0 && hoverSeekFrac >= 0f) {
+                    val previewMs = (durationMs * hoverSeekFrac).toLong().coerceIn(0L, durationMs)
+                    val label = formatTimeMs(previewMs)
+                    g2.font = monoBold11
+                    val fm = g2.fontMetrics
+                    val pillW = fm.stringWidth(label) + 14
+                    val pillH = 21
+                    val px = (hoverSeekX - pillW / 2).coerceIn(8, (width - pillW - 8).coerceAtLeast(8))
+                    val py = 3
+                    g2.color = java.awt.Color(0x14, 0x12, 0x1C, 232)
+                    g2.fillRoundRect(px, py, pillW, pillH, 10, 10)
+                    g2.color = borderColor
+                    g2.drawRoundRect(px, py, pillW, pillH, 10, 10)
+                    g2.color = java.awt.Color.WHITE
+                    g2.drawString(label, px + 7, py + (pillH + fm.ascent - fm.descent) / 2)
+                }
+            }
+
+            override fun paint(g: java.awt.Graphics) {
+                if (fadeAlpha <= 0.005f) return
+                if (fadeAlpha >= 0.995f || width <= 0 || height <= 0) {
+                    super.paint(g)
+                    return
+                }
+                // Composite the entire bar (gradient + seek bar + icons + text) as ONE unified translucent layer
+                // so fading produces zero black box, flicker, or overlapping alpha bleed.
+                val img = offscreen?.takeIf { it.width == width && it.height == height }
+                    ?: java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB).also {
+                        offscreen = it
+                    }
+                val ig = img.createGraphics()
+                ig.composite = java.awt.AlphaComposite.Clear
+                ig.fillRect(0, 0, width, height)
+                ig.composite = java.awt.AlphaComposite.SrcOver
+                super.paint(ig)
+                ig.dispose()
+
+                val g2 = g.create() as java.awt.Graphics2D
+                g2.composite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, fadeAlpha.coerceIn(0f, 1f))
+                g2.drawImage(img, 0, 0, null)
+                g2.dispose()
+            }
+
+            override fun paintComponent(g: java.awt.Graphics) {
+                val g2 = g.create() as java.awt.Graphics2D
+                paintContents(g2)
                 g2.dispose()
             }
         }.apply {
-            isOpaque = true
-            background = bgColor
-            border = javax.swing.BorderFactory.createEmptyBorder(2, 8, 2, 8)
+            isOpaque = false
+            background = java.awt.Color(0, 0, 0, 0)
+            border = javax.swing.BorderFactory.createEmptyBorder(HOVER_PREVIEW_H_PX, 12, 8, 12)
         }
+        barContentRef = root
 
         // --- BOTTOM EDGE: Slim full-width native JSlider with custom 3-layer BasicSliderUI ---
         val seekBar = javax.swing.JSlider(0, 1000, 0).apply {
@@ -1141,15 +1378,19 @@ private class PlayerOverlayController {
 
             addMouseListener(
                 object : MouseAdapter() {
-                    override fun mouseEntered(e: MouseEvent?) {
+                    override fun mouseEntered(e: MouseEvent) {
                         hoverSeek = true
-                        repaint()
+                        hoverSeekX = e.x + x
+                        hoverSeekFrac = valueForX(e.x).toFloat() / maximum.toFloat()
+                        root.repaint()
                     }
 
                     override fun mouseExited(e: MouseEvent?) {
                         if (!draggingSeek) {
                             hoverSeek = false
-                            repaint()
+                            hoverSeekX = -1
+                            hoverSeekFrac = -1f
+                            root.repaint()
                         }
                     }
 
@@ -1157,10 +1398,13 @@ private class PlayerOverlayController {
                         if (SwingUtilities.isLeftMouseButton(e)) {
                             draggingSeek = true
                             val v = valueForX(e.x)
+                            hoverSeekX = e.x + x
+                            hoverSeekFrac = v.toFloat() / maximum.toFloat()
                             updatingSeekSlider = true
                             value = v
                             updatingSeekSlider = false
                             commitSeek(v)
+                            root.repaint()
                         }
                     }
 
@@ -1168,24 +1412,36 @@ private class PlayerOverlayController {
                         if (draggingSeek) {
                             draggingSeek = false
                             val v = valueForX(e.x)
+                            hoverSeekX = e.x + x
+                            hoverSeekFrac = v.toFloat() / maximum.toFloat()
                             updatingSeekSlider = true
                             value = v
                             updatingSeekSlider = false
                             commitSeek(v)
-                            repaint()
+                            root.repaint()
                         }
                     }
                 },
             )
             addMouseMotionListener(
                 object : MouseMotionAdapter() {
+                    override fun mouseMoved(e: MouseEvent) {
+                        hoverSeek = true
+                        hoverSeekX = e.x + x
+                        hoverSeekFrac = valueForX(e.x).toFloat() / maximum.toFloat()
+                        root.repaint()
+                    }
+
                     override fun mouseDragged(e: MouseEvent) {
                         if (draggingSeek) {
                             val v = valueForX(e.x)
+                            hoverSeekX = e.x + x
+                            hoverSeekFrac = v.toFloat() / maximum.toFloat()
                             updatingSeekSlider = true
                             value = v
                             updatingSeekSlider = false
                             commitSeek(v)
+                            root.repaint()
                         }
                     }
                 },
@@ -1207,10 +1463,8 @@ private class PlayerOverlayController {
 
         val pBtn = makeFlatButton(
             icon = makePlayPauseIcon(isPlaying),
-            prefW = 36,
-            prefH = 34,
-            bg = accentColor,
-            hoverBg = accentHoverColor,
+            prefW = 42,
+            prefH = 42,
             tooltip = "Play / Pause (Space / K, hold Space for 2x)",
             onClick = { callbacks?.onTogglePlayPause?.invoke() },
         )
@@ -1218,15 +1472,15 @@ private class PlayerOverlayController {
 
         val prevBtn = makeFlatButton(
             icon = makeSkipIcon(forward = false),
-            prefW = 28,
-            prefH = 30,
+            prefW = 40,
+            prefH = 40,
             tooltip = "Previous Episode",
             onClick = { callbacks?.onPrevEpisode?.invoke() },
         )
         val nextBtn = makeFlatButton(
             icon = makeSkipIcon(forward = true),
-            prefW = 28,
-            prefH = 30,
+            prefW = 40,
+            prefH = 40,
             tooltip = "Next Episode",
             onClick = { callbacks?.onNextEpisode?.invoke() },
         )
@@ -1356,26 +1610,21 @@ private class PlayerOverlayController {
         }
         subNoticeLabel = snLabel
 
-        val ssBtn = makeFlatButton(
-            text = "Skip",
-            prefH = 28,
-            bg = accentColor,
-            hoverBg = accentHoverColor,
-            fg = java.awt.Color.WHITE,
-            tooltip = "Skip segment",
-            onClick = { activeSkipStamp?.let { callbacks?.onSkipStamp?.invoke(it) } },
-        ).apply {
-            isVisible = activeSkipStamp != null
+        val epLabel = javax.swing.JLabel(episodeTitleText).apply {
+            foreground = java.awt.Color(255, 255, 255, 210)
+            font = plainFont11
+            border = javax.swing.BorderFactory.createEmptyBorder(0, 8, 0, 4)
+            toolTipText = episodeTitleText.takeIf { it.isNotBlank() }
         }
-        skipStampBtn = ssBtn
+        episodeLabel = epLabel
 
-        leftRow.add(pBtn)
         leftRow.add(prevBtn)
+        leftRow.add(pBtn)
         leftRow.add(nextBtn)
         leftRow.add(volPanel)
         leftRow.add(tLabel)
+        leftRow.add(epLabel)
         leftRow.add(h2xLabel)
-        leftRow.add(ssBtn)
         leftRow.add(snLabel)
 
         // Right cluster: CC, Settings Gear (with HD badge), Miniplayer, Aspect Ratio, Fullscreen
@@ -1392,9 +1641,10 @@ private class PlayerOverlayController {
                 margin = java.awt.Insets(0, 2, 0, 2)
                 horizontalAlignment = javax.swing.SwingConstants.CENTER
                 cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
-                preferredSize = java.awt.Dimension(34, 30)
-                minimumSize = java.awt.Dimension(34, 30)
-                maximumSize = java.awt.Dimension(34, 30)
+                preferredSize = java.awt.Dimension(40, 40)
+                minimumSize = java.awt.Dimension(40, 40)
+                maximumSize = java.awt.Dimension(40, 40)
+                toolTipText = "Subtitles (right-click for Online Subtitles)"
                 addMouseListener(object : MouseAdapter() {
                     override fun mouseEntered(e: MouseEvent?) { hovered = true; repaint() }
                     override fun mouseExited(e: MouseEvent?) { hovered = false; repaint() }
@@ -1416,19 +1666,20 @@ private class PlayerOverlayController {
             }
             override fun paintComponent(g: java.awt.Graphics) {
                 foreground = if (!hasSubtitleTracks) {
-                    java.awt.Color(mutedColor.red, mutedColor.green, mutedColor.blue, 130)
-                } else if (subtitlesEnabled) {
-                    java.awt.Color.WHITE
+                    java.awt.Color(255, 255, 255, 130)
                 } else {
-                    inkColor
+                    java.awt.Color.WHITE
                 }
                 val g2 = g.create() as java.awt.Graphics2D
                 g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
-                g2.color = if (hovered) buttonHoverColor else bgColor
-                g2.fillRoundRect(1, 1, width - 2, height - 2, 7, 7)
+                if (hovered) {
+                    g2.color = java.awt.Color(255, 255, 255, 38)
+                    val d = minOf(width, height) - 4
+                    g2.fillOval((width - d) / 2, (height - d) / 2, d, d)
+                }
                 if (hasSubtitleTracks && subtitlesEnabled) {
                     g2.color = accentColor
-                    g2.fillRoundRect(5, height - 4, width - 10, 3, 2, 2)
+                    g2.fillRoundRect(9, height - 7, width - 18, 3, 2, 2)
                 }
                 g2.dispose()
                 super.paintComponent(g)
@@ -1439,8 +1690,8 @@ private class PlayerOverlayController {
 
         val gBtn = makeFlatButton(
             icon = makeGearIcon(qualityBadge),
-            prefW = 34,
-            prefH = 30,
+            prefW = 40,
+            prefH = 40,
             tooltip = "Settings (Speed, Quality, Audio, Auto-Skip)",
             onClick = { toggleGearMenu() },
         )
@@ -1448,8 +1699,8 @@ private class PlayerOverlayController {
 
         val mnBtn = makeFlatButton(
             icon = makeMiniplayerIcon(isMiniplayer),
-            prefW = 30,
-            prefH = 30,
+            prefW = 40,
+            prefH = 40,
             tooltip = "Miniplayer / PiP",
             onClick = { callbacks?.onToggleMiniplayer?.invoke() },
         )
@@ -1457,8 +1708,9 @@ private class PlayerOverlayController {
 
         val rszBtn = makeFlatButton(
             text = resizeLabel,
-            prefW = 44,
-            prefH = 30,
+            prefW = 48,
+            prefH = 40,
+            circularHover = false,
             tooltip = "Cycle aspect ratio (FIT / FILL / 16:9)",
             onClick = { callbacks?.onCycleResizeMode?.invoke() },
         )
@@ -1466,8 +1718,8 @@ private class PlayerOverlayController {
 
         val fsBtn = makeFlatButton(
             icon = makeFullscreenIcon(isFullscreen),
-            prefW = 30,
-            prefH = 30,
+            prefW = 40,
+            prefH = 40,
             tooltip = "Toggle Fullscreen (F)",
             onClick = {
                 closeGearMenu()
@@ -1486,24 +1738,27 @@ private class PlayerOverlayController {
         // full width for rightRow (CC, Gear, Miniplayer, FIT, Fullscreen) without clipping.
         val bottomRow = JPanel(BorderLayout(4, 0)).apply {
             isOpaque = false
-            border = javax.swing.BorderFactory.createEmptyBorder(1, 0, 0, 0)
+            border = javax.swing.BorderFactory.createEmptyBorder(2, 0, 0, 0)
             add(leftRow, BorderLayout.CENTER)
             add(rightRow, BorderLayout.EAST)
         }
 
-        // Slim translucent bar: controls row above, seek bar pinned to the very bottom edge (SOUTH).
+        // Floating controls layout: seek bar on top (NORTH), buttons row below (CENTER).
+        root.add(seekBar, BorderLayout.NORTH)
         root.add(bottomRow, BorderLayout.CENTER)
-        root.add(seekBar, BorderLayout.SOUTH)
         installHoverTracking(root)
         installHoverTracking(leftRow)
         installHoverTracking(rightRow)
         installHoverTracking(bottomRow)
+        installEmptyAreaClickForwarding(root)
+        installEmptyAreaClickForwarding(leftRow)
+        installEmptyAreaClickForwarding(rightRow)
+        installEmptyAreaClickForwarding(bottomRow)
 
         return JWindow(winOwner).apply {
             focusableWindowState = false
             isAlwaysOnTop = true
-            background = bgColor
-            runCatching { opacity = 0.86f }
+            background = java.awt.Color(0, 0, 0, 0)
             contentPane = root
         }
     }
@@ -1521,6 +1776,7 @@ private class PlayerOverlayController {
                         canvas = targetCanvas
                         owner = winOwner
                         barWindow = createControlBarWindow(winOwner)
+                        skipWindow = createSkipPillWindow(winOwner)
                         refreshWidgetsThrottled()
 
                         winOwner.addComponentListener(ownerComponentListener)
@@ -1543,8 +1799,9 @@ private class PlayerOverlayController {
         val runOnEdt = edt@{
             val c = canvas
             val bw = barWindow
+            val sw = skipWindow
             if (disposed || c == null || bw == null) return@edt
-            if (!canShowOverlay()) {
+            if (!isAppWindowReady()) {
                 hideAll()
                 return@edt
             }
@@ -1559,6 +1816,10 @@ private class PlayerOverlayController {
                 return@edt
             }
 
+            // Narrow width / PiP safety: hide episode title first, then time label on ultra-narrow widths
+            episodeLabel?.isVisible = cw >= 680 && episodeTitleText.isNotBlank()
+            timeLabel?.isVisible = cw >= 480
+
             val barH = CONTROL_BAR_HEIGHT_PX.coerceAtMost(ch)
             val barX = loc.x
             val barY = loc.y + ch - barH
@@ -1567,17 +1828,43 @@ private class PlayerOverlayController {
                 bw.contentPane.revalidate()
                 bw.contentPane.repaint()
             }
-            if (!bw.isVisible) {
-                bw.isAlwaysOnTop = true
-                bw.isVisible = true
-                bw.toFront()
-            } else if (!bw.isAlwaysOnTop) {
-                bw.isAlwaysOnTop = true
+
+            val overlayVisible = canShowOverlay()
+            if (overlayVisible) {
+                animateFade(true)
+                if (gearMenuOpen) {
+                    gearPopupWindow?.let { gw ->
+                        gw.isAlwaysOnTop = true
+                        positionAndShowGearPopup(gw)
+                    }
+                }
+            } else {
+                closeGearMenu()
+                animateFade(false)
             }
-            if (gearMenuOpen) {
-                gearPopupWindow?.let { gw ->
-                    gw.isAlwaysOnTop = true
-                    positionAndShowGearPopup(gw)
+
+            // Independent floating Skip Intro / Outro pill window (moves lower when controls are hidden)
+            if (sw != null) {
+                if (canShowSkipOverlay()) {
+                    val skipW = sw.width.takeIf { it > 0 } ?: 116
+                    val skipH = sw.height.takeIf { it > 0 } ?: 36
+                    val skipX = loc.x + cw - skipW - 16
+                    val skipY = if (overlayVisible) {
+                        (loc.y + ch - barH - skipH - 6).coerceAtLeast(loc.y + 8)
+                    } else {
+                        (loc.y + ch - skipH - 16).coerceAtLeast(loc.y + 8)
+                    }
+                    if (sw.x != skipX || sw.y != skipY) {
+                        sw.setLocation(skipX, skipY)
+                    }
+                    if (!sw.isVisible) {
+                        sw.isAlwaysOnTop = true
+                        sw.isVisible = true
+                        sw.toFront()
+                    }
+                } else {
+                    sw.isAlwaysOnTop = false
+                    if (sw.isVisible) sw.isVisible = false
                 }
             }
         }
@@ -1599,17 +1886,24 @@ private class PlayerOverlayController {
     }
 
     private fun disposeWindowOnly() {
+        stopFadeTimer()
         closeGearMenu()
         gearPopupWindow?.let { w ->
             runCatching { w.isVisible = false }
             runCatching { w.dispose() }
         }
         gearPopupWindow = null
+        skipWindow?.let { w ->
+            runCatching { w.isVisible = false }
+            runCatching { w.dispose() }
+        }
+        skipWindow = null
         barWindow?.let { w ->
             runCatching { w.isVisible = false }
             runCatching { w.dispose() }
         }
         barWindow = null
+        barContentRef = null
         seekSlider = null
         volumePanel = null
         volumeComponent = null
@@ -1617,6 +1911,7 @@ private class PlayerOverlayController {
         muteBtn = null
         volumeLabel = null
         timeLabel = null
+        episodeLabel = null
         subNoticeTimer?.stop()
         subNoticeTimer = null
         subNoticeLabel = null
@@ -1718,7 +2013,10 @@ fun PlayerScreen(
     val engine = remember(route.mediaId, route.episodeNumber) {
         DesktopMpvEngine(initialSettings = settings)
     }
-    val playerState by engine.state.collectAsState()
+    // Isolated state: raw 250ms positionMs/bufferedPercent ticks go straight to the Swing JWindow
+    // without recomposing the entire PlayerScreen tree (0 idle recompositions/sec during playback).
+    var playerState by remember(route.mediaId, route.episodeNumber) { mutableStateOf(engine.state.value) }
+    var activeSkipStamp by remember(route.mediaId, route.episodeNumber) { mutableStateOf<AniSkipStamp?>(null) }
 
     val focusRequester = remember { FocusRequester() }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -2110,9 +2408,90 @@ fun PlayerScreen(
         }
     }
 
-    val currentPosSec = playerState.positionMs / 1000.0
-    val activeSkipStamp = remember(skipStamps, currentPosSec) {
-        skipStamps.firstOrNull { currentPosSec >= it.startTimeSec && currentPosSec < it.endTimeSec - 0.5 }
+    val currentSkipStampsRef by rememberUpdatedState(skipStamps)
+    val currentSettingsRef by rememberUpdatedState(settings)
+    val currentRememberSourceRef by rememberUpdatedState(appState.config.rememberSourceChoice)
+    val currentIsFullscreenRef by rememberUpdatedState(isFullscreen)
+    val currentIsMiniplayerRef by rememberUpdatedState(isMiniplayer)
+    val currentSpaceHeld2xRef by rememberUpdatedState(spaceHeld2x)
+    val currentQualityBadgeRef by rememberUpdatedState(
+        run {
+            val q = activeStream?.quality.orEmpty()
+            when {
+                q.contains("2160") || q.contains("4k", ignoreCase = true) -> "4K"
+                q.contains("1080") || q.contains("720") || q.contains("hd", ignoreCase = true) -> "HD"
+                else -> null
+            }
+        },
+    )
+    val currentActiveStreamUrlRef by rememberUpdatedState(activeStream?.url)
+    val currentAvailableStreamsRef by rememberUpdatedState(availableStreams)
+    val currentEpisodeTitleRef by rememberUpdatedState(
+        buildString {
+            append("EP ${route.episodeNumber}")
+            route.episodeTitle?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+        },
+    )
+
+    // Collect live engine.state ticks directly: feed Swing overlay every tick with ZERO Compose recomposition,
+    // and only update Compose playerState / activeSkipStamp on coarse transitions.
+    LaunchedEffect(engine) {
+        engine.state.collect { st ->
+            val posSec = st.positionMs / 1000.0
+            val nextStamp = currentSkipStampsRef.firstOrNull {
+                posSec >= it.startTimeSec && posSec < it.endTimeSec - 0.5
+            }
+            if (nextStamp?.skipId != activeSkipStamp?.skipId) {
+                activeSkipStamp = nextStamp
+            }
+            overlayController.updateState(
+                positionMs = st.positionMs,
+                durationMs = st.durationMs,
+                bufferedPercent = st.bufferedPercent,
+                isPlaying = st.isPlaying,
+                isMuted = st.isMuted,
+                volume = st.volume,
+                maxVolume = currentSettingsRef.volumeBoostCap.coerceIn(100, 200),
+                speed = st.speed,
+                resizeLabel = st.resizeMode.label,
+                isFullscreen = currentIsFullscreenRef,
+                isMiniplayer = currentIsMiniplayerRef,
+                subtitlesEnabled = st.selectedSubtitleTrackId != null,
+                hasSubtitleTracks = st.subtitleTracks.isNotEmpty(),
+                preferDub = currentSettingsRef.preferDub,
+                autoSkipOn = currentSettingsRef.autoSkipOpEd,
+                autoPlayOn = currentSettingsRef.autoPlayNext,
+                rememberSourceChoice = currentRememberSourceRef,
+                isHolding2x = currentSpaceHeld2xRef,
+                qualityBadge = currentQualityBadgeRef,
+                activeStreamUrl = currentActiveStreamUrlRef,
+                availableStreams = currentAvailableStreamsRef,
+                skipStamps = currentSkipStampsRef,
+                activeSkipStamp = nextStamp,
+                episodeTitle = currentEpisodeTitleRef,
+            )
+            val prev = playerState
+            val coarseChanged =
+                prev.isPlaying != st.isPlaying ||
+                    prev.isPaused != st.isPaused ||
+                    prev.isBuffering != st.isBuffering ||
+                    prev.isInitialized != st.isInitialized ||
+                    prev.eofReached != st.eofReached ||
+                    prev.errorMessage != st.errorMessage ||
+                    prev.lastError != st.lastError ||
+                    prev.isMuted != st.isMuted ||
+                    prev.volume != st.volume ||
+                    prev.speed != st.speed ||
+                    prev.resizeMode != st.resizeMode ||
+                    prev.selectedSubtitleTrackId != st.selectedSubtitleTrackId ||
+                    prev.subtitleTracks.size != st.subtitleTracks.size ||
+                    prev.audioTracks.size != st.audioTracks.size ||
+                    (prev.durationMs / 1000L) != (st.durationMs / 1000L) ||
+                    (prev.positionMs > 0L) != (st.positionMs > 0L)
+            if (coarseChanged) {
+                playerState = st
+            }
+        }
     }
 
     // Auto-skip OP/ED or Recap once per interval when enabled
@@ -2150,8 +2529,8 @@ fun PlayerScreen(
             playerState.errorMessage == null &&
             effectiveError == null
         ) {
-            delay(2500L)
-            if (System.currentTimeMillis() - lastInteractionMs >= 2400L) {
+            delay(3000L)
+            if (System.currentTimeMillis() - lastInteractionMs >= 2900L) {
                 controlsVisible = false
             }
         } else {
@@ -2197,10 +2576,7 @@ fun PlayerScreen(
         }
     }
     LaunchedEffect(
-        playerState.positionMs / 1000L,
         playerState.durationMs / 1000L,
-        (playerState.positionMs.toFloat() / playerState.durationMs.coerceAtLeast(1L).toFloat() * 1000f).toInt(),
-        playerState.bufferedPercent.toInt(),
         playerState.isPlaying,
         playerState.isMuted,
         playerState.volume,
@@ -2222,20 +2598,21 @@ fun PlayerScreen(
         skipStamps,
         activeSkipStamp,
     ) {
+        val live = engine.state.value
         overlayController.updateState(
-            positionMs = playerState.positionMs,
-            durationMs = playerState.durationMs,
-            bufferedPercent = playerState.bufferedPercent,
-            isPlaying = playerState.isPlaying,
-            isMuted = playerState.isMuted,
-            volume = playerState.volume,
+            positionMs = live.positionMs,
+            durationMs = live.durationMs,
+            bufferedPercent = live.bufferedPercent,
+            isPlaying = live.isPlaying,
+            isMuted = live.isMuted,
+            volume = live.volume,
             maxVolume = settings.volumeBoostCap.coerceIn(100, 200),
-            speed = playerState.speed,
-            resizeLabel = playerState.resizeMode.label,
+            speed = live.speed,
+            resizeLabel = live.resizeMode.label,
             isFullscreen = isFullscreen,
             isMiniplayer = isMiniplayer,
-            subtitlesEnabled = playerState.selectedSubtitleTrackId != null,
-            hasSubtitleTracks = playerState.subtitleTracks.isNotEmpty(),
+            subtitlesEnabled = live.selectedSubtitleTrackId != null,
+            hasSubtitleTracks = live.subtitleTracks.isNotEmpty(),
             preferDub = settings.preferDub,
             autoSkipOn = settings.autoSkipOpEd,
             autoPlayOn = settings.autoPlayNext,
@@ -2246,6 +2623,10 @@ fun PlayerScreen(
             availableStreams = availableStreams,
             skipStamps = skipStamps,
             activeSkipStamp = activeSkipStamp,
+            episodeTitle = buildString {
+                append("EP ${route.episodeNumber}")
+                route.episodeTitle?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+            },
         )
     }
 
@@ -2483,7 +2864,7 @@ fun PlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isFullscreen) Color.Black else TsubakyColors.Background)
+            .background(if (isFullscreen) Color.Black else PlayerPalette.Bg)
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent(handleKeyEvent)
@@ -2520,118 +2901,112 @@ fun PlayerScreen(
             ) {
                 // Slim top player panel bar (outside the gear popup & outside Win32 HWND)
                 if (!isFullscreen) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(7.dp),
-                        color = TsubakyColors.SurfaceContainer,
-                        border = BorderStroke(1.dp, TsubakyColors.Divider),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        // Audio: Sub / Dub
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(PlayerPalette.Card)
+                                .border(1.dp, PlayerPalette.Border, RoundedCornerShape(10.dp))
+                                .padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            // Audio: Sub / Dub
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(TsubakyColors.SurfaceContainerLow)
-                                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(5.dp))
-                                    .padding(1.dp),
-                                horizontalArrangement = Arrangement.spacedBy(1.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                listOf(false to "Sub", true to "Dub").forEach { (dub, label) ->
-                                    val selected = settings.preferDub == dub
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(if (selected) TsubakyColors.PrimaryContainer else Color.Transparent)
-                                            .clickable {
-                                                updateSettings { it.copy(preferDub = dub) }
-                                                val matchingStream = availableStreams.firstOrNull {
-                                                    if (dub) isStreamDub(it) else isStreamSub(it)
+                            listOf(false to "Sub", true to "Dub").forEach { (dub, label) ->
+                                val selected = settings.preferDub == dub
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) PlayerPalette.Accent else Color.Transparent)
+                                        .clickable {
+                                            updateSettings { it.copy(preferDub = dub) }
+                                            val matchingStream = availableStreams.firstOrNull {
+                                                if (dub) isStreamDub(it) else isStreamSub(it)
+                                            }
+                                            if (matchingStream != null && matchingStream.url != activeStream?.url) {
+                                                switchStreamLive(matchingStream)
+                                            } else {
+                                                val matchingTrack = playerState.audioTracks.firstOrNull {
+                                                    if (dub) isEnglishOrDubTrack(it) else !isEnglishOrDubTrack(it)
                                                 }
-                                                if (matchingStream != null && matchingStream.url != activeStream?.url) {
-                                                    switchStreamLive(matchingStream)
-                                                } else {
-                                                    val matchingTrack = playerState.audioTracks.firstOrNull {
-                                                        if (dub) isEnglishOrDubTrack(it) else !isEnglishOrDubTrack(it)
-                                                    }
-                                                    if (matchingTrack != null) {
-                                                        engine.selectAudioTrack(matchingTrack.id)
-                                                    }
+                                                if (matchingTrack != null) {
+                                                    engine.selectAudioTrack(matchingTrack.id)
                                                 }
                                             }
-                                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Online Subtitles search button
-                            Surface(
-                                shape = RoundedCornerShape(5.dp),
-                                color = TsubakyColors.SurfaceContainerLow,
-                                border = BorderStroke(1.dp, TsubakyColors.Divider),
-                                modifier = Modifier.clickable {
-                                    showOnlineSubDialog = true
-                                    wakeControls()
-                                },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Subtitles,
-                                        contentDescription = "Online Subtitles",
-                                        tint = TsubakyColors.AccentText,
-                                        modifier = Modifier.size(12.dp),
-                                    )
                                     Text(
-                                        text = "Online Subtitles",
-                                        fontSize = 10.5.sp,
+                                        text = label,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = TsubakyColors.OnSurface,
+                                        color = if (selected) PlayerPalette.OnAccent else PlayerPalette.Muted,
                                     )
                                 }
                             }
-
-                            Spacer(Modifier.weight(1f))
-
-                            CompactUtilityToggle(
-                                label = "Auto-Skip",
-                                checked = settings.autoSkipOpEd,
-                                onToggle = {
-                                    val next = !settings.autoSkipOpEd
-                                    updateSettings { it.copy(autoSkipOpEd = next, autoSkipRecap = next) }
-                                },
-                            )
-                            CompactUtilityToggle(
-                                label = "Auto-Play",
-                                checked = settings.autoPlayNext,
-                                onToggle = {
-                                    updateSettings { it.copy(autoPlayNext = !it.autoPlayNext) }
-                                },
-                            )
-                            CompactUtilityToggle(
-                                label = "Remember",
-                                checked = appState.config.rememberSourceChoice,
-                                onToggle = {
-                                    appState.setRememberSourceChoice(!appState.config.rememberSourceChoice)
-                                },
-                            )
                         }
+
+                        // Online Subtitles search button
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = PlayerPalette.Card,
+                            border = BorderStroke(1.dp, PlayerPalette.Border),
+                            modifier = Modifier.clickable {
+                                showOnlineSubDialog = true
+                                wakeControls()
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Subtitles,
+                                    contentDescription = "Online Subtitles",
+                                    tint = PlayerPalette.Muted,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = "Online Subtitles",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = PlayerPalette.Ink,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        CompactUtilityToggle(
+                            label = "Auto-Skip",
+                            checked = settings.autoSkipOpEd,
+                            onToggle = {
+                                val next = !settings.autoSkipOpEd
+                                updateSettings { it.copy(autoSkipOpEd = next, autoSkipRecap = next) }
+                            },
+                        )
+                        CompactUtilityToggle(
+                            label = "Auto-Play",
+                            checked = settings.autoPlayNext,
+                            onToggle = {
+                                updateSettings { it.copy(autoPlayNext = !it.autoPlayNext) }
+                            },
+                        )
+                        CompactUtilityToggle(
+                            label = "Remember",
+                            checked = appState.config.rememberSourceChoice,
+                            onToggle = {
+                                appState.setRememberSourceChoice(!appState.config.rememberSourceChoice)
+                            },
+                        )
                     }
                 }
 
@@ -2911,6 +3286,35 @@ fun PlayerScreen(
                                     onUserActivity = {
                                         wakeControls()
                                     },
+                                    onVideoClick = { isDoubleClick ->
+                                        val closedGear = overlayController.dismissGearMenu()
+                                        val closedSubs = currentShowOnlineSubDialog
+                                        if (closedSubs) currentDismissOnlineSubs()
+                                        if (closedGear || closedSubs) {
+                                            wakeControls()
+                                        } else if (isDoubleClick) {
+                                            lastClickMs = 0L
+                                            if (currentIsFullscreen) {
+                                                fullscreenReady = false
+                                                overlayController.setEnabled(false)
+                                            }
+                                            currentOnToggleFullscreen()
+                                        } else {
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastClickMs in 1L..280L) {
+                                                lastClickMs = 0L
+                                                if (currentIsFullscreen) {
+                                                    fullscreenReady = false
+                                                    overlayController.setEnabled(false)
+                                                }
+                                                currentOnToggleFullscreen()
+                                            } else {
+                                                lastClickMs = now
+                                                engine.togglePlayPause()
+                                                wakeControls()
+                                            }
+                                        }
+                                    },
                                 ),
                             )
                         }
@@ -3121,71 +3525,62 @@ fun PlayerScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Current Episode & Compact Audio/Server Bar + sleek expandable tabs
+                        // Current Episode Info Card
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = TsubakyColors.SurfaceContainer,
-                            border = BorderStroke(1.dp, TsubakyColors.Divider),
+                            color = PlayerPalette.Card,
+                            border = BorderStroke(1.dp, PlayerPalette.Border),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    // Episode info
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    Text(
+                                        text = "Episode ${route.episodeNumber}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PlayerPalette.Accent,
+                                    )
+                                    media?.episodes?.let { total ->
+                                        Text(
+                                            text = "of $total",
+                                            fontSize = 12.sp,
+                                            color = PlayerPalette.Muted,
+                                        )
+                                    }
+                                    if (scrobbleNotice) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = PlayerPalette.SelectedBg,
+                                            border = BorderStroke(1.dp, PlayerPalette.Accent),
                                         ) {
                                             Text(
-                                                text = "Episode ${route.episodeNumber}",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = TsubakyColors.OnBackground,
-                                            )
-                                            media?.episodes?.let { total ->
-                                                Text(
-                                                    text = "of $total",
-                                                    fontSize = 11.5.sp,
-                                                    color = TsubakyColors.OnSurfaceVariant,
-                                                )
-                                            }
-                                            if (scrobbleNotice) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    color = TsubakyColors.PrimaryContainer,
-                                                    border = BorderStroke(1.dp, TsubakyColors.Primary),
-                                                ) {
-                                                    Text(
-                                                        text = "Progress saved",
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = TsubakyColors.AccentText,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        val epSubtitle = listOfNotNull(
-                                            route.episodeTitle?.takeIf { it.isNotBlank() },
-                                            media?.startDate?.takeIf { it.isNotBlank() },
-                                        ).joinToString(" · ")
-                                        if (epSubtitle.isNotEmpty()) {
-                                            Text(
-                                                text = epSubtitle,
-                                                fontSize = 11.5.sp,
-                                                color = TsubakyColors.OnSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                text = "Progress saved",
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White,
                                             )
                                         }
                                     }
+                                }
+                                val epSubtitle = listOfNotNull(
+                                    route.episodeTitle?.takeIf { it.isNotBlank() },
+                                    media?.startDate?.takeIf { it.isNotBlank() },
+                                ).joinToString(" · ")
+                                if (epSubtitle.isNotEmpty()) {
+                                    Text(
+                                        text = epSubtitle,
+                                        fontSize = 12.sp,
+                                        color = PlayerPalette.Muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -3309,11 +3704,57 @@ private fun OnlineSubtitleSearchDialog(
     }
     val activeLangLabel = languageOptions.firstOrNull { it.first == langCode }?.second ?: langCode.uppercase()
 
+    val dialogWidthPx = 270
+    val dialogHeightPx = 250
+
+    fun computeAnchoredPosition(canvas: Canvas?, popupW: Int, popupH: Int): Pair<Int, Int>? {
+        val c = canvas ?: return null
+        if (!c.isShowing || c.width <= 0 || c.height <= 0) return null
+        return runCatching {
+            val loc = c.locationOnScreen
+            val margin = 8
+            val barH = SUB_DIALOG_BOTTOM_OFFSET_PX.coerceAtMost(c.height)
+            val gap = 6
+
+            val rawX = loc.x + c.width - popupW - margin
+            val rawY = loc.y + c.height - barH - popupH - gap
+
+            val gc = c.graphicsConfiguration
+                ?: java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                    .defaultScreenDevice.defaultConfiguration
+            val screen = gc.bounds
+            val clampedX = rawX.coerceIn(
+                screen.x + 4,
+                (screen.x + screen.width - popupW - 4).coerceAtLeast(screen.x + 4),
+            )
+            val clampedY = rawY.coerceIn(
+                screen.y + 4,
+                (screen.y + screen.height - popupH - 4).coerceAtLeast(screen.y + 4),
+            )
+            clampedX to clampedY
+        }.getOrNull()
+    }
+
+    val initialPosition = remember(anchorCanvas, isFullscreen) {
+        val coords = computeAnchoredPosition(anchorCanvas, dialogWidthPx, dialogHeightPx)
+        if (coords != null) {
+            androidx.compose.ui.window.WindowPosition.Absolute(coords.first.dp, coords.second.dp)
+        } else {
+            androidx.compose.ui.window.WindowPosition.PlatformDefault
+        }
+    }
+
+    val dialogWindowState = androidx.compose.ui.window.rememberWindowState(
+        width = dialogWidthPx.dp,
+        height = dialogHeightPx.dp,
+        position = initialPosition,
+    )
+
     // Modeless top-level Window so it paints above the heavyweight libmpv HWND
     // WITHOUT triggering the Windows modal alert chime ("ding") when clicking outside.
     androidx.compose.ui.window.Window(
         onCloseRequest = onDismiss,
-        state = androidx.compose.ui.window.rememberWindowState(width = 270.dp, height = 250.dp),
+        state = dialogWindowState,
         title = "Online Subtitles",
         undecorated = true,
         transparent = true,
@@ -3335,36 +3776,25 @@ private fun OnlineSubtitleSearchDialog(
         // Anchor to bottom-right corner of the video Canvas, sitting just above the bottom control bar.
         // Uses AWT screen coordinates directly on java.awt.Window so Windows DPI scaling matches natively.
         DisposableEffect(window, anchorCanvas, isFullscreen) {
-            val positionAboveBar = {
-                val c = anchorCanvas
-                if (c != null && c.isShowing && c.width > 0 && c.height > 0) {
-                    runCatching {
-                        val loc = c.locationOnScreen
-                        val pw = window.width.takeIf { it > 0 } ?: 270
-                        val ph = window.height.takeIf { it > 0 } ?: 250
-                        val margin = 8
-                        val barH = CONTROL_BAR_HEIGHT_PX.coerceAtMost(c.height)
-                        val gap = 6
-
-                        val rawX = loc.x + c.width - pw - margin
-                        val rawY = loc.y + c.height - barH - ph - gap
-
-                        val gc = c.graphicsConfiguration
-                            ?: java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
-                                .defaultScreenDevice.defaultConfiguration
-                        val screen = gc.bounds
-                        val clampedX = rawX.coerceIn(screen.x + 4, (screen.x + screen.width - pw - 4).coerceAtLeast(screen.x + 4))
-                        val clampedY = rawY.coerceIn(screen.y + 4, (screen.y + screen.height - ph - 4).coerceAtLeast(screen.y + 4))
-                        window.setLocation(clampedX, clampedY)
+            val positionAboveBar: () -> Unit = {
+                val pw = window.width.takeIf { it > 0 } ?: dialogWidthPx
+                val ph = window.height.takeIf { it > 0 } ?: dialogHeightPx
+                val coords = computeAnchoredPosition(anchorCanvas, pw, ph)
+                if (coords != null) {
+                    val (x, y) = coords
+                    if (window.x != x || window.y != y) {
+                        window.setLocation(x, y)
                     }
                 }
             }
 
+            positionAboveBar()
             SwingUtilities.invokeLater { positionAboveBar() }
 
             val compListener = object : ComponentAdapter() {
                 override fun componentMoved(e: ComponentEvent?) = positionAboveBar()
                 override fun componentResized(e: ComponentEvent?) = positionAboveBar()
+                override fun componentShown(e: ComponentEvent?) = positionAboveBar()
             }
             val hierBoundsListener = object : HierarchyBoundsAdapter() {
                 override fun ancestorMoved(e: HierarchyEvent?) = positionAboveBar()
@@ -3374,7 +3804,11 @@ private fun OnlineSubtitleSearchDialog(
             anchorCanvas?.addComponentListener(compListener)
             anchorCanvas?.addHierarchyBoundsListener(hierBoundsListener)
             ownerWin?.addComponentListener(compListener)
+            window.addComponentListener(compListener)
 
+            val windowListener = object : java.awt.event.WindowAdapter() {
+                override fun windowOpened(e: java.awt.event.WindowEvent?) = positionAboveBar()
+            }
             val focusListener = object : java.awt.event.WindowFocusListener {
                 override fun windowGainedFocus(e: java.awt.event.WindowEvent?) = positionAboveBar()
                 override fun windowLostFocus(e: java.awt.event.WindowEvent?) {
@@ -3383,9 +3817,12 @@ private fun OnlineSubtitleSearchDialog(
                     }
                 }
             }
+            window.addWindowListener(windowListener)
             window.addWindowFocusListener(focusListener)
             onDispose {
+                window.removeWindowListener(windowListener)
                 window.removeWindowFocusListener(focusListener)
+                window.removeComponentListener(compListener)
                 anchorCanvas?.removeComponentListener(compListener)
                 anchorCanvas?.removeHierarchyBoundsListener(hierBoundsListener)
                 ownerWin?.removeComponentListener(compListener)
@@ -3660,17 +4097,31 @@ private fun CompactUtilityToggle(
     checked: Boolean,
     onToggle: () -> Unit,
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = if (checked) PlayerPalette.SelectedBg else PlayerPalette.Card,
+        animationSpec = tween(DesktopMotion.TAB_DURATION_MS),
+        label = "utilityToggleBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) PlayerPalette.Accent.copy(alpha = 0.85f) else PlayerPalette.Border,
+        animationSpec = tween(DesktopMotion.TAB_DURATION_MS),
+        label = "utilityToggleBorder",
+    )
+    val dotColor by animateColorAsState(
+        targetValue = if (checked) PlayerPalette.Accent else PlayerPalette.Muted.copy(alpha = 0.5f),
+        animationSpec = tween(DesktopMotion.TAB_DURATION_MS),
+        label = "utilityToggleDot",
+    )
+    val toggleInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(if (checked) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainerLow)
-            .border(
-                1.dp,
-                if (checked) TsubakyColors.Primary.copy(alpha = 0.7f) else TsubakyColors.Divider,
-                RoundedCornerShape(5.dp),
-            )
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .desktopCardScale(toggleInteraction, hoverScale = 1.02f, pressScale = DesktopMotion.PRESS_SCALE)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .hoverable(toggleInteraction)
+            .clickable(interactionSource = toggleInteraction, indication = null, onClick = onToggle)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -3678,13 +4129,13 @@ private fun CompactUtilityToggle(
             modifier = Modifier
                 .size(6.dp)
                 .clip(CircleShape)
-                .background(if (checked) TsubakyColors.Primary else TsubakyColors.Outline.copy(alpha = 0.5f)),
+                .background(dotColor),
         )
         Text(
             text = label,
             fontSize = 11.sp,
             fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (checked) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+            color = if (checked) Color.White else PlayerPalette.Muted,
             maxLines = 1,
         )
     }
@@ -3693,10 +4144,12 @@ private fun CompactUtilityToggle(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WatchPageMediaDetailsCard(media: data.AnimeMedia) {
+    var descriptionExpanded by remember(media.id) { mutableStateOf(false) }
+
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = TsubakyColors.SurfaceContainer,
-        border = BorderStroke(1.dp, TsubakyColors.Divider),
+        color = PlayerPalette.Card,
+        border = BorderStroke(1.dp, PlayerPalette.Border),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -3710,7 +4163,7 @@ private fun WatchPageMediaDetailsCard(media: data.AnimeMedia) {
                     .width(120.dp)
                     .aspectRatio(0.70f)
                     .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(10.dp)),
+                    .border(1.dp, PlayerPalette.Border, RoundedCornerShape(10.dp)),
             ) {
                 RemoteArtwork(
                     url = media.coverUrl,
@@ -3719,7 +4172,7 @@ private fun WatchPageMediaDetailsCard(media: data.AnimeMedia) {
                 )
             }
 
-            // Right: Real title, genre chips, synopsis, and 2-column metadata grid
+            // Right: Title, genre chips, compact metadata row, description + Read More
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -3733,14 +4186,14 @@ private fun WatchPageMediaDetailsCard(media: data.AnimeMedia) {
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = TsubakyColors.OnBackground,
+                        color = PlayerPalette.Ink,
                     )
                     val romaji = media.titleRomaji?.takeIf { it.isNotBlank() && !it.equals(media.titleEnglish ?: media.title, ignoreCase = true) }
                     if (romaji != null) {
                         Text(
                             text = romaji,
                             fontSize = 12.sp,
-                            color = TsubakyColors.OnSurfaceVariant,
+                            color = PlayerPalette.Muted,
                         )
                     }
                 }
@@ -3753,87 +4206,146 @@ private fun WatchPageMediaDetailsCard(media: data.AnimeMedia) {
                         media.genres.forEach { genre ->
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = TsubakyColors.SurfaceContainerHigh,
-                                border = BorderStroke(1.dp, TsubakyColors.Divider),
+                                color = PlayerPalette.CardHigh,
+                                border = BorderStroke(1.dp, PlayerPalette.Border),
                             ) {
                                 Text(
                                     text = genre,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                    fontSize = 10.5.sp,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = TsubakyColors.OnSurface,
+                                    color = PlayerPalette.Ink,
                                 )
                             }
                         }
                     }
                 }
 
-                if (media.description.isNotBlank()) {
-                    Text(
-                        text = media.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        lineHeight = 18.sp,
-                        color = TsubakyColors.OnSurfaceVariant,
-                    )
-                }
-
-                HorizontalDivider(color = TsubakyColors.Divider)
-
-                val seasonText = listOfNotNull(
-                    media.season?.lowercase()?.replaceFirstChar { it.uppercase() },
-                    media.seasonYear?.toString(),
-                ).joinToString(" ").ifBlank { "—" }
-
                 val statusText = media.status
                     .replace('_', ' ')
                     .lowercase()
                     .split(' ')
                     .joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
-                    .ifBlank { "—" }
+                    .ifBlank { "" }
 
-                val metadataPairs = listOf(
-                    "Format" to media.format.ifBlank { "—" },
-                    "Status" to statusText,
-                    "Episodes" to (media.episodes?.toString() ?: "—"),
-                    "Rating" to (media.averageScore?.let { "$it/100" } ?: "—"),
-                    "Duration" to (media.duration?.let { "$it min" } ?: "—"),
-                    "Season" to seasonText,
-                    "Start Date" to (media.startDate ?: "—"),
-                    "End Date" to (media.endDate ?: "—"),
-                    "Country" to (media.countryOfOrigin ?: "—"),
-                    "Adult" to if (media.isAdult) "Yes" else "No",
-                    "Studios" to media.studios.joinToString(", ").ifBlank { "—" },
-                )
-
-                metadataPairs.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        pair.forEach { (label, value) ->
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = TsubakyColors.OnSurfaceVariant,
-                                )
-                                Text(
-                                    text = value,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TsubakyColors.OnSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 8.dp),
-                                )
-                            }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    media.averageScore?.let { score ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = Color(0xFFFBBF24),
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = String.format(java.util.Locale.US, "%.1f/10", score / 10f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PlayerPalette.Ink,
+                            )
                         }
-                        if (pair.size == 1) {
-                            Spacer(Modifier.weight(1f))
+                    }
+                    media.seasonYear?.let { year ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarToday,
+                                contentDescription = null,
+                                tint = PlayerPalette.Muted,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = "$year",
+                                fontSize = 12.sp,
+                                color = PlayerPalette.Muted,
+                            )
+                        }
+                    }
+                    media.episodes?.let { epCount ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tv,
+                                contentDescription = null,
+                                tint = PlayerPalette.Muted,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = "$epCount Episodes",
+                                fontSize = 12.sp,
+                                color = PlayerPalette.Muted,
+                            )
+                        }
+                    }
+                    if (statusText.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (media.status.equals("RELEASING", ignoreCase = true)) {
+                                            Color(0xFF34D399)
+                                        } else {
+                                            PlayerPalette.Accent
+                                        },
+                                    ),
+                            )
+                            Text(
+                                text = statusText,
+                                fontSize = 12.sp,
+                                color = PlayerPalette.Muted,
+                            )
+                        }
+                    }
+                }
+
+                if (media.description.isNotBlank()) {
+                    Column(
+                        modifier = Modifier.animateContentSize(tween(DesktopMotion.EXPAND_DURATION_MS)),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = media.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            lineHeight = 18.sp,
+                            color = PlayerPalette.Muted,
+                            maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { descriptionExpanded = !descriptionExpanded }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = if (descriptionExpanded) "Show Less" else "Read More",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PlayerPalette.Accent,
+                            )
+                            Icon(
+                                imageVector = if (descriptionExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = PlayerPalette.Accent,
+                                modifier = Modifier.size(15.dp),
+                            )
                         }
                     }
                 }
@@ -4020,7 +4532,7 @@ private fun PlayerTopBar(
                         Spacer(Modifier.width(2.dp))
                         CircularProgressIndicator(
                             modifier = Modifier.size(15.dp),
-                            color = Color(0xFF7B91FF),
+                            color = PlayerPalette.Accent,
                             strokeWidth = 2.dp,
                         )
                     }
@@ -4029,8 +4541,8 @@ private fun PlayerTopBar(
                         Spacer(Modifier.width(2.dp))
                         Surface(
                             shape = RoundedCornerShape(percent = 50),
-                            color = Color(0xFF2B47E8).copy(alpha = 0.25f),
-                            border = BorderStroke(1.dp, Color(0xFF7B91FF).copy(alpha = 0.6f)),
+                            color = PlayerPalette.SelectedBg,
+                            border = BorderStroke(1.dp, PlayerPalette.Accent.copy(alpha = 0.6f)),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -4040,7 +4552,7 @@ private fun PlayerTopBar(
                                 Icon(
                                     Icons.Rounded.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF7B91FF),
+                                    tint = PlayerPalette.Accent,
                                     modifier = Modifier.size(12.dp),
                                 )
                                 Text(
@@ -4075,7 +4587,7 @@ private fun PlayerTopBar(
                                 .clip(RoundedCornerShape(percent = 50))
                                 .background(
                                     if (selected) {
-                                        Brush.horizontalGradient(listOf(Color(0xFF2B47E8), Color(0xFF7B91FF)))
+                                        Brush.horizontalGradient(listOf(PlayerPalette.Accent, PlayerPalette.Accent))
                                     } else {
                                         Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
                                     },
@@ -4088,7 +4600,7 @@ private fun PlayerTopBar(
                                 text = label,
                                 fontSize = 11.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) Color.White else PlayerPalette.Muted,
+                                color = if (selected) PlayerPalette.OnAccent else PlayerPalette.Muted,
                             )
                         }
                     }
@@ -4108,7 +4620,7 @@ private fun PlayerTopBar(
                         Icon(
                             Icons.Rounded.Dns,
                             contentDescription = "Servers & Quality",
-                            tint = if (activeDrawerTab == DrawerSection.SERVERS) Color(0xFF7B91FF) else Color.White,
+                            tint = if (activeDrawerTab == DrawerSection.SERVERS) PlayerPalette.Accent else Color.White,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -4116,7 +4628,7 @@ private fun PlayerTopBar(
                         Icon(
                             Icons.Rounded.Audiotrack,
                             contentDescription = "Audio Tracks",
-                            tint = if (activeDrawerTab == DrawerSection.AUDIO) Color(0xFF7B91FF) else Color.White,
+                            tint = if (activeDrawerTab == DrawerSection.AUDIO) PlayerPalette.Accent else Color.White,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -4124,7 +4636,7 @@ private fun PlayerTopBar(
                         Icon(
                             Icons.Rounded.Subtitles,
                             contentDescription = "Subtitles",
-                            tint = if (activeDrawerTab == DrawerSection.SUBTITLES) Color(0xFF7B91FF) else Color.White,
+                            tint = if (activeDrawerTab == DrawerSection.SUBTITLES) PlayerPalette.Accent else Color.White,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -4133,7 +4645,7 @@ private fun PlayerTopBar(
                             Icons.Rounded.Tune,
                             contentDescription = "Video & Playback Settings",
                             tint = if (activeDrawerTab == DrawerSection.VIDEO) {
-                                Color(0xFF7B91FF)
+                                PlayerPalette.Accent
                             } else {
                                 Color.White
                             },
@@ -4330,7 +4842,7 @@ private fun VideoSeekBar(
             if (playedW > 0f) {
                 drawRoundRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF2B47E8), Color(0xFF7B91FF)),
+                        colors = listOf(PlayerPalette.Accent, PlayerPalette.Accent),
                         startX = 0f,
                         endX = playedW.coerceAtLeast(1f),
                     ),
@@ -4345,7 +4857,7 @@ private fun VideoSeekBar(
             val cx = playedW.coerceIn(thumbR, (w - thumbR).coerceAtLeast(thumbR))
             val cy = size.height / 2f
             drawCircle(
-                color = Color(0xFF7B91FF).copy(alpha = if (isHovered || isDragging) 0.50f else 0.30f),
+                color = PlayerPalette.Accent.copy(alpha = if (isHovered || isDragging) 0.50f else 0.30f),
                 radius = (thumbR + 1.dp.toPx()).coerceAtMost(size.height / 2f),
                 center = Offset(cx, cy),
             )
@@ -4519,17 +5031,17 @@ private fun PlayerBottomBar(
                                 onClick = onTogglePlayPause,
                             ),
                         shape = CircleShape,
-                        color = if (playHovered) Color(0xFF2B47E8) else Color(0xFF211E1A),
+                        color = if (playHovered) PlayerPalette.Accent else Color(0xFF211E1A),
                         border = BorderStroke(
                             1.dp,
-                            if (playHovered) Color(0xFF7B91FF) else Color(0xFF7B91FF).copy(alpha = 0.45f),
+                            if (playHovered) PlayerPalette.Accent else PlayerPalette.Accent.copy(alpha = 0.45f),
                         ),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (state.isPlaying) "Pause" else "Play",
-                                tint = Color.White,
+                                tint = if (playHovered) PlayerPalette.OnAccent else Color.White,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -4686,8 +5198,8 @@ private fun PlayerBottomBar(
                                     indication = null,
                                     onClick = { onSkipStampClick(activeSkipStamp) },
                                 ),
-                            containerColor = Color(0xFF2B47E8).copy(alpha = if (stampHovered) 0.55f else 0.34f),
-                            borderColor = Color(0xFF7B91FF),
+                            containerColor = PlayerPalette.SelectedBg.copy(alpha = if (stampHovered) 0.90f else 0.72f),
+                            borderColor = PlayerPalette.Accent,
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxHeight().padding(horizontal = 13.dp),
@@ -4697,7 +5209,7 @@ private fun PlayerBottomBar(
                                 Icon(
                                     Icons.Rounded.FastForward,
                                     contentDescription = null,
-                                    tint = Color(0xFF7B91FF),
+                                    tint = PlayerPalette.Accent,
                                     modifier = Modifier.size(15.dp),
                                 )
                                 Text(
@@ -4753,7 +5265,7 @@ private fun PlayerBottomBar(
                                         text = {
                                             Text(
                                                 text = formatSpeed(spd),
-                                                color = if (abs(spd - state.speed) < 0.01f) Color(0xFF7B91FF) else PlayerPalette.Ink,
+                                                color = if (abs(spd - state.speed) < 0.01f) PlayerPalette.Accent else PlayerPalette.Ink,
                                                 fontWeight = if (abs(spd - state.speed) < 0.01f) FontWeight.Bold else FontWeight.Normal,
                                             )
                                         },
@@ -5389,6 +5901,7 @@ private fun WatchPageEpisodeSidebar(
     val oldestFirst = appState.config.episodesOldestFirst
     var filterQuery by remember(media?.id) { mutableStateOf("") }
     var rangeMenuExpanded by remember(media?.id) { mutableStateOf(false) }
+    var collapsed by remember(media?.id) { mutableStateOf(false) }
 
     val rangeSize = 100
     val totalRanges = ((totalEps - 1) / rangeSize) + 1
@@ -5432,11 +5945,11 @@ private fun WatchPageEpisodeSidebar(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = TsubakyColors.SurfaceContainer,
-        border = BorderStroke(1.dp, TsubakyColors.Divider),
+        color = PlayerPalette.Card,
+        border = BorderStroke(1.dp, PlayerPalette.Border),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header + Range Dropdown + Filter Search + Persistent View Style Switcher
+            // Header + Range Dropdown + Sort Toggle + Collapse Arrow + Search + View Switcher
             Column(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -5446,12 +5959,24 @@ private fun WatchPageEpisodeSidebar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = "Episodes ($totalEps)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TsubakyColors.OnBackground,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(16.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(PlayerPalette.Accent),
+                        )
+                        Text(
+                            text = "Episodes ($totalEps)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PlayerPalette.Ink,
+                        )
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -5464,8 +5989,8 @@ private fun WatchPageEpisodeSidebar(
                                     modifier = Modifier
                                         .height(26.dp)
                                         .clip(RoundedCornerShape(7.dp))
-                                        .background(TsubakyColors.SurfaceContainerLow)
-                                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(7.dp))
+                                        .background(PlayerPalette.CardHigh)
+                                        .border(1.dp, PlayerPalette.Border, RoundedCornerShape(7.dp))
                                         .clickable { rangeMenuExpanded = true }
                                         .padding(horizontal = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -5475,12 +6000,12 @@ private fun WatchPageEpisodeSidebar(
                                         text = "$start–$end",
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = TsubakyColors.OnSurface,
+                                        color = PlayerPalette.Ink,
                                     )
                                     Icon(
                                         Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = "Episode range",
-                                        tint = TsubakyColors.OnSurfaceVariant,
+                                        tint = PlayerPalette.Muted,
                                         modifier = Modifier.size(14.dp),
                                     )
                                 }
@@ -5506,37 +6031,54 @@ private fun WatchPageEpisodeSidebar(
                             modifier = Modifier
                                 .size(26.dp)
                                 .clip(RoundedCornerShape(7.dp))
-                                .background(TsubakyColors.SurfaceContainerLow)
-                                .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(7.dp))
+                                .background(PlayerPalette.CardHigh)
+                                .border(1.dp, PlayerPalette.Border, RoundedCornerShape(7.dp))
                                 .clickable { appState.setEpisodesOldestFirst(!oldestFirst) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 Icons.Rounded.SwapVert,
                                 contentDescription = if (oldestFirst) "Oldest first" else "Newest first",
-                                tint = TsubakyColors.OnSurfaceVariant,
+                                tint = PlayerPalette.Muted,
                                 modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(PlayerPalette.CardHigh)
+                                .border(1.dp, PlayerPalette.Border, RoundedCornerShape(7.dp))
+                                .clickable { collapsed = !collapsed },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (collapsed) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
+                                contentDescription = if (collapsed) "Expand episodes" else "Collapse episodes",
+                                tint = PlayerPalette.Muted,
+                                modifier = Modifier.size(15.dp),
                             )
                         }
                     }
                 }
 
+                if (!collapsed) {
                 // Compact episode filter / search box
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(TsubakyColors.SurfaceContainerLow)
-                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(7.dp))
-                        .padding(horizontal = 8.dp),
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(PlayerPalette.Bg)
+                        .border(1.dp, PlayerPalette.Border, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
                         Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = TsubakyColors.OnSurfaceVariant,
+                        tint = PlayerPalette.Muted,
                         modifier = Modifier.size(14.dp),
                     )
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -5544,7 +6086,7 @@ private fun WatchPageEpisodeSidebar(
                             Text(
                                 text = "Find episode…",
                                 fontSize = 11.sp,
-                                color = TsubakyColors.OnSurfaceVariant,
+                                color = PlayerPalette.Muted,
                             )
                         }
                         BasicTextField(
@@ -5552,10 +6094,10 @@ private fun WatchPageEpisodeSidebar(
                             onValueChange = { filterQuery = it },
                             singleLine = true,
                             textStyle = TextStyle(
-                                color = TsubakyColors.OnSurface,
+                                color = PlayerPalette.Ink,
                                 fontSize = 11.sp,
                             ),
-                            cursorBrush = SolidColor(TsubakyColors.Primary),
+                            cursorBrush = SolidColor(PlayerPalette.Accent),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -5563,7 +6105,7 @@ private fun WatchPageEpisodeSidebar(
                         Icon(
                             Icons.Rounded.Close,
                             contentDescription = "Clear",
-                            tint = TsubakyColors.OnSurfaceVariant,
+                            tint = PlayerPalette.Muted,
                             modifier = Modifier
                                 .size(13.dp)
                                 .clickable { filterQuery = "" },
@@ -5575,8 +6117,8 @@ private fun WatchPageEpisodeSidebar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(TsubakyColors.SurfaceContainerLow)
-                        .border(1.dp, TsubakyColors.Divider, RoundedCornerShape(8.dp))
+                        .background(PlayerPalette.CardHigh)
+                        .border(1.dp, PlayerPalette.Border, RoundedCornerShape(8.dp))
                         .padding(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -5590,10 +6132,10 @@ private fun WatchPageEpisodeSidebar(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (selected) TsubakyColors.PrimaryContainer else Color.Transparent)
+                                .background(if (selected) PlayerPalette.SelectedBg else Color.Transparent)
                                 .border(
                                     width = if (selected) 1.dp else 0.dp,
-                                    color = if (selected) TsubakyColors.Primary.copy(alpha = 0.7f) else Color.Transparent,
+                                    color = if (selected) PlayerPalette.Accent.copy(alpha = 0.8f) else Color.Transparent,
                                     shape = RoundedCornerShape(6.dp),
                                 )
                                 .clickable { appState.setEpisodesViewMode(mode) }
@@ -5604,7 +6146,7 @@ private fun WatchPageEpisodeSidebar(
                             Icon(
                                 imageVector = icon,
                                 contentDescription = label,
-                                tint = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                                tint = if (selected) PlayerPalette.Accent else PlayerPalette.Muted,
                                 modifier = Modifier.size(13.dp),
                             )
                             Spacer(Modifier.width(4.dp))
@@ -5612,28 +6154,38 @@ private fun WatchPageEpisodeSidebar(
                                 text = label,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (selected) TsubakyColors.AccentText else TsubakyColors.OnSurfaceVariant,
+                                color = if (selected) Color.White else PlayerPalette.Muted,
                                 maxLines = 1,
                             )
                         }
                     }
                 }
+                }
             }
 
-            HorizontalDivider(color = TsubakyColors.Divider)
+            if (!collapsed) {
+            HorizontalDivider(color = PlayerPalette.Border)
 
-            // Scrollable Episode Items matching selected viewMode
-            Column(
+            val epListState = rememberLazyListState()
+            val epScrollScope = rememberCoroutineScope()
+            // Bounded virtualized LazyColumn so 100+ episode lists only compose & decode visible rows
+            LazyColumn(
+                state = epListState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(10.dp),
+                    .smoothWheelListScroll(epListState, epScrollScope)
+                    .animateContentSize(tween(DesktopMotion.EXPAND_DURATION_MS)),
+                contentPadding = PaddingValues(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 when (viewMode) {
                     "NUMBERS" -> {
-                        episodes.chunked(4).forEach { rowItems ->
+                        val numberRows = episodes.distinctBy { it.number }.chunked(4)
+                        items(
+                            items = numberRows,
+                            key = { rowItems -> "num_row_${rowItems.first().number}" },
+                        ) { rowItems ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -5647,14 +6199,14 @@ private fun WatchPageEpisodeSidebar(
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(
                                                 when {
-                                                    isActive -> TsubakyColors.PrimaryContainer
-                                                    ep.watched -> TsubakyColors.SurfaceContainerHigh.copy(alpha = 0.6f)
-                                                    else -> TsubakyColors.SurfaceContainerLow
+                                                    isActive -> PlayerPalette.SelectedBg
+                                                    ep.watched -> PlayerPalette.CardHigh.copy(alpha = 0.85f)
+                                                    else -> PlayerPalette.CardHigh.copy(alpha = 0.45f)
                                                 },
                                             )
                                             .border(
                                                 1.dp,
-                                                if (isActive) TsubakyColors.Primary else TsubakyColors.Divider,
+                                                if (isActive) PlayerPalette.Accent else PlayerPalette.Border,
                                                 RoundedCornerShape(8.dp),
                                             )
                                             .clickable { onEpisodeClick(ep) },
@@ -5664,7 +6216,7 @@ private fun WatchPageEpisodeSidebar(
                                             text = "${ep.seasonalNumber}",
                                             fontSize = 11.5.sp,
                                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isActive) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                                            color = if (isActive) Color.White else PlayerPalette.Ink,
                                         )
                                     }
                                 }
@@ -5675,40 +6227,106 @@ private fun WatchPageEpisodeSidebar(
                         }
                     }
                     "GRID" -> {
-                        episodes.chunked(2).forEach { rowItems ->
+                        val gridRows = episodes.distinctBy { it.number }.chunked(2)
+                        items(
+                            items = gridRows,
+                            key = { rowItems -> "grid_row_${rowItems.first().number}" },
+                        ) { rowItems ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 rowItems.forEach { ep ->
                                     val isActive = ep.number == currentEpisodeNumber
-                                    Column(
+                                    val barFraction = when {
+                                        ep.progressFraction > 0f -> ep.progressFraction.coerceIn(0f, 1f)
+                                        ep.watched -> 1f
+                                        else -> 0f
+                                    }
+                                    Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (isActive) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainerLow)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isActive) PlayerPalette.SelectedBg else PlayerPalette.CardHigh)
                                             .border(
-                                                1.dp,
-                                                if (isActive) TsubakyColors.Primary else TsubakyColors.Divider,
-                                                RoundedCornerShape(8.dp),
+                                                width = if (isActive) 1.5.dp else 1.dp,
+                                                color = if (isActive) PlayerPalette.Accent else PlayerPalette.Border,
+                                                shape = RoundedCornerShape(10.dp),
                                             )
-                                            .clickable { onEpisodeClick(ep) }
-                                            .padding(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            .clickable { onEpisodeClick(ep) },
                                     ) {
-                                        Text(
-                                            text = "EP ${ep.seasonalNumber}",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isActive) TsubakyColors.AccentText else TsubakyColors.OnSurface,
-                                        )
-                                        Text(
-                                            text = ep.title,
-                                            fontSize = 10.sp,
-                                            color = TsubakyColors.OnSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(44.dp)
+                                                    .height(54.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(PlayerPalette.Bg),
+                                            ) {
+                                                RemoteArtwork(
+                                                    url = ep.thumbnailUrl ?: media?.coverUrl,
+                                                    title = "EP ${ep.seasonalNumber}",
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            }
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    text = "EP ${ep.seasonalNumber}",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isActive) PlayerPalette.Ink else PlayerPalette.Muted,
+                                                )
+                                                Text(
+                                                    text = ep.title,
+                                                    fontSize = 10.sp,
+                                                    lineHeight = 12.sp,
+                                                    color = if (isActive) Color.White else PlayerPalette.Muted,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        if (isActive) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(end = 6.dp, bottom = 6.dp)
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .background(PlayerPalette.Accent),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = "Playing",
+                                                    tint = PlayerPalette.OnAccent,
+                                                    modifier = Modifier.size(12.dp),
+                                                )
+                                            }
+                                        }
+                                        if (barFraction > 0f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .fillMaxWidth()
+                                                    .height(2.dp)
+                                                    .background(PlayerPalette.Border),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxHeight()
+                                                        .fillMaxWidth(barFraction)
+                                                        .background(PlayerPalette.Accent),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 repeat(2 - rowItems.size) {
@@ -5718,16 +6336,19 @@ private fun WatchPageEpisodeSidebar(
                         }
                     }
                     else -> {
-                        episodes.forEach { ep ->
+                        items(
+                            items = episodes.distinctBy { it.number },
+                            key = { ep -> "list_ep_${ep.number}" },
+                        ) { ep ->
                             val isActive = ep.number == currentEpisodeNumber
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isActive) TsubakyColors.PrimaryContainer else TsubakyColors.SurfaceContainerLow)
+                                    .background(if (isActive) PlayerPalette.SelectedBg else PlayerPalette.CardHigh)
                                     .border(
                                         1.dp,
-                                        if (isActive) TsubakyColors.Primary else TsubakyColors.Divider,
+                                        if (isActive) PlayerPalette.Accent else PlayerPalette.Border,
                                         RoundedCornerShape(8.dp),
                                     )
                                     .clickable { onEpisodeClick(ep) }
@@ -5737,14 +6358,14 @@ private fun WatchPageEpisodeSidebar(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = if (isActive) TsubakyColors.Primary else TsubakyColors.SurfaceContainerHigh,
+                                    color = if (isActive) PlayerPalette.Accent else PlayerPalette.Bg,
                                 ) {
                                     Text(
                                         text = "${ep.seasonalNumber}",
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isActive) Color.White else TsubakyColors.OnSurface,
+                                        color = if (isActive) PlayerPalette.OnAccent else PlayerPalette.Ink,
                                     )
                                 }
                                 Text(
@@ -5752,7 +6373,7 @@ private fun WatchPageEpisodeSidebar(
                                     modifier = Modifier.weight(1f),
                                     fontSize = 12.sp,
                                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (isActive) TsubakyColors.AccentText else TsubakyColors.OnSurface,
+                                    color = if (isActive) Color.White else PlayerPalette.Ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -5760,6 +6381,7 @@ private fun WatchPageEpisodeSidebar(
                         }
                     }
                 }
+            }
             }
         }
     }

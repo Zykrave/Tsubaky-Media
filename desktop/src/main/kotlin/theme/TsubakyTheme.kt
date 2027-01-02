@@ -61,9 +61,9 @@ enum class AccentPreset(
     INDIGO(
         id = "INDIGO",
         label = "Indigo",
-        color = Color(0xFF5B3DF5),
-        darkText = Color(0xFFA695FF),
-        lightText = Color(0xFF4728D6),
+        color = Color(0xFF8EA6F8),
+        darkText = Color(0xFF8EA6F8),
+        lightText = Color(0xFF1E3A8A),
     ),
     RED(
         id = "RED",
@@ -97,47 +97,72 @@ data class CreamInkPalette(
     val border: Color,
     val accent: Color,
     val accentText: Color,
+    val primaryContainer: Color,
+    val onPrimary: Color,
 )
 
 private fun paletteFor(mode: ThemeMode, accentPreset: AccentPreset): CreamInkPalette {
-    val accent = accentPreset.color
+    val isDefaultAccent = accentPreset == AccentPreset.INDIGO
     return when (mode) {
-        ThemeMode.LIGHT -> CreamInkPalette(
-            isDark = false,
-            background = Color(0xFFF2EBDD),
-            chrome = Color(0xFFF9F4EA),
-            card = Color(0xFFFBF8F1),
-            cardHigh = Color(0xFFEAE1D0),
-            ink = Color(0xFF1A1714),
-            muted = Color(0xFF6E665B),
-            border = Color(0xFFDDD3C2),
-            accent = accent,
-            accentText = accentPreset.lightText,
-        )
-        ThemeMode.DARK -> CreamInkPalette(
-            isDark = true,
-            background = Color(0xFF171512),
-            chrome = Color(0xFF1F1C18),
-            card = Color(0xFF26221D),
-            cardHigh = Color(0xFF302B25),
-            ink = Color(0xFFF2EBDD),
-            muted = Color(0xFFBEB5A7),
-            border = Color(0xFF3F3930),
-            accent = accent,
-            accentText = accentPreset.darkText,
-        )
-        ThemeMode.AMOLED -> CreamInkPalette(
-            isDark = true,
-            background = Color(0xFF000000),
-            chrome = Color(0xFF0B0A09),
-            card = Color(0xFF14120F),
-            cardHigh = Color(0xFF1E1B17),
-            ink = Color(0xFFF2EBDD),
-            muted = Color(0xFFBEB5A7),
-            border = Color(0xFF2E2A24),
-            accent = accent,
-            accentText = accentPreset.darkText,
-        )
+        ThemeMode.LIGHT -> {
+            val accent = if (isDefaultAccent) Color(0xFF1E3A8A) else accentPreset.color
+            val accentText = if (isDefaultAccent) Color(0xFF1E3A8A) else accentPreset.lightText
+            val container = if (isDefaultAccent) Color(0xFFDCE3F5) else accent.copy(alpha = 0.14f)
+            CreamInkPalette(
+                isDark = false,
+                background = Color(0xFFF2EBDD),
+                chrome = Color(0xFFF9F4EA),
+                card = Color(0xFFFBF8F1),
+                cardHigh = Color(0xFFEAE1D0),
+                ink = Color(0xFF1A1714),
+                muted = Color(0xFF6E665B),
+                border = Color(0xFFDDD3C2),
+                accent = accent,
+                accentText = accentText,
+                primaryContainer = container,
+                onPrimary = Color.White,
+            )
+        }
+        ThemeMode.DARK -> {
+            val accent = if (isDefaultAccent) Color(0xFF8EA6F8) else accentPreset.color
+            val accentText = if (isDefaultAccent) Color(0xFF8EA6F8) else accentPreset.darkText
+            val container = if (isDefaultAccent) Color(0xFF26305A) else accent.copy(alpha = 0.24f)
+            val onPrimary = if (isDefaultAccent) Color(0xFF0C1020) else Color.White
+            CreamInkPalette(
+                isDark = true,
+                background = Color(0xFF171512),
+                chrome = Color(0xFF1F1C18),
+                card = Color(0xFF26221D),
+                cardHigh = Color(0xFF302B25),
+                ink = Color(0xFFF2EBDD),
+                muted = Color(0xFFBEB5A7),
+                border = Color(0xFF3F3930),
+                accent = accent,
+                accentText = accentText,
+                primaryContainer = container,
+                onPrimary = onPrimary,
+            )
+        }
+        ThemeMode.AMOLED -> {
+            val accent = if (isDefaultAccent) Color(0xFF8EA6F8) else accentPreset.color
+            val accentText = if (isDefaultAccent) Color(0xFF8EA6F8) else accentPreset.darkText
+            val container = if (isDefaultAccent) Color(0xFF26305A) else accent.copy(alpha = 0.24f)
+            val onPrimary = if (isDefaultAccent) Color(0xFF0C1020) else Color.White
+            CreamInkPalette(
+                isDark = true,
+                background = Color(0xFF000000),
+                chrome = Color(0xFF0B0A09),
+                card = Color(0xFF14120F),
+                cardHigh = Color(0xFF1E1B17),
+                ink = Color(0xFFF2EBDD),
+                muted = Color(0xFFBEB5A7),
+                border = Color(0xFF2E2A24),
+                accent = accent,
+                accentText = accentText,
+                primaryContainer = container,
+                onPrimary = onPrimary,
+            )
+        }
     }
 }
 
@@ -162,8 +187,8 @@ object TsubakyColors {
     val SurfaceVariant: Color get() = active.cardHigh
     val Primary: Color get() = active.accent
     val AccentText: Color get() = active.accentText
-    val OnPrimary: Color get() = Color.White
-    val PrimaryContainer: Color get() = active.accent.copy(alpha = if (active.isDark) 0.24f else 0.14f)
+    val OnPrimary: Color get() = active.onPrimary
+    val PrimaryContainer: Color get() = active.primaryContainer
     val OnPrimaryContainer: Color get() = if (active.isDark) active.ink else active.accentText
     val Secondary: Color get() = active.muted
     val OnBackground: Color get() = active.ink
@@ -282,8 +307,8 @@ val TsubakyTypography = Typography(
 private fun buildColorScheme(palette: CreamInkPalette) = if (palette.isDark) {
     darkColorScheme(
         primary = palette.accent,
-        onPrimary = Color.White,
-        primaryContainer = palette.accent.copy(alpha = 0.22f),
+        onPrimary = palette.onPrimary,
+        primaryContainer = palette.primaryContainer,
         onPrimaryContainer = palette.ink,
         secondary = palette.muted,
         onSecondary = palette.background,
@@ -302,8 +327,8 @@ private fun buildColorScheme(palette: CreamInkPalette) = if (palette.isDark) {
 } else {
     lightColorScheme(
         primary = palette.accent,
-        onPrimary = Color.White,
-        primaryContainer = palette.accent.copy(alpha = 0.14f),
+        onPrimary = palette.onPrimary,
+        primaryContainer = palette.primaryContainer,
         onPrimaryContainer = palette.accent,
         secondary = palette.muted,
         onSecondary = palette.card,
